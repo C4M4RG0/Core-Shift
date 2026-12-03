@@ -1,0 +1,221 @@
+import { app, protocol, screen, session, type BrowserWindow } from 'electron';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { APP_ID, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
+import { IPC_EVENTS } from '@shared/constants/ipc-channels';
+import type { DisplayInfo, MonitorSample } from '@shared/types/system';
+import { CoreDatabase } from '@core/storage/database';
+import { SettingsStore } from '@core/storage/settings';
+import { AppLogger } from '@core/storage/logger';
+import { HardwareCollector } from '@core/hardware/collector';
+import { SystemMonitor } from '@core/system-monitor/monitor';
+import { WindowsRegistryReader } from '@core/optimization-engine/registry-reader';
+import { OptimizationEngine } from '@core/optimization-engine/engine';
+import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
+import { hardenSession, serveRendererAsset } from '@main/security/policy';
+import { registerIpcHandlers } from '@main/ipc/register';
+import { createMainWindow, resolvePreloadPath, resolveRendererRoot } from '@main/windows/main-window';
+import { AppTray } from '@main/tray';
+
+const STARTUP_FLAG = '--startup';
+
+app.setName(APP_NAME);
+
+// Registra o protocolo privilegiado antes de `app.whenReady()`
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: APP_PROTOCOL,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: false,
+      stream: false
+    }
+  }
+]);
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+  process.exit(0);
+}
+
+let mainWindow: BrowserWindow | null = null;
+let appTray: AppTray | null = null;
+let isQuitting = false;
+let db: CoreDatabase | null = null;
+let monitor: SystemMonitor | null = null;
+
+function getDisplays(): DisplayInfo[] {
+  const primaryId = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, idx) => ({
+    id: d.id,
+    label: d.label || `Monitor ${idx + 1}`,
+    widthPx: Math.round(d.size.width * d.scaleFactor),
+    heightPx: Math.round(d.size.height * d.scaleFactor),
+    scaleFactor: d.scaleFactor,
+    refreshHz: d.displayFrequency > 0 ? Math.round(d.displayFrequency) : null,
+    primary: d.id === primaryId,
+    internal: d.internal
+  }));
+}
+
+function getLoginArgs(): string[] {
+  return (process.defaultApp && process.argv[1] ? [resolve(process.argv[1])] : []).concat(STARTUP_FLAG);
+}
+
+function getAutostart(): boolean {
+  try {
+    return app.getLoginItemSettings({ args: getLoginArgs() }).openAtLogin;
+  } catch {
+    return false;
+  }
+}
+
+function setAutostart(enabled: boolean): boolean {
+  try {
+    app.setLoginItemSettings({ openAtLogin: enabled, args: getLoginArgs() });
+    return getAutostart();
+  } catch {
+    return false;
+  }
+}
+
+function resolveIconPath(kind: 'window' | 'tray'): string {
+  if (app.isPackaged) {
+    const trayPng = join(process.resourcesPath, 'tray', 'icon.png');
+    if (existsSync(trayPng)) return trayPng;
+  }
+  const devIcon =
+    kind === 'tray'
+      ? join(process.cwd(), 'assets', 'tray', 'icon.png')
+      : join(process.cwd(), 'build', 'icon.ico');
+  return devIcon;
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+app.on('second-instance', () => {
+  showMainWindow();
+});
+
+app.whenReady().then(() => {
+  app.setAppUserModelId(APP_ID);
+
+  const userData = app.getPath('userData');
+  const dbPath = join(userData, 'coreshift.sqlite');
+  const settingsPath = join(userData, 'settings.json');
+  const logFilePath = join(userData, 'logs', 'coreshift.log');
+
+  db = new CoreDatabase(dbPath);
+  const settings = new SettingsStore(settingsPath);
+  const logger = new AppLogger(db, logFilePath);
+
+  logger.info('app', `${APP_NAME} v${app.getVersion()} iniciado`, {
+    electron: process.versions.electron,
+    node: process.versions.node,
+    packaged: app.isPackaged,
+    dbAvailable: db.isAvailable
+  });
+
+  const devRendererUrl = !app.isPackaged ? process.env['ELECTRON_RENDERER_URL'] : undefined;
+  const isDev = Boolean(devRendererUrl);
+
+  hardenSession(session.defaultSession, isDev);
+
+  if (!isDev) {
+    const rendererRoot = resolveRendererRoot();
+    protocol.handle(APP_PROTOCOL, (request) => serveRendererAsset(request.url, rendererRoot));
+  }
+
+  const hardware = new HardwareCollector(getDisplays, logger);
+  const initialSettings = settings.get();
+  monitor = new SystemMonitor(
+    {
+      intervalMs: initialSettings.monitorIntervalMs,
+      maxHistory: initialSettings.historyPoints,
+      enablePerfSampler: true
+    },
+    logger
+  );
+
+  const engine = new OptimizationEngine(OPTIMIZATION_CATALOG, new WindowsRegistryReader(), {
+    allowApply: false
+  });
+
+  registerIpcHandlers({
+    getMainWindow: () => mainWindow,
+    devRendererUrl,
+    db,
+    settings,
+    logger,
+    hardware,
+    monitor,
+    engine,
+    getAutostart,
+    setAutostart,
+    onSettingsChanged: () => appTray?.refreshMenu(),
+    logFilePath
+  });
+
+  const launchedAtStartup = process.argv.includes(STARTUP_FLAG);
+  const startMinimized = launchedAtStartup && initialSettings.startMinimized;
+
+  mainWindow = createMainWindow({
+    preloadPath: resolvePreloadPath(),
+    devRendererUrl,
+    iconPath: resolveIconPath('window'),
+    startMinimized,
+    shouldCloseToTray: () => settings.get().closeToTray,
+    isQuitting: () => isQuitting
+  });
+
+  // Emite amostras em tempo real para o renderer quando a janela existe
+  monitor.on('sample', (sample: MonitorSample) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_EVENTS.monitorSample, sample);
+    }
+  });
+  monitor.start();
+
+  // Pré-aquece o inventário de hardware sem bloquear a abertura da janela
+  void hardware.getSystemInfo(false);
+
+  appTray = new AppTray({
+    iconPath: resolveIconPath('tray'),
+    onShow: showMainWindow,
+    onNavigate: (route) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.navigate, route);
+      }
+    },
+    getAutostart,
+    onToggleAutostart: (enabled) => setAutostart(enabled),
+    onQuit: () => {
+      isQuitting = true;
+      app.quit();
+    }
+  });
+  appTray.init();
+});
+
+app.on('window-all-closed', () => {
+  // No Windows, mantém na bandeja se não estiver saindo explicitamente
+  if (isQuitting) app.quit();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
+app.on('will-quit', () => {
+  monitor?.stop();
+  appTray?.destroy();
+  db?.close();
+});

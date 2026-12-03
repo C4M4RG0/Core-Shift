@@ -1,0 +1,36 @@
+/**
+ * Lista fechada de canais IPC. Qualquer canal fora desta lista é rejeitado
+ * tanto no preload quanto no processo principal.
+ */
+export const IPC_INVOKE = {
+  appInfo: 'app:info',
+  appResourceUsage: 'app:resource-usage',
+  appSetAutostart: 'app:set-autostart',
+  appOpenExternal: 'app:open-external',
+  appOpenLogsFolder: 'app:open-logs-folder',
+  systemInfo: 'system:info',
+  systemRefresh: 'system:refresh',
+  monitorHistory: 'monitor:history',
+  memoryDetails: 'memory:details',
+  cpuDetails: 'cpu:details',
+  settingsGet: 'settings:get',
+  settingsUpdate: 'settings:update',
+  optimizationsList: 'optimizations:list',
+  optimizationsDetect: 'optimizations:detect',
+  optimizationsSimulate: 'optimizations:simulate',
+  optimizationsApply: 'optimizations:apply',
+  logsList: 'logs:list',
+  operationsList: 'operations:list'
+} as const;
+
+export const IPC_EVENTS = {
+  monitorSample: 'monitor:sample',
+  settingsChanged: 'settings:changed',
+  navigate: 'app:navigate'
+} as const;
+
+export type IpcInvokeChannel = (typeof IPC_INVOKE)[keyof typeof IPC_INVOKE];
+export type IpcEventChannel = (typeof IPC_EVENTS)[keyof typeof IPC_EVENTS];
+
+export const ALL_INVOKE_CHANNELS: readonly string[] = Object.values(IPC_INVOKE);
+export const ALL_EVENT_CHANNELS: readonly string[] = Object.values(IPC_EVENTS);

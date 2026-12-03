@@ -1,0 +1,194 @@
+import os from 'node:os';
+import { runBinary } from '@core/security/exec';
+import { runScriptJson } from '@core/security/powershell';
+import type { AppLogger } from '@core/storage/logger';
+import type { CpuDetails, DisplayInfo, MemoryDetails, SystemInfo } from '@shared/types/system';
+
+interface RawHardwarePayload {
+  os: SystemInfo['os'];
+  cpu: SystemInfo['cpu'];
+  gpus: SystemInfo['gpus'];
+  board: SystemInfo['board'];
+  memory: SystemInfo['memory'];
+  disks: SystemInfo['disks'];
+  volumes: SystemInfo['volumes'];
+  warnings: string[];
+}
+
+export type DisplayProvider = () => DisplayInfo[];
+
+export class HardwareCollector {
+  private cache: SystemInfo | null = null;
+  private inflight: Promise<SystemInfo> | null = null;
+
+  constructor(
+    private readonly getDisplays: DisplayProvider,
+    private readonly logger?: AppLogger
+  ) {}
+
+  async getSystemInfo(forceRefresh = false): Promise<SystemInfo> {
+    if (!forceRefresh && this.cache) {
+      return { ...this.cache, displays: this.safeDisplays() };
+    }
+    if (this.inflight) return this.inflight;
+
+    this.inflight = this.collect().finally(() => {
+      this.inflight = null;
+    });
+    return this.inflight;
+  }
+
+  private safeDisplays(): DisplayInfo[] {
+    try {
+      return this.getDisplays();
+    } catch {
+      return [];
+    }
+  }
+
+  private async collect(): Promise<SystemInfo> {
+    const start = Date.now();
+    try {
+      const raw = await runScriptJson<RawHardwarePayload>('hardware-info', {}, 25000);
+      const nodeCpus = os.cpus();
+      const info: SystemInfo = {
+        os: {
+          ...raw.os,
+          caption: raw.os.caption ?? (raw.os.isWindows11 ? 'Windows 11' : `Windows (${os.release()})`),
+          architecture: raw.os.architecture ?? os.arch(),
+          lastBoot: raw.os.lastBoot ?? new Date(Date.now() - os.uptime() * 1000).toISOString()
+        },
+        cpu: {
+          ...raw.cpu,
+          name: raw.cpu.name ?? nodeCpus[0]?.model?.trim() ?? null,
+          threads: raw.cpu.threads ?? (nodeCpus.length || null),
+          baseClockMHz: raw.cpu.baseClockMHz ?? nodeCpus[0]?.speed ?? null
+        },
+        gpus: Array.isArray(raw.gpus) ? raw.gpus : [],
+        board: raw.board,
+        memory: {
+          totalBytes: raw.memory?.totalBytes || os.totalmem(),
+          modules: Array.isArray(raw.memory?.modules) ? raw.memory.modules : [],
+          slotsTotal: raw.memory?.slotsTotal ?? null
+        },
+        disks: Array.isArray(raw.disks) ? raw.disks : [],
+        volumes: Array.isArray(raw.volumes) ? raw.volumes : [],
+        displays: this.safeDisplays(),
+        collectedAt: Date.now(),
+        collectionMs: Date.now() - start,
+        warnings: Array.isArray(raw.warnings) ? raw.warnings : []
+      };
+      this.cache = info;
+      this.logger?.info('hardware', `Inventário coletado em ${info.collectionMs} ms`, {
+        build: info.os.build,
+        gpus: info.gpus.length,
+        disks: info.disks.length,
+        warnings: info.warnings.length
+      });
+      return info;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger?.warn('hardware', 'Falha na coleta CIM; usando fallback básico do Node.js', { error: msg });
+      const cpus = os.cpus();
+      const fallback: SystemInfo = {
+        os: {
+          caption: `Windows (${os.release()})`,
+          editionId: null,
+          displayVersion: null,
+          build: parseBuildFromRelease(os.release()),
+          ubr: null,
+          architecture: os.arch(),
+          isWindows11: (parseBuildFromRelease(os.release()) ?? 0) >= 22000,
+          isLtsc: false,
+          installDate: null,
+          lastBoot: new Date(Date.now() - os.uptime() * 1000).toISOString(),
+          computerName: os.hostname(),
+          userIsAdmin: false
+        },
+        cpu: {
+          name: cpus[0]?.model?.trim() ?? null,
+          manufacturer: null,
+          cores: null,
+          threads: cpus.length || null,
+          baseClockMHz: cpus[0]?.speed ?? null,
+          maxClockMHz: null,
+          l2CacheKB: null,
+          l3CacheKB: null,
+          socket: null,
+          virtualizationEnabled: null
+        },
+        gpus: [],
+        board: {
+          systemManufacturer: null,
+          systemModel: null,
+          boardManufacturer: null,
+          boardProduct: null,
+          biosVendor: null,
+          biosVersion: null,
+          biosDate: null,
+          firmwareType: null,
+          chassis: 'desconhecido',
+          hasBattery: false
+        },
+        memory: {
+          totalBytes: os.totalmem(),
+          modules: [],
+          slotsTotal: null
+        },
+        disks: [],
+        volumes: [],
+        displays: this.safeDisplays(),
+        collectedAt: Date.now(),
+        collectionMs: Date.now() - start,
+        warnings: [`Coleta detalhada indisponível: ${msg}`]
+      };
+      this.cache = fallback;
+      return fallback;
+    }
+  }
+
+  async getMemoryDetails(): Promise<MemoryDetails> {
+    const raw = await runScriptJson<Omit<MemoryDetails, 'collectedAt'>>('memory-details', {}, 15000);
+    return {
+      automaticPageFile: raw.automaticPageFile ?? null,
+      pageFiles: Array.isArray(raw.pageFiles) ? raw.pageFiles : [],
+      topProcesses: Array.isArray(raw.topProcesses) ? raw.topProcesses : [],
+      collectedAt: Date.now()
+    };
+  }
+
+  async getCpuDetails(): Promise<CpuDetails> {
+    let guid: string | null = null;
+    let name: string | null = null;
+    try {
+      const res = await runBinary('powercfg', ['/getactivescheme'], { timeoutMs: 5000 });
+      if (res.exitCode === 0) {
+        const parsed = parsePowerScheme(res.stdout);
+        guid = parsed.guid;
+        name = parsed.name;
+      }
+    } catch {
+      // Mantém null
+    }
+    return {
+      powerPlan: { guid, name },
+      collectedAt: Date.now()
+    };
+  }
+}
+
+export function parseBuildFromRelease(release: string): number | null {
+  const parts = release.split('.');
+  if (parts.length < 3) return null;
+  const n = Number.parseInt(parts[2] ?? '', 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function parsePowerScheme(stdout: string): { guid: string | null; name: string | null } {
+  const guidMatch = stdout.match(/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/);
+  const nameMatch = stdout.match(/\(([^)]+)\)/);
+  return {
+    guid: guidMatch?.[1] ?? null,
+    name: nameMatch?.[1]?.trim() ?? null
+  };
+}

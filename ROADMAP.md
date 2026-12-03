@@ -1,0 +1,47 @@
+# Roadmap — CoreShift
+
+## Versão 0.1.0 — Fundação (Concluída)
+- [x] Arquitetura modular (Electron 45, React 19, TypeScript, Vite 8, Tailwind CSS 4)
+- [x] Segurança obrigatória (Context Isolation, Sandbox, CSP, protocolo `app://coreshift`, Electron Fuses, validação Zod de IPC)
+- [x] Identidade visual profissional (tema escuro padrão, tema claro opcional, cor de destaque configurável)
+- [x] Navegação lateral recolhível com os 21 módulos (indisponíveis claramente identificados)
+- [x] Dashboard principal com inventário real de hardware e Windows
+- [x] Monitoramento real de CPU (total e por núcleo), RAM, GPU (WDDM), disco e rede com gráficos Recharts
+- [x] Páginas reais de Processador, Placa de vídeo, Memória RAM, Armazenamento, Histórico/Logs e Configurações
+- [x] Estrutura inicial do motor de otimização com catálogo documentado, detecção real e simulação
+- [x] SQLite local (`node:sqlite`) para logs e histórico de operações
+- [x] Testes automatizados (Vitest), documentação completa e primeiro instalador NSIS `.exe`
+
+## Versão 0.2.0 — Backup, Restauração e Motor de Otimização
+- [ ] Módulo completo de Backup e Restauração (snapshots SQLite com SHA-256, registro completo de estado antes da mudança, reversão individual e em lote, exportação/importação validada, ponto de restauração opcional do Windows)
+- [ ] Liberação da aplicação real de otimizações seguras com verificação pós-aplicação
+- [ ] Elevação administrativa sob demanda apenas para itens que exigem privilégios elevados
+- [ ] Perfis predefinidos (Equilibrado, Gaming, Produtividade, Baixo consumo, Personalizado) com revisão obrigatória
+- [ ] Módulo dedicado de Privacidade
+
+## Versão 0.3.0 — Gerenciamento do Windows
+- [ ] Processos (PID, caminho, fabricante, assinatura digital, proteção de processos críticos)
+- [ ] Serviços (inspeção de dependências e alteração segura de serviços opcionais)
+- [ ] Inicialização (aplicativos e tarefas agendadas)
+- [ ] Aplicativos instalados e Debloat seletivo com lista de proteção e guia de reinstalação
+- [ ] Limpeza assistida de arquivos temporários, caches, Lixeira e arquivos grandes
+
+## Versão 0.4.0 — Hardware e Gaming
+- [ ] Modo Gaming (detecção Steam, Epic, Xbox, GOG, EA App, Ubisoft Connect, Battle.net; perfis por jogo; preferência de GPU)
+- [ ] Módulo dedicado de Energia (planos e backup de esquemas)
+- [ ] Agente nativo opcional (.NET / LibreHardwareMonitor ou APIs NVML/ADL/IGCL) para sensores detalhados de temperatura, clocks e fan speed
+
+## Versão 0.5.0 — Rede, Diagnóstico e Benchmarks
+- [ ] Rede e internet (adaptadores, DNS, latência, jitter, perda de pacotes, backup/restauração)
+- [ ] Diagnóstico completo (SMART detalhado, TRIM, orientação de BIOS/XMP/EXPO/Resizable BAR)
+- [ ] Benchmarks controlados (CPU, memória, armazenamento) com histórico e relatórios
+
+## Versão 0.6.0 — Infraestrutura e Polimento
+- [ ] Pipeline completo de releases reproduzíveis e atualizações verificadas
+- [ ] Testes E2E de interface e integração
+- [ ] Otimização adicional de consumo de CPU e RAM
+
+## Versão 1.0.0 — Primeira versão estável
+- [ ] Validação completa em Windows 10, Windows 11 e Windows 11 LTSC
+- [ ] Auditoria final de segurança e recuperação
+- [ ] Release estável assinada

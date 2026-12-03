@@ -1,0 +1,74 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
+import type { AppInfo, AppSettings, IpcResult, LogEntry, LogLevel, OperationRecord, ProcessResourceUsage } from '@shared/types/app';
+import type { DetectionResult, OptimizationDescriptor, SimulationPlan } from '@shared/types/optimization';
+import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
+
+async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
+  const res = await promise;
+  if (!res.ok) {
+    throw new Error(`[${res.error.code}] ${res.error.message}`);
+  }
+  return res.data;
+}
+
+const api = {
+  app: {
+    info: (): Promise<AppInfo> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appInfo)),
+    resourceUsage: (): Promise<ProcessResourceUsage[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appResourceUsage)),
+    setAutostart: (enabled: boolean): Promise<{ autostart: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appSetAutostart, { enabled })),
+    openExternal: (url: string): Promise<{ opened: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appOpenExternal, { url })),
+    openLogsFolder: (): Promise<{ opened: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appOpenLogsFolder)),
+    onNavigate: (handler: (route: string) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, route: string) => handler(route);
+      ipcRenderer.on(IPC_EVENTS.navigate, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.navigate, listener);
+    }
+  },
+  system: {
+    info: (): Promise<SystemInfo> => unwrap(ipcRenderer.invoke(IPC_INVOKE.systemInfo)),
+    refresh: (): Promise<SystemInfo> => unwrap(ipcRenderer.invoke(IPC_INVOKE.systemRefresh)),
+    memoryDetails: (): Promise<MemoryDetails> => unwrap(ipcRenderer.invoke(IPC_INVOKE.memoryDetails)),
+    cpuDetails: (): Promise<CpuDetails> => unwrap(ipcRenderer.invoke(IPC_INVOKE.cpuDetails))
+  },
+  monitor: {
+    history: (): Promise<MonitorSample[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.monitorHistory)),
+    onSample: (handler: (sample: MonitorSample) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, sample: MonitorSample) => handler(sample);
+      ipcRenderer.on(IPC_EVENTS.monitorSample, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.monitorSample, listener);
+    }
+  },
+  settings: {
+    get: (): Promise<AppSettings> => unwrap(ipcRenderer.invoke(IPC_INVOKE.settingsGet)),
+    update: (patch: Partial<AppSettings>): Promise<AppSettings> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.settingsUpdate, patch)),
+    onChanged: (handler: (settings: AppSettings) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, settings: AppSettings) => handler(settings);
+      ipcRenderer.on(IPC_EVENTS.settingsChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.settingsChanged, listener);
+    }
+  },
+  optimizations: {
+    list: (): Promise<OptimizationDescriptor[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsList)),
+    detect: (ids?: string[]): Promise<DetectionResult[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsDetect, ids ? { ids } : undefined)),
+    simulate: (ids: string[]): Promise<SimulationPlan> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsSimulate, { ids })),
+    apply: (ids: string[]): Promise<never> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsApply, { ids }))
+  },
+  logs: {
+    list: (opts?: { limit?: number; level?: LogLevel }): Promise<LogEntry[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.logsList, opts)),
+    operations: (limit?: number): Promise<OperationRecord[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.operationsList, limit ? { limit } : undefined))
+  }
+} as const;
+
+contextBridge.exposeInMainWorld('coreshift', api);
+
+export type CoreShiftApi = typeof api;

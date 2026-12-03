@@ -1,0 +1,34 @@
+# Procedimentos de Testes — CoreShift
+
+## 1. Testes automatizados (Vitest)
+
+```powershell
+npm test
+```
+
+Cobertura atual (v0.1.0):
+- **`tests/security.test.ts`**: resolução de binários em `System32`, validação de argumentos, origens IPC confiáveis, allowlist de URLs externas, prevenção de path traversal em `app://coreshift`, CSP de produção, schemas Zod `.strict()` e auditoria estática garantindo que todos os scripts PowerShell da v0.1.0 são somente leitura.
+- **`tests/optimization-engine.test.ts`**: integridade do catálogo, parser de `reg.exe query`, detecção de estados (`applied`, `not-applied`, `partial`, `incompatible`), simulação em lote com estratégias de reversão (`restore-value`, `delete-value`), detecção de conflitos e bloqueio obrigatório de `apply()`.
+- **`tests/storage-and-monitor.test.ts`**: persistência atômica e recuperação de `settings.json`, operações e logs em SQLite nativo (`:memory:`), cálculo de utilização de CPU por núcleo e parser de plano de energia/build do Windows.
+
+## 2. Verificação de tipos e compilação
+
+```powershell
+npm run typecheck
+npm run build
+```
+
+## 3. Teste funcional do aplicativo empacotado
+
+- Executar o aplicativo compilado (`electron .` ou executável em `release/0.1.0/win-unpacked/CoreShift.exe`) sem modificar o sistema.
+- Verificar:
+  1. Dashboard exibindo inventário real (SO, CPU, GPU, RAM, discos, volumes, monitores).
+  2. Gráficos em tempo real atualizando no intervalo configurado.
+  3. Detecção e simulação na aba **Otimizações** sem alterar nenhuma chave do Registro.
+  4. Módulos não implementados claramente sinalizados como indisponíveis.
+  5. Logs e operações persistidos na aba **Histórico e restauração**.
+  6. Consumo de CPU/RAM do próprio aplicativo na aba **Configurações**.
+
+## 4. Política para testes destrutivos (v0.2.0+)
+
+Testes que alterem Registro, serviços ou arquivos do Windows **nunca** devem ser executados diretamente na máquina de desenvolvimento. Utilize mocks em testes unitários ou máquinas virtuais descartáveis (Windows 10 / Windows 11 / Windows 11 LTSC).

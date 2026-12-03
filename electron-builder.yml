@@ -1,0 +1,58 @@
+# Configuração de empacotamento — CoreShift
+# Documentação: https://www.electron.build/
+appId: app.coreshift.desktop
+productName: CoreShift
+copyright: Copyright © 2026 CoreShift
+directories:
+  output: release/${version}
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - "!**/*.map"
+extraResources:
+  - from: assets/tray
+    to: tray
+    filter:
+      - "*.png"
+asar: true
+compression: normal
+electronLanguages:
+  - pt-BR
+  - en-US
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  requestedExecutionLevel: asInvoker
+  signAndEditExecutable: true
+  artifactName: CoreShift-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: CoreShift
+  uninstallDisplayName: CoreShift ${version}
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  include: build/installer.nsh
+  license: build/license_pt_BR.txt
+  language: "1046"
+  multiLanguageInstaller: false
+publish: null

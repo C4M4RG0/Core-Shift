@@ -1,0 +1,95 @@
+import { createHash } from 'node:crypto';
+import type { ChildProcess } from 'node:child_process';
+import { ExecError, runBinary, spawnBinary } from './exec';
+
+import hardwareInfoScript from '@scripts/powershell/hardware-info.ps1?raw';
+import perfSamplerScript from '@scripts/powershell/perf-sampler.ps1?raw';
+import memoryDetailsScript from '@scripts/powershell/memory-details.ps1?raw';
+
+/**
+ * Registro fechado de scripts PowerShell.
+ *
+ * - Os scripts ficam em `scripts/powershell` e são embutidos no bundle do processo
+ *   principal no momento da compilação (dentro do app.asar, protegido pelo fuse de
+ *   integridade do ASAR). Nenhum script é lido do disco ou baixado em tempo de execução.
+ * - O renderer nunca envia código: apenas o processo principal escolhe um ID desta lista.
+ * - Os parâmetros são enviados como JSON pela entrada padrão e convertidos em
+ *   parâmetros nomeados (splatting) — nunca concatenados ao código.
+ * - Os scripts desta versão são somente leitura (verificado por teste automatizado).
+ */
+export const POWERSHELL_SCRIPTS = {
+  'hardware-info': hardwareInfoScript,
+  'perf-sampler': perfSamplerScript,
+  'memory-details': memoryDetailsScript
+} as const;
+
+export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;
+export type ScriptParams = Record<string, string | number | boolean>;
+
+/** Inicializador sem aspas duplas, para não depender das regras de citação da linha de comando. */
+const BOOTSTRAP = [
+  "$ErrorActionPreference='Stop'",
+  "$ProgressPreference='SilentlyContinue'",
+  '[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false',
+  '$r=[Console]::In',
+  '$p=$r.ReadLine()',
+  '$s=$r.ReadToEnd()',
+  '$h=@{}',
+  'if($p){($p|ConvertFrom-Json).PSObject.Properties|ForEach-Object{$h[$_.Name]=$_.Value}}',
+  '& ([scriptblock]::Create($s)) @h'
+].join(';');
+
+const BASE_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', BOOTSTRAP];
+
+function validateParams(params: ScriptParams): string {
+  for (const [k, v] of Object.entries(params)) {
+    if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(k)) throw new ExecError('INVALID_PARAM', `Parâmetro inválido: ${k}`);
+    if (typeof v === 'string' && v.length > 4096) throw new ExecError('INVALID_PARAM', `Parâmetro muito longo: ${k}`);
+    if (!['string', 'number', 'boolean'].includes(typeof v)) throw new ExecError('INVALID_PARAM', `Tipo inválido: ${k}`);
+    if (typeof v === 'number' && !Number.isFinite(v)) throw new ExecError('INVALID_PARAM', `Número inválido: ${k}`);
+  }
+  return JSON.stringify(params);
+}
+
+function getScript(id: ScriptId): string {
+  const src = POWERSHELL_SCRIPTS[id];
+  if (typeof src !== 'string') throw new ExecError('SCRIPT_NOT_ALLOWED', `Script não registrado: ${String(id)}`);
+  return src;
+}
+
+/** Executa um script registrado e interpreta a saída como JSON. */
+export async function runScriptJson<T>(id: ScriptId, params: ScriptParams = {}, timeoutMs = 30000): Promise<T> {
+  const payload = validateParams(params) + '\n' + getScript(id);
+  const res = await runBinary('powershell', BASE_ARGS, { input: payload, timeoutMs, maxBufferBytes: 16 * 1024 * 1024 });
+  if (res.exitCode !== 0) {
+    throw new ExecError('SCRIPT_FAILED', `Script ${id} terminou com código ${res.exitCode}`, {
+      stdout: res.stdout.slice(0, 2000),
+      stderr: res.stderr.slice(0, 2000),
+      exitCode: res.exitCode
+    });
+  }
+  const text = res.stdout.trim();
+  const start = text.indexOf('{');
+  if (start < 0) throw new ExecError('SCRIPT_BAD_OUTPUT', `Saída inválida do script ${id}`, { stderr: res.stderr.slice(0, 2000) });
+  try {
+    return JSON.parse(text.slice(start)) as T;
+  } catch {
+    throw new ExecError('SCRIPT_BAD_OUTPUT', `JSON inválido do script ${id}`);
+  }
+}
+
+/** Inicia um script persistente; o chamador consome stdout linha a linha. */
+export function spawnScript(id: ScriptId, params: ScriptParams = {}): ChildProcess {
+  const payload = validateParams(params) + '\n' + getScript(id);
+  const child = spawnBinary('powershell', BASE_ARGS);
+  child.stdin?.end(payload, 'utf8');
+  return child;
+}
+
+/** Hashes SHA-256 dos scripts embutidos (exibidos no diagnóstico e documentação). */
+export function scriptManifest(): Array<{ id: ScriptId; sha256: string; bytes: number }> {
+  return (Object.keys(POWERSHELL_SCRIPTS) as ScriptId[]).map((id) => {
+    const src = POWERSHELL_SCRIPTS[id];
+    return { id, sha256: createHash('sha256').update(src, 'utf8').digest('hex'), bytes: Buffer.byteLength(src) };
+  });
+}
