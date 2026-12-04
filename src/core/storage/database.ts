@@ -6,6 +6,7 @@ import type {
   InventoryCaptureSummary,
   InventorySnapshotData
 } from '@shared/types/inventory';
+import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -85,6 +86,25 @@ const MIGRATIONS: readonly Migration[] = [
           sha256 TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_inventory_captured_at ON inventory_captures(captured_at DESC);
+      `);
+    }
+  },
+  {
+    version: 3,
+    name: 'battery_samples_table',
+    up(db) {
+      db.exec(`
+        -- Historico de leituras de bateria para tendencias de desgaste e deteccao de troca.
+        CREATE TABLE IF NOT EXISTS battery_samples (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ts INTEGER NOT NULL,
+          battery_id TEXT,
+          design_mwh REAL,
+          full_charge_mwh REAL,
+          cycle_count INTEGER,
+          health_pct REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_battery_samples_ts ON battery_samples(ts DESC);
       `);
     }
   }
@@ -389,6 +409,59 @@ export class CoreDatabase {
     if (!existing) return false;
     this.db.prepare('DELETE FROM inventory_captures WHERE id = ?').run(id);
     return true;
+  }
+
+  // ---------------- Amostras de Bateria (v3) ----------------
+
+  insertBatterySample(point: BatteryTrendPoint): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO battery_samples (ts, battery_id, design_mwh, full_charge_mwh, cycle_count, health_pct)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          point.ts,
+          point.batteryId,
+          point.designCapacityMWh,
+          point.fullChargeCapacityMWh,
+          point.cycleCount,
+          point.healthPct
+        );
+      this.db.exec('DELETE FROM battery_samples WHERE id NOT IN (SELECT id FROM battery_samples ORDER BY id DESC LIMIT 365)');
+    } catch {
+      // ignore
+    }
+  }
+
+  listBatterySamples(limit = 90): BatteryTrendPoint[] {
+    if (!this.db) return [];
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 365);
+    const rows = this.db
+      .prepare(
+        `SELECT ts, battery_id, design_mwh, full_charge_mwh, cycle_count, health_pct
+         FROM battery_samples
+         ORDER BY ts ASC
+         LIMIT ?`
+      )
+      .all(safeLimit) as Array<{
+      ts: number;
+      battery_id: string | null;
+      design_mwh: number | null;
+      full_charge_mwh: number | null;
+      cycle_count: number | null;
+      health_pct: number | null;
+    }>;
+
+    return rows.map((r) => ({
+      ts: r.ts,
+      batteryId: r.battery_id,
+      designCapacityMWh: r.design_mwh,
+      fullChargeCapacityMWh: r.full_charge_mwh,
+      cycleCount: r.cycle_count,
+      healthPct: r.health_pct
+    }));
   }
 
   close(): void {

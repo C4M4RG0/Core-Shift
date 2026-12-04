@@ -1,4 +1,4 @@
-﻿# CoreShift - historico de atualizacoes do Windows e inventario de drivers (SOMENTE LEITURA)
+# CoreShift - historico de atualizacoes do Windows e inventario de drivers (SOMENTE LEITURA)
 # Fontes documentadas:
 #  1. Windows Update Agent COM (Microsoft.Update.Session -> QueryHistory)
 #  2. Win32_QuickFixEngineering (CIM/WMI)

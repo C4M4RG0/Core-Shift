@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
 import {
   autostartArgsSchema,
+  batterySleepQueryArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
   inventoryCaptureArgsSchema,
@@ -31,6 +32,7 @@ import type { AppLogger } from '@core/storage/logger';
 import { formatReliabilityExport, type ReliabilityService } from '@core/diagnostics/reliability';
 import type { InventoryService } from '@core/diagnostics/inventory';
 import type { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
+import type { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -45,6 +47,7 @@ export interface IpcDeps {
   reliability: ReliabilityService;
   inventory: InventoryService;
   updatesDrivers: UpdatesDriversService;
+  batterySleep: BatterySleepService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -270,5 +273,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   handle(IPC_INVOKE.updatesDriversCompare, inventoryCompareArgsSchema, ({ fromId, toId }) =>
     deps.updatesDrivers.compareCaptureDrivers(fromId, toId)
+  );
+
+  handle(IPC_INVOKE.batterySleepQuery, batterySleepQueryArgsSchema, (args) =>
+    deps.batterySleep.query(args?.days ?? 14)
   );
 }

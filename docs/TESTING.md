@@ -13,6 +13,7 @@ Cobertura atual (v0.1.0):
 - **`tests/reliability.test.ts`**: deduplicação de eventos repetidos, agrupamento de ocorrências, epistemologia sem causalidade inventada (Kernel-Power 41 / correlação temporal), resiliência a fontes indisponíveis e controle de privacidade na prévia de exportação.
 - **`tests/inventory.test.ts`**: migrações SQLite versionadas (`v2`), separação de `inventory_captures`, detecção de mudanças conhecidas entre duas capturas, exclusão local e proteção contra falsos positivos de remoção em massa durante leitura parcial.
 - **`tests/updates-drivers.test.ts`**: funcionamento offline sem catálogo externo, deduplicação WUA/QFE, validação de URL oficial na allowlist, comparação de versões de drivers e proximidade temporal com falhas sem inferência indevida de causalidade.
+- **`tests/battery-sleep.test.ts`**: tratamento separado de desktop sem bateria, zero inválido, dados ausentes e troca de bateria, cálculo de desgaste apenas com leituras válidas, extração de fonte de ativação (`pt-BR`/`en-US`), pareamento de sessões de suspensão e migração SQLite v3.
 
 ## 2. Verificação de tipos e compilação
 

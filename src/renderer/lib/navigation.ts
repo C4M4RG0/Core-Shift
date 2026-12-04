@@ -146,9 +146,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'power',
     label: 'Energia',
     icon: BatteryCharging,
-    available: false,
-    plannedVersion: '0.4.0',
-    plannedSummary: 'Gerenciamento de planos de energia, perfis para notebook/desktop e backup de esquemas.'
+    available: true
   },
   {
     id: 'tools',

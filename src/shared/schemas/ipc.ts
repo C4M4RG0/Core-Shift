@@ -146,3 +146,10 @@ export const updatesDriversQueryArgsSchema = z
   })
   .strict()
   .optional();
+
+export const batterySleepQueryArgsSchema = z
+  .object({
+    days: z.number().int().min(1).max(30).default(14)
+  })
+  .strict()
+  .optional();

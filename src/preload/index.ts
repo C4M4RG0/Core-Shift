@@ -15,6 +15,7 @@ import type {
   DriverVersionDiff,
   UpdatesDriversReport
 } from '@shared/types/updates-drivers';
+import type { BatterySleepReport } from '@shared/types/battery-sleep';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
 async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
@@ -113,6 +114,10 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.updatesDriversQuery, opts)),
     compareCaptures: (fromId: string, toId: string): Promise<DriverVersionDiff[]> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.updatesDriversCompare, { fromId, toId }))
+  },
+  batterySleep: {
+    query: (days?: number): Promise<BatterySleepReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.batterySleepQuery, days ? { days } : undefined))
   }
 } as const;
 

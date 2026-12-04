@@ -14,6 +14,7 @@ import { OptimizationEngine } from '@core/optimization-engine/engine';
 import { ReliabilityService } from '@core/diagnostics/reliability';
 import { InventoryService } from '@core/diagnostics/inventory';
 import { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
+import { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -154,6 +155,7 @@ app.whenReady().then(() => {
   const reliability = new ReliabilityService(undefined, logger);
   const updatesDrivers = new UpdatesDriversService(undefined, reliability, db, logger);
   const inventory = new InventoryService(db, hardware, logger, () => updatesDrivers.fetchDriversOnly(250));
+  const batterySleep = new BatterySleepService(undefined, hardware, db, logger);
 
   registerIpcHandlers({
     getMainWindow: () => mainWindow,
@@ -167,6 +169,7 @@ app.whenReady().then(() => {
     reliability,
     inventory,
     updatesDrivers,
+    batterySleep,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => appTray?.refreshMenu(),

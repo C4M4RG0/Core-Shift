@@ -20,7 +20,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - Lista cronológica de atualizações (KBs e resultados de instalação) com link oficial `support.microsoft.com` validado contra a allowlist externa.
   - Inventário de drivers (dispositivo, classe, fabricante/provedor, versão, data, INF e assinatura) com comparação de versões entre capturas de inventário salvas.
   - Cruzamento entre datas de instalação e linha do tempo de falhas rotulado estritamente como *proximidade temporal* (sem afirmar causalidade).
-- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`) e suíte expandida para 28 testes unitários.
+- **Histórico de bateria e suspensão** (módulo *Energia* ativado em modo leitura):
+  - Migração SQLite v3 (`battery_samples`) para histórico de tendência de saúde e detecção de troca de bateria.
+  - Consulta somente leitura via `Win32_Battery`, `root/wmi` (`BatteryStaticData`, `BatteryFullChargedCapacity`, `BatteryCycleCount`, `BatteryStatus`) e eventos `Kernel-Power` (42/107/506/507) / `Power-Troubleshooter` (1) em `scripts/powershell/battery-sleep.ps1`.
+  - Tratamento separado para desktops sem bateria, dados ausentes, zero inválido e troca de bateria; percentuais de desgaste exibidos apenas quando todas as leituras necessárias são válidas.
+  - Pareamento de sessões de suspensão/retomada (S3 e Modern Standby) com extração de fonte de ativação (`pt-BR` e `en-US`).
+- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`) e suíte expandida para 33 testes unitários.
 
 ## [0.1.0] - 2026-12-03
 

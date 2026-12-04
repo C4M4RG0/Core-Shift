@@ -3,7 +3,7 @@
 > **Última atualização**: 2026-12-03  
 > **Versão atual**: `0.1.0` + Incremento Complementar 1 (Confiabilidade e Inventário)  
 > **Commit base analisado**: `f1c03eb` (`main`, tag `v0.1.0`)  
-> **Schema SQLite**: versão `2` (`schema_migrations` + `inventory_captures`)
+> **Schema SQLite**: versão `3` (`schema_migrations`, `inventory_captures`, `battery_samples`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
@@ -14,7 +14,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - **Central de Confiabilidade** (`src/core/diagnostics/reliability.ts`, `scripts/powershell/reliability-events.ps1`): consulta somente leitura via `Get-WinEvent` (Application 1000/1002; System Kernel-Power 41, EventLog 6008, BugCheck/WER 1001; Disk/NTFS/storahci/stornvme/WHEA), deduplicação, agrupamento, linha do tempo paginada, filtros, correlações temporais sem inferência indevida de causalidade e exportação com prévia configurável.
   - **Inventário e mudanças externas** (`src/core/diagnostics/inventory.ts`, migração SQLite v2 `inventory_captures`): capturas manuais reaproveitando `HardwareCollector` + `powercfg` (+ drivers opcionais), comparação entre duas capturas com intervalo exato, atribuição externa vs. CoreShift, exclusão local e proteção contra falsos positivos de remoção em massa em leituras parciais.
   - **Histórico de atualizações e drivers** (`src/core/diagnostics/updates-drivers.ts`, `scripts/powershell/updates-drivers.ps1`): consulta somente leitura via Windows Update Agent COM, `Win32_QuickFixEngineering` e `Win32_PnPSignedDriver`, link oficial Microsoft validado, comparação de versões de drivers entre capturas e cruzamento de proximidade temporal com falhas (sem afirmar causalidade).
-  - **Testes automatizados**: 28 testes passando em 6 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`).
+  - **Histórico de bateria e suspensão** (`src/core/diagnostics/battery-sleep.ts`, `scripts/powershell/battery-sleep.ps1`, módulo *Energia*): saúde/desgaste de bateria (tratando desktop sem bateria, zero inválido, dados ausentes e troca de bateria), tendência histórica em SQLite v3 (`battery_samples`) e sessões de suspensão/retomada com fontes de ativação.
+  - **Testes automatizados**: 33 testes passando em 7 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`).
 
 ## 2. Limitações conhecidas da v0.1.0
 

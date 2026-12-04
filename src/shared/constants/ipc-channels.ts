@@ -29,7 +29,8 @@ export const IPC_INVOKE = {
   inventoryCompare: 'inventory:compare',
   inventoryDelete: 'inventory:delete',
   updatesDriversQuery: 'updates-drivers:query',
-  updatesDriversCompare: 'updates-drivers:compare'
+  updatesDriversCompare: 'updates-drivers:compare',
+  batterySleepQuery: 'battery-sleep:query'
 } as const;
 
 export const IPC_EVENTS = {
