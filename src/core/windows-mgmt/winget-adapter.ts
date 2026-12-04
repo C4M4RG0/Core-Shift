@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
+import type { EssentialPackageSource } from '@shared/types/essentials';
 
 export interface WinGetAvailability {
   available: boolean;
@@ -28,10 +29,10 @@ export interface WinGetInstallExecResult {
 export interface WinGetAdapter {
   checkAvailability(): Promise<WinGetAvailability>;
   isPackageInstalled(wingetId: string): Promise<WinGetInstallCheck>;
-  checkPackageAvailable(wingetId: string, source: 'winget'): Promise<WinGetPackageAvailability>;
+  checkPackageAvailable(wingetId: string, source: EssentialPackageSource): Promise<WinGetPackageAvailability>;
   installPackage(
     wingetId: string,
-    source: 'winget',
+    source: EssentialPackageSource,
     onProgress?: (pct: number | null) => void
   ): Promise<WinGetInstallExecResult>;
 }
@@ -183,7 +184,10 @@ export class SystemWinGetAdapter implements WinGetAdapter {
     };
   }
 
-  async checkPackageAvailable(wingetId: string, source: 'winget'): Promise<WinGetPackageAvailability> {
+  async checkPackageAvailable(
+    wingetId: string,
+    source: EssentialPackageSource
+  ): Promise<WinGetPackageAvailability> {
     const res = await execWinGet(
       ['show', '--id', wingetId, '--exact', '--source', source, '--disable-interactivity'],
       25000
@@ -215,7 +219,7 @@ export class SystemWinGetAdapter implements WinGetAdapter {
 
   async installPackage(
     wingetId: string,
-    source: 'winget',
+    source: EssentialPackageSource,
     onProgress?: (pct: number | null) => void
   ): Promise<WinGetInstallExecResult> {
     if (!cachedWinGetExe) {

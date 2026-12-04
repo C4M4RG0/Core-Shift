@@ -58,7 +58,7 @@ class MockWinGetAdapter implements WinGetAdapter {
 
   async installPackage(
     wingetId: string,
-    _source: 'winget',
+    _source: 'winget' | 'msstore',
     onProgress?: (pct: number | null) => void
   ): Promise<WinGetInstallExecResult> {
     this.installCalls.push(wingetId);
@@ -87,7 +87,7 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
     return new CoreDatabase(path.join(dir, 'test.sqlite'));
   }
 
-  it('mantém catálogo fechado com os 8 essenciais autorizados e exclui WinRAR, Google Chrome e VLC', () => {
+  it('mantém catálogo fechado com os 18 essenciais autorizados e exclui WinRAR, Google Chrome e VLC', () => {
     expect(ESSENTIAL_APPS_CATALOG.map((i) => ({ id: i.id, wingetId: i.wingetId, source: i.source }))).toEqual([
       { id: 'steam', wingetId: 'Valve.Steam', source: 'winget' },
       { id: 'discord', wingetId: 'Discord.Discord', source: 'winget' },
@@ -96,7 +96,17 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
       { id: 'cpuz', wingetId: 'CPUID.CPU-Z', source: 'winget' },
       { id: 'hydra', wingetId: 'HydraLauncher.Hydra', source: 'winget' },
       { id: 'radmin-vpn', wingetId: 'Famatech.RadminVPN', source: 'winget' },
-      { id: 'vscode', wingetId: 'Microsoft.VisualStudioCode', source: 'winget' }
+      { id: 'vscode', wingetId: 'Microsoft.VisualStudioCode', source: 'winget' },
+      { id: 'git', wingetId: 'Git.Git', source: 'winget' },
+      { id: 'office-365', wingetId: 'Microsoft.Office', source: 'winget' },
+      { id: 'riot-games', wingetId: 'RiotGames.Valorant.BR', source: 'winget' },
+      { id: 'java', wingetId: 'Oracle.JavaRuntimeEnvironment', source: 'winget' },
+      { id: 'chatgpt', wingetId: 'OpenAI.ChatGPT', source: 'winget' },
+      { id: 'claude', wingetId: 'Anthropic.Claude', source: 'winget' },
+      { id: 'opera-gx', wingetId: 'Opera.OperaGX', source: 'winget' },
+      { id: 'spotify', wingetId: 'Spotify.Spotify', source: 'winget' },
+      { id: 'adobe-reader', wingetId: 'Adobe.Acrobat.Reader.64-bit', source: 'winget' },
+      { id: 'whatsapp', wingetId: '9NKSQGP7F2NH', source: 'msstore' }
     ]);
 
     expect(EXCLUDED_AUTOUNATTEND_APPS).toEqual(['WinRAR', 'Google Chrome', 'VLC']);

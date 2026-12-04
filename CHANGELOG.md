@@ -3,6 +3,11 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.3.3] - 2026-12-04
+
+### Adicionado
+- **Catálogo de aplicativos essenciais expandido para 18 pacotes** (`src/core/windows-mgmt/essentials-catalog.ts`, `winget-adapter.ts`): incluídos **Git** (`Git.Git`), **Microsoft 365** (`Microsoft.Office`), **Riot Games / Riot Client** (`RiotGames.Valorant.BR`), **Java JRE 8** (`Oracle.JavaRuntimeEnvironment`), **ChatGPT** (`OpenAI.ChatGPT`), **Claude** (`Anthropic.Claude`), **Opera GX** (`Opera.OperaGX`), **Spotify** (`Spotify.Spotify`), **Adobe Acrobat Reader 64-bit** (`Adobe.Acrobat.Reader.64-bit`) e **WhatsApp** (`9NKSQGP7F2NH`, fonte oficial `msstore`).
+
 ## [1.3.2] - 2026-12-04
 
 ### Adicionado

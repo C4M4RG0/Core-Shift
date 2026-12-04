@@ -87,6 +87,96 @@ export const ESSENTIAL_APPS_CATALOG: readonly EssentialCatalogDefinition[] = [
     wingetId: 'Microsoft.VisualStudioCode',
     source: 'winget',
     description: 'Editor de código leve e extensível da Microsoft.'
+  },
+  {
+    id: 'git',
+    name: 'Git',
+    category: 'Desenvolvimento',
+    publisher: 'The Git Development Community',
+    wingetId: 'Git.Git',
+    source: 'winget',
+    description: 'Sistema de controle de versão distribuído para projetos e repositórios.'
+  },
+  {
+    id: 'office-365',
+    name: 'Microsoft 365 (Office)',
+    category: 'Produtividade',
+    publisher: 'Microsoft Corporation',
+    wingetId: 'Microsoft.Office',
+    source: 'winget',
+    description: 'Pacote Microsoft 365 Apps (Word, Excel, PowerPoint e Outlook).'
+  },
+  {
+    id: 'riot-games',
+    name: 'Riot Games (Riot Client)',
+    category: 'Jogos',
+    publisher: 'Riot Games',
+    wingetId: 'RiotGames.Valorant.BR',
+    source: 'winget',
+    description: 'Instala o cliente oficial da Riot Games (pacote oficial BR).'
+  },
+  {
+    id: 'java',
+    name: 'Java (JRE 8)',
+    category: 'Runtimes',
+    publisher: 'Oracle',
+    wingetId: 'Oracle.JavaRuntimeEnvironment',
+    source: 'winget',
+    description: 'Ambiente de execução oficial Oracle Java Runtime Environment.'
+  },
+  {
+    id: 'chatgpt',
+    name: 'ChatGPT',
+    category: 'Inteligência Artificial',
+    publisher: 'OpenAI',
+    wingetId: 'OpenAI.ChatGPT',
+    source: 'winget',
+    description: 'Aplicativo oficial do ChatGPT para Windows.'
+  },
+  {
+    id: 'claude',
+    name: 'Claude',
+    category: 'Inteligência Artificial',
+    publisher: 'Anthropic',
+    wingetId: 'Anthropic.Claude',
+    source: 'winget',
+    description: 'Aplicativo oficial do Claude para Windows.'
+  },
+  {
+    id: 'opera-gx',
+    name: 'Opera GX',
+    category: 'Navegadores',
+    publisher: 'Opera Software',
+    wingetId: 'Opera.OperaGX',
+    source: 'winget',
+    description: 'Navegador Opera GX com limitadores integrados de CPU, RAM e rede.'
+  },
+  {
+    id: 'spotify',
+    name: 'Spotify',
+    category: 'Mídia',
+    publisher: 'Spotify AB',
+    wingetId: 'Spotify.Spotify',
+    source: 'winget',
+    description: 'Aplicativo oficial de streaming de música e podcasts.'
+  },
+  {
+    id: 'adobe-reader',
+    name: 'Adobe Acrobat Reader (64-bit)',
+    category: 'Produtividade',
+    publisher: 'Adobe Inc.',
+    wingetId: 'Adobe.Acrobat.Reader.64-bit',
+    source: 'winget',
+    description: 'Leitor oficial de documentos PDF da Adobe.'
+  },
+  {
+    id: 'whatsapp',
+    name: 'WhatsApp',
+    category: 'Comunicação',
+    publisher: 'WhatsApp Inc.',
+    wingetId: '9NKSQGP7F2NH',
+    source: 'msstore',
+    description: 'Aplicativo oficial do WhatsApp para Windows via Microsoft Store.'
   }
 ] as const;
 

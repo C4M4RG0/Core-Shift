@@ -11,7 +11,19 @@ export type EssentialAppId =
   | 'cpuz'
   | 'hydra'
   | 'radmin-vpn'
-  | 'vscode';
+  | 'vscode'
+  | 'git'
+  | 'office-365'
+  | 'riot-games'
+  | 'java'
+  | 'chatgpt'
+  | 'claude'
+  | 'opera-gx'
+  | 'spotify'
+  | 'adobe-reader'
+  | 'whatsapp';
+
+export type EssentialPackageSource = 'winget' | 'msstore';
 
 export type EssentialCatalogStatus = 'installed' | 'available' | 'unavailable' | 'inconclusive';
 
@@ -30,7 +42,7 @@ export interface EssentialCatalogDefinition {
   category: string;
   publisher: string;
   wingetId: string;
-  source: 'winget';
+  source: EssentialPackageSource;
   description: string;
 }
 
@@ -54,7 +66,7 @@ export interface EssentialQueueItemState {
   id: EssentialAppId;
   name: string;
   wingetId: string;
-  source: 'winget';
+  source: EssentialPackageSource;
   status: EssentialQueueItemStatus;
   progressPct: number | null;
   message: string | null;

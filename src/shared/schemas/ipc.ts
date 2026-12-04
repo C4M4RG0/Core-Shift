@@ -353,12 +353,22 @@ export const essentialAppIdSchema = z.enum([
   'cpuz',
   'hydra',
   'radmin-vpn',
-  'vscode'
+  'vscode',
+  'git',
+  'office-365',
+  'riot-games',
+  'java',
+  'chatgpt',
+  'claude',
+  'opera-gx',
+  'spotify',
+  'adobe-reader',
+  'whatsapp'
 ]);
 
 export const essentialsStartArgsSchema = z
   .object({
-    ids: z.array(essentialAppIdSchema).min(1).max(8),
+    ids: z.array(essentialAppIdSchema).min(1).max(18),
     confirmed: z.literal(true)
   })
   .strict();
