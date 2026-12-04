@@ -18,6 +18,11 @@ import type {
 import type { BatterySleepReport } from '@shared/types/battery-sleep';
 import type { AlertEventRecord, AlertRule, AlertRuleInput, AlertsSnapshot } from '@shared/types/alerts';
 import type { ProtectionsReport } from '@shared/types/protections';
+import type {
+  SupportBundleExportResult,
+  SupportBundleOptions,
+  SupportBundlePreview
+} from '@shared/types/support-bundle';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
@@ -142,6 +147,12 @@ const api = {
     check: (): Promise<ProtectionsReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.protectionsCheck)),
     openSettings: (uri: WindowsSettingsUri): Promise<{ opened: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.protectionsOpenSettings, { uri }))
+  },
+  supportBundle: {
+    preview: (options: SupportBundleOptions): Promise<SupportBundlePreview> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.supportBundlePreview, options)),
+    exportLocal: (options: SupportBundleOptions): Promise<SupportBundleExportResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.supportBundleExport, options))
   }
 } as const;
 

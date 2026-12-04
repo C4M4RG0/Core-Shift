@@ -16,6 +16,7 @@ Cobertura atual (v0.1.0):
 - **`tests/battery-sleep.test.ts`**: tratamento separado de desktop sem bateria, zero inválido, dados ausentes e troca de bateria, cálculo de desgaste apenas com leituras válidas, extração de fonte de ativação (`pt-BR`/`en-US`), pareamento de sessões de suspensão e migração SQLite v3.
 - **`tests/alerts.test.ts`**: picos curtos ignorados, condições persistentes com evidência de medições, cooldown na repetição, recuperação (`resolved`), tratamento de sensor indisponível e migração SQLite v4.
 - **`tests/protections.test.ts`**: distinção entre habilitado/desabilitado/ausente/sem permissão/indisponível, sanitização de chaves de recuperação, allowlist de URIs do Windows Settings e auditoria estática somente leitura de `protections-check.ps1`.
+- **`tests/support-bundle.test.ts`**: validação sintética garantindo que nomes de usuário, identificadores do dispositivo, caminhos pessoais, IPs/MACs, argumentos e tokens/segredos ficam fora de `report.md`, `bundle.json` e `logs.txt` no pacote padrão.
 
 ## 2. Verificação de tipos e compilação
 

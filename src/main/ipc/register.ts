@@ -1,6 +1,6 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
-import { writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { z } from 'zod';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
 import {
@@ -23,6 +23,7 @@ import {
   reliabilityQuerySchema,
   settingsPatchSchema,
   simulateArgsSchema,
+  supportBundleOptionsSchema,
   updatesDriversQueryArgsSchema
 } from '@shared/schemas/ipc';
 import type { AppInfo, IpcResult, ProcessResourceUsage } from '@shared/types/app';
@@ -39,6 +40,7 @@ import type { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import type { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import type { AlertsService } from '@core/diagnostics/alerts-engine';
 import type { ProtectionsService } from '@core/diagnostics/protections';
+import type { SupportBundleService } from '@core/diagnostics/support-bundle';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -56,6 +58,7 @@ export interface IpcDeps {
   batterySleep: BatterySleepService;
   alerts: AlertsService;
   protections: ProtectionsService;
+  supportBundle: SupportBundleService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -305,5 +308,36 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.protectionsOpenSettings, openWindowsSettingsArgsSchema, async ({ uri }) => {
     await shell.openExternal(uri);
     return { opened: true };
+  });
+
+  handle(IPC_INVOKE.supportBundlePreview, supportBundleOptionsSchema, (opts) =>
+    deps.supportBundle.buildPreview(opts)
+  );
+
+  handle(IPC_INVOKE.supportBundleExport, supportBundleOptionsSchema, async (opts) => {
+    const win = deps.getMainWindow();
+    const preview = await deps.supportBundle.buildPreview(opts);
+    const dialogOpts = {
+      title: 'Escolher pasta para salvar o Pacote de Suporte do CoreShift',
+      properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
+    };
+    const res = win ? await dialog.showOpenDialog(win, dialogOpts) : await dialog.showOpenDialog(dialogOpts);
+    if (res.canceled || !res.filePaths[0]) {
+      return { saved: false, directory: null, filesWritten: [] };
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const targetDir = join(res.filePaths[0], `coreshift-suporte-${stamp}`);
+    await mkdir(targetDir, { recursive: true });
+    const filesWritten: string[] = [];
+    for (const f of preview.files) {
+      const fullPath = join(targetDir, f.name);
+      await writeFile(fullPath, f.content, 'utf8');
+      filesWritten.push(f.name);
+    }
+    deps.logger.info('support-bundle', `Pacote de suporte salvo localmente (${filesWritten.length} arquivos)`, {
+      redacted: opts.redactSensitiveData,
+      redactions: preview.redactionStats.totalRedactions
+    });
+    return { saved: true, directory: targetDir, filesWritten };
   });
 }

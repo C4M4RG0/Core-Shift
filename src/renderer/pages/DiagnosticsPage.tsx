@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   Download,
+  FileArchive,
   GitCompare,
   Info,
   Layers,
@@ -32,8 +33,9 @@ import { formatDateTime, formatUptime } from '@renderer/lib/format';
 import { UpdatesDriversTab } from '@renderer/pages/UpdatesDriversTab';
 import { AlertsTab } from '@renderer/pages/AlertsTab';
 import { ProtectionsTab } from '@renderer/pages/ProtectionsTab';
+import { SupportBundleTab } from '@renderer/pages/SupportBundleTab';
 
-type DiagnosticsTab = 'reliability' | 'inventory' | 'updates' | 'alerts' | 'protections';
+type DiagnosticsTab = 'reliability' | 'inventory' | 'updates' | 'alerts' | 'protections' | 'support';
 
 export function DiagnosticsPage() {
   const [tab, setTab] = useState<DiagnosticsTab>('reliability');
@@ -108,6 +110,19 @@ export function DiagnosticsPage() {
             <ShieldCheck className="w-3.5 h-3.5" />
             Proteções do PC
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('support')}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: tab === 'support' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'support' ? 'var(--accent)' : 'var(--text-secondary)',
+              border: tab === 'support' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            <FileArchive className="w-3.5 h-3.5" />
+            Pacote de suporte
+          </button>
         </div>
 
         <span className="text-[11px] text-[var(--text-muted)]">
@@ -123,8 +138,10 @@ export function DiagnosticsPage() {
         <UpdatesDriversTab />
       ) : tab === 'alerts' ? (
         <AlertsTab />
-      ) : (
+      ) : tab === 'protections' ? (
         <ProtectionsTab />
+      ) : (
+        <SupportBundleTab />
       )}
     </div>
   );

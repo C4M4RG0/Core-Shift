@@ -198,3 +198,15 @@ export const openWindowsSettingsArgsSchema = z
     uri: z.enum(ALLOWED_WINDOWS_SETTINGS_URIS)
   })
   .strict();
+
+export const supportBundleOptionsSchema = z
+  .object({
+    days: z.number().int().min(1).max(30).default(7),
+    includeAppInfo: z.boolean(),
+    includeSystemInfo: z.boolean(),
+    includeRecentErrors: z.boolean(),
+    includeReliabilityEvents: z.boolean(),
+    includeInventoryDiff: z.boolean(),
+    redactSensitiveData: z.boolean()
+  })
+  .strict();

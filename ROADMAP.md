@@ -21,7 +21,7 @@
 - [x] **C. Histórico de bateria e suspensão** (desgaste, ciclos, tendências SQLite v3, suspensões/retomadas, fontes de ativação e tratamento explícito em desktops — entregue em *Energia*)
 - [x] **E. Alertas locais configuráveis** (regras persistentes com duração mínima, cooldown, recuperação, sensor indisponível e ativação explícita em segundo plano — entregue em *Diagnóstico > Alertas locais*, *Configurações* e bandeja)
 - [x] **F. Verificação das proteções do PC** (Secure Boot, TPM, criptografia de disco, firewall e proteção do Windows em modo leitura — entregue em *Diagnóstico > Proteções do PC*)
-- [ ] **G. Pacote de suporte com prévia e ocultação de dados**
+- [x] **G. Pacote de suporte com prévia e ocultação de dados** (prévia por arquivo, ocultação uniforme em Markdown/JSON/logs e exportação local — entregue em *Diagnóstico > Pacote de suporte*)
 - [ ] **H. Perfil de desempenho do próprio CoreShift** (histórico de `app:resource-usage`, suspensão de coletas visuais com janela oculta e retenção)
 
 ## Versão 0.2.0 — Backup, Restauração e Motor de Otimização

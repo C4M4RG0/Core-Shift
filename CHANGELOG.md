@@ -34,7 +34,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - Consulta estado de Secure Boot, TPM, Criptografia de disco (BitLocker), Firewall do Windows e Proteção do Windows (Microsoft Defender) via `scripts/powershell/protections-check.ps1`.
   - Distingue `Habilitado`, `Desabilitado`, `Recurso ausente`, `Sem permissão` e `Consulta indisponível` — ausência de permissão nunca aparece como proteção desabilitada.
   - Exclui chaves de recuperação, credenciais e segredos; oferece acesso seguro às páginas oficiais do Windows Settings por allowlist fechada (`protections:open-settings`).
-- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`, `alerts:*`, `protections:*`) e suíte expandida para 40 testes unitários.
+- **Pacote de suporte com prévia e ocultação de dados** (aba *Pacote de suporte* em *Diagnóstico*):
+  - Reúne sob escolha do usuário: versão do CoreShift, informações do sistema, erros/avisos recentes, eventos de confiabilidade e comparação de inventário no intervalo selecionado (`1d` a `30d`).
+  - Motor de ocultação ativo por padrão aplicado de forma idêntica a `report.md`, `bundle.json` e `logs.txt`, removendo nomes de usuário, identificadores do dispositivo, IPs/MACs, caminhos pessoais, argumentos de processos e possíveis segredos/tokens/chaves.
+  - Prévia ao vivo por arquivo, cópia rápida e exportação estritamente local em pasta escolhida pelo usuário.
+- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`, `alerts:*`, `protections:*`, `support-bundle:*`) e suíte expandida para 43 testes unitários.
 
 ## [0.1.0] - 2026-12-03
 

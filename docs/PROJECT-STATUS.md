@@ -17,7 +17,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - **Histórico de bateria e suspensão** (`src/core/diagnostics/battery-sleep.ts`, `scripts/powershell/battery-sleep.ps1`, módulo *Energia*): saúde/desgaste de bateria (tratando desktop sem bateria, zero inválido, dados ausentes e troca de bateria), tendência histórica em SQLite v3 (`battery_samples`) e sessões de suspensão/retomada com fontes de ativação.
   - **Alertas locais configuráveis** (`src/core/diagnostics/alerts-engine.ts`, SQLite v4 `alert_rules`/`alert_events`, aba *Alertas locais* em *Diagnóstico* + bandeja + *Configurações*): regras persistentes com duração mínima, cooldown, recuperação, tratamento de sensor indisponível e ativação explícita em segundo plano.
   - **Verificação das proteções do PC** (`src/core/diagnostics/protections.ts`, `scripts/powershell/protections-check.ps1`, aba *Proteções do PC* em *Diagnóstico*): leitura de Secure Boot, TPM, BitLocker, Firewall e Defender distinguindo permissão insuficiente de desabilitado, sem chaves/segredos e com allowlist fechada de URIs do Windows Settings.
-  - **Testes automatizados**: 40 testes passando em 9 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`, `protections`).
+  - **Pacote de suporte** (`src/core/diagnostics/support-bundle.ts`, aba *Pacote de suporte* em *Diagnóstico*): geração local de `report.md`, `bundle.json` e `logs.txt` com prévia editável por categoria/intervalo e ocultação uniforme por padrão de identificadores, caminhos pessoais, rede, argumentos e segredos.
+  - **Testes automatizados**: 43 testes passando em 10 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`, `protections`, `support-bundle`).
 
 ## 2. Limitações conhecidas da v0.1.0
 

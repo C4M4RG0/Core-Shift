@@ -17,6 +17,7 @@ import { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import { AlertsService } from '@core/diagnostics/alerts-engine';
 import { ProtectionsService } from '@core/diagnostics/protections';
+import { SupportBundleService } from '@core/diagnostics/support-bundle';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -160,6 +161,25 @@ app.whenReady().then(() => {
   const inventory = new InventoryService(db, hardware, logger, () => updatesDrivers.fetchDriversOnly(250));
   const batterySleep = new BatterySleepService(undefined, hardware, db, logger);
   const protections = new ProtectionsService(undefined, logger);
+  const supportBundle = new SupportBundleService(
+    () => ({
+      name: app.getName(),
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+      isPackaged: app.isPackaged,
+      databaseAvailable: db?.isAvailable ?? false,
+      databaseError: db?.error ?? null,
+      userDataPath: userData,
+      autostart: getAutostart(),
+      applyEnabled: false
+    }),
+    db,
+    hardware,
+    reliability,
+    inventory
+  );
   alertsService = new AlertsService(
     db,
     settings,
@@ -202,6 +222,7 @@ app.whenReady().then(() => {
     batterySleep,
     alerts: alertsService,
     protections,
+    supportBundle,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => appTray?.refreshMenu(),
