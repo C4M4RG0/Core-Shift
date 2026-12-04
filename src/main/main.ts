@@ -27,6 +27,9 @@ import { StartupManager } from '@core/windows-mgmt/startup-manager';
 import { AppsManager } from '@core/windows-mgmt/apps-manager';
 import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import { GamingService } from '@core/gaming/gaming-service';
+import { NetworkService } from '@core/network/network-service';
+import { ToolsService } from '@core/tools/tools-service';
+import { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -204,6 +207,9 @@ app.whenReady().then(() => {
   const apps = new AppsManager(logger);
   const cleanup = new CleanupManager(logger);
   const gaming = new GamingService(db, registryReader, registryWriter, logger);
+  const network = new NetworkService(logger);
+  const tools = new ToolsService(logger);
+  const benchmarks = new BenchmarkService(db, logger);
   const supportBundle = new SupportBundleService(
     () => ({
       name: app.getName(),
@@ -275,6 +281,9 @@ app.whenReady().then(() => {
     apps,
     cleanup,
     gaming,
+    network,
+    tools,
+    benchmarks,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => {

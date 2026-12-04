@@ -80,9 +80,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'network',
     label: 'Rede e internet',
     icon: Network,
-    available: false,
-    plannedVersion: '0.5.0',
-    plannedSummary: 'Adaptadores, IP, DNS, latência, jitter, perda de pacotes, limpeza de cache DNS e exportação de configurações.'
+    available: true
   },
   { id: 'processes', label: 'Processos', icon: ListTree, available: true },
   { id: 'services', label: 'Serviços', icon: ServerCog, available: true },
@@ -106,9 +104,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'tools',
     label: 'Ferramentas',
     icon: Wrench,
-    available: false,
-    plannedVersion: '0.5.0',
-    plannedSummary: 'Atalhos administrativos seguros, verificação de integridade do sistema (SFC/DISM assistido) e utilitários.'
+    available: true
   },
   {
     id: 'diagnostics',
@@ -120,9 +116,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'benchmarks',
     label: 'Benchmarks',
     icon: Gauge,
-    available: false,
-    plannedVersion: '0.5.0',
-    plannedSummary: 'Testes controlados de CPU, memória e armazenamento com métricas reais e comparação antes/depois.'
+    available: true
   },
   { id: 'history', label: 'Histórico e restauração', icon: History, available: true },
   { id: 'settings', label: 'Configurações', icon: Settings, available: true }

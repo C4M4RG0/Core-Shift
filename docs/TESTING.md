@@ -21,6 +21,7 @@ Cobertura atual (v0.1.0):
 - **`tests/backup-and-apply.test.ts`**: snapshots SHA-256, aplicação verificada, reversão individual/lote, rollback automático em falha parcial, detecção de alterações externas e importação validada (100% em memória).
 - **`tests/management.test.ts`**: listas de proteção de processos, serviços, inicialização e Debloat, e limpeza assistida em diretório temporário isolado.
 - **`tests/gaming.test.ts`**: análise de gargalos (`analyzeBottleneck`), parser de preferência oficial de GPU, persistência de perfis por jogo em SQLite v5 + mock de `UserGpuPreferences`, rejeição de GUID inválido em `powercfg` e auditoria estática somente leitura de `games-detect.ps1`.
+- **`tests/v050.test.ts`**: parser de `ping.exe` (`pt-BR`/`en-US`, latência/jitter/perda), validação de destino e redação de exportação de rede, parser de TRIM (`fsutil`), execução controlada de benchmarks (CPU, RAM, Disco) com persistência SQLite v6 e auditoria somente leitura de `network-info.ps1`.
 
 ## 2. Verificação de tipos e compilação
 

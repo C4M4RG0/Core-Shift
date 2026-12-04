@@ -10,6 +10,7 @@ import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
 import type { AlertEventRecord, AlertMetricKind, AlertRule } from '@shared/types/alerts';
 import type { BackupSnapshotPayload } from '@shared/types/backup';
 import type { GamePlatform, GameProfile, GpuPreferenceMode } from '@shared/types/gaming';
+import type { BenchmarkRunRecord } from '@shared/types/v050';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -160,6 +161,24 @@ const MIGRATIONS: readonly Migration[] = [
           notes TEXT,
           updated_at INTEGER NOT NULL
         );
+      `);
+    }
+  },
+  {
+    version: 6,
+    name: 'benchmark_runs',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS benchmark_runs (
+          id TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          label TEXT NOT NULL,
+          cpu_model TEXT,
+          payload_json TEXT NOT NULL,
+          total_duration_ms INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_benchmark_runs_created_at ON benchmark_runs(created_at DESC);
       `);
     }
   }
@@ -776,6 +795,84 @@ export class CoreDatabase {
     const exists = this.db.prepare('SELECT game_id FROM game_profiles WHERE game_id = ?').get(gameId);
     if (!exists) return false;
     this.db.prepare('DELETE FROM game_profiles WHERE game_id = ?').run(gameId);
+    return true;
+  }
+
+  // ---------------- Benchmarks (v6) ----------------
+
+  listBenchmarkRuns(limit = 50): BenchmarkRunRecord[] {
+    if (!this.db) return [];
+    const safeLimit = Math.min(Math.max(limit, 1), 200);
+    const rows = this.db
+      .prepare(
+        `SELECT id, created_at, kind, label, cpu_model, payload_json, total_duration_ms
+         FROM benchmark_runs
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(safeLimit) as Array<{
+      id: string;
+      created_at: number;
+      kind: BenchmarkRunRecord['kind'];
+      label: string;
+      cpu_model: string | null;
+      payload_json: string;
+      total_duration_ms: number;
+    }>;
+
+    return rows.map((r) => {
+      let parsed: {
+        cpu?: BenchmarkRunRecord['cpu'];
+        memory?: BenchmarkRunRecord['memory'];
+        storage?: BenchmarkRunRecord['storage'];
+      } = {};
+      try {
+        parsed = JSON.parse(r.payload_json) as typeof parsed;
+      } catch {
+        // ignore
+      }
+      return {
+        id: r.id,
+        createdAt: r.created_at,
+        kind: r.kind,
+        label: r.label,
+        cpuModel: r.cpu_model,
+        cpu: parsed.cpu ?? null,
+        memory: parsed.memory ?? null,
+        storage: parsed.storage ?? null,
+        totalDurationMs: r.total_duration_ms
+      };
+    });
+  }
+
+  insertBenchmarkRun(run: BenchmarkRunRecord): void {
+    if (!this.db) throw new Error('Banco SQLite indisponível.');
+    const payload = JSON.stringify({
+      cpu: run.cpu,
+      memory: run.memory,
+      storage: run.storage
+    });
+    this.db
+      .prepare(
+        `INSERT INTO benchmark_runs (id, created_at, kind, label, cpu_model, payload_json, total_duration_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        run.id,
+        run.createdAt,
+        run.kind,
+        run.label.slice(0, 120),
+        run.cpuModel,
+        payload,
+        run.totalDurationMs
+      );
+  }
+
+  deleteBenchmarkRun(id: string): boolean {
+    if (!this.db) return false;
+    const exists = this.db.prepare('SELECT id FROM benchmark_runs WHERE id = ?').get(id);
+    if (!exists) return false;
+    this.db.prepare('DELETE FROM benchmark_runs WHERE id = ?').run(id);
     return true;
   }
 

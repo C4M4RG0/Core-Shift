@@ -1,0 +1,89 @@
+import { runBinary } from '@core/security/exec';
+import type { AppLogger } from '@core/storage/logger';
+import type {
+  IntegrityCheckKind,
+  IntegrityCheckResult,
+  TrimStatusReport
+} from '@shared/types/v050';
+
+export class ToolsService {
+  constructor(private readonly logger?: AppLogger) {}
+
+  async checkTrim(): Promise<TrimStatusReport> {
+    const res = await runBinary('fsutil', ['behavior', 'query', 'DisableDeleteNotify'], {
+      timeoutMs: 10000
+    });
+    const raw = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
+    return parseTrimOutput(raw);
+  }
+
+  /**
+   * Executa verificações somente leitura de integridade do Windows (SFC /verifyonly, DISM /CheckHealth ou /ScanHealth).
+   * Nunca modifica arquivos do sistema automaticamente.
+   */
+  async runIntegrityCheck(kind: IntegrityCheckKind): Promise<IntegrityCheckResult> {
+    const started = Date.now();
+    let binary: 'sfc' | 'dism';
+    let args: string[];
+
+    if (kind === 'sfc-verify') {
+      binary = 'sfc';
+      args = ['/verifyonly'];
+    } else if (kind === 'dism-check') {
+      binary = 'dism';
+      args = ['/Online', '/Cleanup-Image', '/CheckHealth'];
+    } else {
+      binary = 'dism';
+      args = ['/Online', '/Cleanup-Image', '/ScanHealth'];
+    }
+
+    const res = await runBinary(binary, args, { timeoutMs: 120000 });
+    const durationMs = Date.now() - started;
+    const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
+    const requiresAdmin = /740|elevad|administrad|administrator|elevation/i.test(output) || res.exitCode === 740;
+    const ok = res.exitCode === 0 && !requiresAdmin;
+
+    let summary: string;
+    if (requiresAdmin) {
+      summary = 'Esta verificação exige que o CoreShift seja executado como Administrador.';
+    } else if (ok) {
+      summary = 'Verificação concluída sem erros críticos reportados pelo utilitário do Windows.';
+    } else {
+      summary = `Verificação finalizada com código ${res.exitCode}. Revise a saída detalhada abaixo.`;
+    }
+
+    this.logger?.info('tools', `Integridade (${kind}): exit=${res.exitCode}, requiresAdmin=${requiresAdmin}, ${durationMs}ms`);
+    return {
+      kind,
+      ok,
+      requiresAdmin,
+      exitCode: res.exitCode,
+      summary,
+      output: output.slice(0, 12000),
+      durationMs,
+      checkedAt: Date.now()
+    };
+  }
+}
+
+export function parseTrimOutput(raw: string): TrimStatusReport {
+  const ntfsMatch = raw.match(/NTFS\s+DisableDeleteNotify\s*=\s*(\d+)/i);
+  const refsMatch = raw.match(/ReFS\s+DisableDeleteNotify\s*=\s*(\d+)/i);
+  const genericMatch = !ntfsMatch ? raw.match(/DisableDeleteNotify\s*=\s*(\d+)/i) : null;
+
+  const ntfsVal = ntfsMatch ? Number(ntfsMatch[1]) : genericMatch ? Number(genericMatch[1]) : null;
+  const refsVal = refsMatch ? Number(refsMatch[1]) : null;
+
+  return {
+    checkedAt: Date.now(),
+    // 0 = TRIM habilitado; 1 = TRIM desabilitado
+    ntfsTrimEnabled: ntfsVal === null ? null : ntfsVal === 0,
+    refsTrimEnabled: refsVal === null ? null : refsVal === 0,
+    rawOutput: raw
+  };
+}
+
+function cleanText(raw: string): string {
+  // sfc.exe frequentemente grava UTF-16LE (com bytes NUL intercalados)
+  return raw.replace(/\0/g, '').replace(/\r\n/g, '\n').trim();
+}

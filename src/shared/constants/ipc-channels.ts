@@ -63,7 +63,17 @@ export const IPC_INVOKE = {
   gamingSetPowerPlan: 'gaming:set-power-plan',
   gamingRestorePowerPlan: 'gaming:restore-power-plan',
   gamingSaveProfile: 'gaming:save-profile',
-  gamingDeleteProfile: 'gaming:delete-profile'
+  gamingDeleteProfile: 'gaming:delete-profile',
+  networkInfo: 'network:info',
+  networkPing: 'network:ping',
+  networkFlushDns: 'network:flush-dns',
+  networkExport: 'network:export',
+  toolsOpenUri: 'tools:open-uri',
+  toolsCheckTrim: 'tools:check-trim',
+  toolsIntegrityCheck: 'tools:integrity-check',
+  benchmarksList: 'benchmarks:list',
+  benchmarksRun: 'benchmarks:run',
+  benchmarksDelete: 'benchmarks:delete'
 } as const;
 
 export const IPC_EVENTS = {

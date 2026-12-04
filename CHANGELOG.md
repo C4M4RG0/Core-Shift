@@ -3,6 +3,24 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.5.0] - 2026-12-04
+
+### Adicionado
+- **Rede e Internet** (`src/core/network/network-service.ts`, `scripts/powershell/network-info.ps1`, tela *Rede e internet*):
+  - Inspeção real de adaptadores de rede (status, link speed, MAC, IPv4/IPv6, gateway, DNS e DHCP) com fallback via `os.networkInterfaces()`.
+  - Teste real de **latência média, mínima/máxima, jitter e perda de pacotes** via `ping.exe` (suportando `pt-BR` e `en-US`) com validação estrita do destino.
+  - Limpeza segura de cache DNS (`ipconfig /flushdns`) e exportação JSON com opção de ocultação de IP, MAC e hostname.
+- **Ferramentas do Sistema** (`src/core/tools/tools-service.ts`, tela *Ferramentas*):
+  - Atalhos administrativos oficiais do Windows com allowlist fechada (`ms-settings:*` e `windowsdefender:`).
+  - Verificação de **TRIM** (`fsutil behavior query DisableDeleteNotify`) e status de saúde dos discos.
+  - Verificações de integridade **somente leitura** (`SFC /verifyonly`, `DISM /CheckHealth`, `DISM /ScanHealth`) com detecção clara de privilégios de Administrador.
+  - Guia seguro e educativo de BIOS/UEFI (XMP/EXPO, Resizable BAR, TPM/Secure Boot).
+- **Benchmarks Controlados** (`src/core/benchmarks/benchmark-service.ts`, tela *Benchmarks*, migração **SQLite v6** `benchmark_runs`):
+  - Testes locais reproduzíveis de **CPU** (single-thread e multi-thread via `worker_threads`), **Memória RAM** (escrita/cópia/leitura em MB/s) e **Armazenamento** (escrita/leitura sequencial em arquivo temporário isolado com limpeza garantida).
+  - Histórico persistido com **comparação antes/depois** em delta percentual real.
+- Todos os **21 módulos** do menu lateral agora estão ativos e funcionais.
+- Suíte expandida para **65 testes automatizados** em 15 arquivos (`tests/v050.test.ts`).
+
 ## [0.4.0] - 2026-12-04
 
 ### Adicionado

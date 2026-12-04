@@ -44,6 +44,17 @@ import type {
   StartupOrigin
 } from '@shared/types/management';
 import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
+import type {
+  AllowedToolUri,
+  BenchmarkKind,
+  BenchmarkRunRecord,
+  DnsFlushResult,
+  IntegrityCheckKind,
+  IntegrityCheckResult,
+  NetworkInfoReport,
+  PingTestResult,
+  TrimStatusReport
+} from '@shared/types/v050';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
@@ -228,6 +239,28 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingSaveProfile, input)),
     deleteProfile: (gameId: string): Promise<{ deleted: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingDeleteProfile, { gameId }))
+  },
+  network: {
+    info: (): Promise<NetworkInfoReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.networkInfo)),
+    ping: (target: string, count = 4): Promise<PingTestResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.networkPing, { target, count })),
+    flushDns: (): Promise<DnsFlushResult> => unwrap(ipcRenderer.invoke(IPC_INVOKE.networkFlushDns)),
+    exportConfig: (redactSensitive = true): Promise<{ saved: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.networkExport, { redactSensitive }))
+  },
+  tools: {
+    openUri: (uri: AllowedToolUri): Promise<{ opened: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsOpenUri, { uri })),
+    checkTrim: (): Promise<TrimStatusReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsCheckTrim)),
+    runIntegrityCheck: (kind: IntegrityCheckKind): Promise<IntegrityCheckResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsIntegrityCheck, { kind }))
+  },
+  benchmarks: {
+    list: (): Promise<BenchmarkRunRecord[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.benchmarksList)),
+    run: (kind: BenchmarkKind, label?: string): Promise<BenchmarkRunRecord> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.benchmarksRun, { kind, label })),
+    remove: (id: string): Promise<{ deleted: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.benchmarksDelete, { id }))
   }
 } as const;
 

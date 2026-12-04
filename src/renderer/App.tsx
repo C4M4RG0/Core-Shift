@@ -10,6 +10,9 @@ import { SettingsPage } from '@renderer/pages/SettingsPage';
 import { DiagnosticsPage } from '@renderer/pages/DiagnosticsPage';
 import { PowerPage } from '@renderer/pages/PowerPage';
 import { GamingPage } from '@renderer/pages/GamingPage';
+import { NetworkPage } from '@renderer/pages/NetworkPage';
+import { ToolsPage } from '@renderer/pages/ToolsPage';
+import { BenchmarksPage } from '@renderer/pages/BenchmarksPage';
 import {
   AppsPage,
   CleanupPage,
@@ -74,6 +77,8 @@ export function App() {
         return <MemoryPage />;
       case 'storage':
         return <StoragePage />;
+      case 'network':
+        return <NetworkPage />;
       case 'processes':
         return <ProcessesPage />;
       case 'services':
@@ -92,6 +97,10 @@ export function App() {
         return <DiagnosticsPage />;
       case 'power':
         return <PowerPage />;
+      case 'tools':
+        return <ToolsPage />;
+      case 'benchmarks':
+        return <BenchmarksPage />;
       case 'settings':
         return <SettingsPage />;
       default:

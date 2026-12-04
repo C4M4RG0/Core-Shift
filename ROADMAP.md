@@ -43,10 +43,10 @@
 - [x] Troca reversível de planos de energia do Windows (`powercfg`) com restauração em 1 clique do plano anterior da sessão
 - [ ] *(Opcional / Futuro)* Agente nativo opcional (.NET / LibreHardwareMonitor ou APIs NVML/ADL/IGCL) para sensores detalhados de temperatura, clocks e fan speed
 
-## Versão 0.5.0 — Rede, Diagnóstico e Benchmarks
-- [ ] Rede e internet (adaptadores, DNS, latência, jitter, perda de pacotes, backup/restauração)
-- [ ] Diagnóstico completo (SMART detalhado, TRIM, orientação de BIOS/XMP/EXPO/Resizable BAR)
-- [ ] Benchmarks controlados (CPU, memória, armazenamento) com histórico e relatórios
+## Versão 0.5.0 — Rede, Ferramentas e Benchmarks (Concluída)
+- [x] Rede e internet (adaptadores, IP, DNS, latência, jitter, perda de pacotes, limpeza de cache DNS e exportação com redação)
+- [x] Ferramentas do sistema (atalhos oficiais, verificação de TRIM, SFC/DISM somente leitura e orientação segura de BIOS/XMP/EXPO/Resizable BAR)
+- [x] Benchmarks controlados (CPU single/multi-thread, memória RAM e armazenamento sequencial) com histórico SQLite v6 e comparação antes/depois
 
 ## Versão 0.6.0 — Infraestrutura e Polimento
 - [ ] Pipeline completo de releases reproduzíveis e atualizações verificadas

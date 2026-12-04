@@ -13,6 +13,8 @@ import {
   backupGetArgsSchema,
   backupRevertArgsSchema,
   batterySleepQueryArgsSchema,
+  benchmarksDeleteArgsSchema,
+  benchmarksRunArgsSchema,
   cleanupExecuteArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
@@ -24,6 +26,8 @@ import {
   inventoryDeleteArgsSchema,
   inventoryListArgsSchema,
   logsListArgsSchema,
+  networkExportArgsSchema,
+  networkPingArgsSchema,
   openExternalArgsSchema,
   openWindowsSettingsArgsSchema,
   operationsListArgsSchema,
@@ -35,6 +39,8 @@ import {
   simulateArgsSchema,
   startupToggleArgsSchema,
   supportBundleOptionsSchema,
+  toolsIntegrityCheckArgsSchema,
+  toolsOpenUriArgsSchema,
   updatesDriversQueryArgsSchema
 } from '@shared/schemas/ipc';
 import type { AppInfo, IpcResult, ProcessResourceUsage } from '@shared/types/app';
@@ -62,6 +68,9 @@ import type { StartupManager } from '@core/windows-mgmt/startup-manager';
 import type { AppsManager } from '@core/windows-mgmt/apps-manager';
 import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import type { GamingService } from '@core/gaming/gaming-service';
+import type { NetworkService } from '@core/network/network-service';
+import type { ToolsService } from '@core/tools/tools-service';
+import type { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -89,6 +98,9 @@ export interface IpcDeps {
   apps: AppsManager;
   cleanup: CleanupManager;
   gaming: GamingService;
+  network: NetworkService;
+  tools: ToolsService;
+  benchmarks: BenchmarkService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -469,5 +481,48 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   );
   handle(IPC_INVOKE.gamingDeleteProfile, gamingDeleteProfileArgsSchema, ({ gameId }) => ({
     deleted: deps.gaming.deleteGameProfile(gameId)
+  }));
+
+  // ==================== Rede e Internet (v0.5.0) ====================
+  handle(IPC_INVOKE.networkInfo, emptyArgsSchema, () => deps.network.getInfo());
+  handle(IPC_INVOKE.networkPing, networkPingArgsSchema, ({ target, count }) =>
+    deps.network.pingTest(target, count)
+  );
+  handle(IPC_INVOKE.networkFlushDns, emptyArgsSchema, () => deps.network.flushDns());
+  handle(IPC_INVOKE.networkExport, networkExportArgsSchema, async (args) => {
+    const win = deps.getMainWindow();
+    const report = await deps.network.getInfo();
+    const json = deps.network.formatExportJson(report, args?.redactSensitive ?? true);
+    const defaultName = `coreshift-network-${new Date().toISOString().slice(0, 10)}.json`;
+    const saveOpts = {
+      title: 'Exportar configurações de rede — CoreShift',
+      defaultPath: join(app.getPath('documents'), defaultName),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    };
+    const res = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
+    if (res.canceled || !res.filePath) return { saved: false, path: null };
+    await mkdir(dirname(res.filePath), { recursive: true });
+    await writeFile(res.filePath, json, 'utf8');
+    deps.logger.info('network', `Configurações de rede exportadas para ${res.filePath}`);
+    return { saved: true, path: res.filePath };
+  });
+
+  // ==================== Ferramentas do Sistema (v0.5.0) ====================
+  handle(IPC_INVOKE.toolsOpenUri, toolsOpenUriArgsSchema, async ({ uri }) => {
+    await shell.openExternal(uri);
+    return { opened: true };
+  });
+  handle(IPC_INVOKE.toolsCheckTrim, emptyArgsSchema, () => deps.tools.checkTrim());
+  handle(IPC_INVOKE.toolsIntegrityCheck, toolsIntegrityCheckArgsSchema, ({ kind }) =>
+    deps.tools.runIntegrityCheck(kind)
+  );
+
+  // ==================== Benchmarks (v0.5.0) ====================
+  handle(IPC_INVOKE.benchmarksList, emptyArgsSchema, () => deps.benchmarks.listRuns(50));
+  handle(IPC_INVOKE.benchmarksRun, benchmarksRunArgsSchema, ({ kind, label }) =>
+    deps.benchmarks.runBenchmark(kind, label)
+  );
+  handle(IPC_INVOKE.benchmarksDelete, benchmarksDeleteArgsSchema, ({ id }) => ({
+    deleted: deps.benchmarks.deleteRun(id)
   }));
 }

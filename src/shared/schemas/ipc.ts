@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ALLOWED_WINDOWS_SETTINGS_URIS, HISTORY_POINTS_OPTIONS, MONITOR_INTERVALS_MS } from '../constants/app';
+import { ALLOWED_TOOL_URIS } from '../types/v050';
 
 /**
  * Esquemas de validação dos parâmetros recebidos via IPC.
@@ -302,5 +303,44 @@ export const gamingSaveProfileArgsSchema = z
 export const gamingDeleteProfileArgsSchema = z
   .object({
     gameId: z.string().min(2).max(160)
+  })
+  .strict();
+
+export const networkPingArgsSchema = z
+  .object({
+    target: z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/, 'Destino inválido'),
+    count: z.number().int().min(1).max(10).default(4)
+  })
+  .strict();
+
+export const networkExportArgsSchema = z
+  .object({
+    redactSensitive: z.boolean().default(true)
+  })
+  .strict()
+  .optional();
+
+export const toolsOpenUriArgsSchema = z
+  .object({
+    uri: z.enum(ALLOWED_TOOL_URIS)
+  })
+  .strict();
+
+export const toolsIntegrityCheckArgsSchema = z
+  .object({
+    kind: z.enum(['sfc-verify', 'dism-check', 'dism-scan'])
+  })
+  .strict();
+
+export const benchmarksRunArgsSchema = z
+  .object({
+    kind: z.enum(['cpu', 'memory', 'storage', 'all']),
+    label: z.string().max(120).optional()
+  })
+  .strict();
+
+export const benchmarksDeleteArgsSchema = z
+  .object({
+    id: z.string().min(4).max(96)
   })
   .strict();

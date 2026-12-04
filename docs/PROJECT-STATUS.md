@@ -1,8 +1,8 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `0.4.0` (Modo Gaming: detecção nas 7 plataformas, perfis por jogo, preferência oficial de GPU, planos de energia com restauração e diagnóstico de gargalos)  
-> **Schema SQLite**: versão `5` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`)
+> **Versão atual**: `0.5.0` (Rede e Internet, Ferramentas do Sistema e Benchmarks — todos os 21 módulos ativos)  
+> **Schema SQLite**: versão `6` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
@@ -27,7 +27,9 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 0.4.0 — Modo Gaming**:
   - Ativado módulo **Gaming** no menu lateral (`src/core/gaming/gaming-service.ts`, `scripts/powershell/games-detect.ps1`, `src/shared/lib/bottleneck.ts`, `src/renderer/pages/GamingPage.tsx`).
   - Detecção somente leitura nas 7 plataformas (Steam, Epic, Xbox, GOG, EA, Ubisoft, Battle.net), perfis por jogo em SQLite v5 (`game_profiles`), gravação da preferência oficial de GPU em `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, alternância de planos de energia com restauração em 1 clique e análise ao vivo de gargalos sem prometer FPS fictício.
-  - **Testes automatizados**: 60 testes passando em 14 suítes.
+- **Versão 0.5.0 — Rede, Ferramentas e Benchmarks (21/21 módulos ativos)**:
+  - Ativados os 3 módulos finais do menu lateral: **Rede e internet** (`NetworkService` + `network-info.ps1`, ping/jitter/perda, flush DNS, exportação com redação), **Ferramentas** (`ToolsService`, atalhos oficiais, TRIM via `fsutil`, SFC/DISM somente leitura e guia de BIOS) e **Benchmarks** (`BenchmarkService`, CPU ST/MT, RAM e armazenamento com histórico SQLite v6 e comparação antes/depois).
+  - **Testes automatizados**: 65 testes passando em 15 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0
 
