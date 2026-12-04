@@ -3,6 +3,17 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.5.0] - 2026-12-04
+
+### Adicionado
+- **Área Drivers — Periféricos e Placa-mãe e componentes** (`src/core/drivers-center/`, `scripts/powershell/pnp-devices.ps1`, `src/renderer/pages/DriversPage.tsx`, migração **SQLite v8**):
+  - Coleta PnP somente leitura sem elevação (`Win32_ComputerSystem`, `Win32_BaseBoard` com revisão, `Win32_PnPEntity`, `Win32_PnPSignedDriver`), diferenciando notebooks/desktops OEM de PCs montados com placa-mãe avulsa e registrando `VID/PID/MI` (USB/Bluetooth) e `VEN/DEV/SUBSYS` (PCI).
+  - **Guia Periféricos**: cobertura explícita inicial para **Logitech**, **Razer**, **AKKO**, **AULA**, **Attack Shark** e **Redragon**, separando *Driver do dispositivo* (*Funcionando com driver do Windows* para HID nativo), *Aplicativo de configuração* (Logitech G HUB vs. Logi Options+, Razer Synapse 3/4, AKKO Cloud, etc.), *Configurador web* e *Firmware* (somente consulta), além de detecção de receptores compartilhados ambíguos (*Modelo não confirmado* com confirmação explícita).
+  - **Guia Placa-mãe e componentes**: cobertura para Ethernet, Wi-Fi, Bluetooth, chipset, áudio e USB, mais controladores de armazenamento (SATA/RAID/VMD/NVMe) em modo *Somente inventário*. Prioriza o suporte OEM em notebooks/PCs de marca (bloqueando pacotes genéricos incompatíveis), valida revisão da placa-mãe e cruza a placa com o chip real detectado (`VEN/DEV/SUBSYS`).
+  - **Instalação, validação e recuperação**: fila sequencial com todos os itens desmarcados, *Ignorar esta versão* (SQLite v8 `driver_ignored_versions`), filtro de itens acionáveis, download de hosts oficiais com validação de redirecionamentos, hash SHA-256 (quando publicado), assinatura Authenticode e publicador esperado, exportação do pacote anterior via `pnputil /export-driver` quando suportado, instalação INF via `pnputil /add-driver ... /install` respeitando a classificação do Windows (*Mantido pelo Windows*) e verificação automática pós-reinicialização (SQLite v8 `driver_pending_reboot`).
+  - Preservada integralmente a aba **Drivers de vídeo** em *Placa de vídeo* (com atalho direto na área *Drivers*).
+  - Suíte expandida para **106 testes automatizados** em 21 arquivos (`tests/drivers-center.test.ts`).
+
 ## [1.4.0] - 2026-12-04
 
 ### Adicionado

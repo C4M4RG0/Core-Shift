@@ -35,6 +35,10 @@ import { AppsUpdaterService } from '@core/windows-mgmt/apps-updater';
 import { WinGetQueueLock } from '@core/windows-mgmt/winget-lock';
 import { SystemMaintenanceService } from '@core/tools/maintenance-service';
 import { createDefaultGpuAdapters, GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
+import {
+  createDefaultDriversCenterAdapters,
+  DriversCenterService
+} from '@core/drivers-center/drivers-center-service';
 import { isAllowedExternalUrl } from '@main/security/policy';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
@@ -264,6 +268,21 @@ app.whenReady().then(() => {
       }
     }
   );
+  const driversCenter = new DriversCenterService(
+    db,
+    createDefaultDriversCenterAdapters(async (url) => {
+      if (!isAllowedExternalUrl(url)) {
+        throw new Error(`URL externa não permitida: ${url}`);
+      }
+      await shell.openExternal(url);
+    }),
+    logger,
+    (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.driversCenterQueueChanged, state);
+      }
+    }
+  );
   const supportBundle = new SupportBundleService(
     () => ({
       name: app.getName(),
@@ -341,6 +360,7 @@ app.whenReady().then(() => {
     essentials,
     appUpdates,
     gpuDrivers,
+    driversCenter,
     maintenance,
     getAutostart,
     setAutostart,

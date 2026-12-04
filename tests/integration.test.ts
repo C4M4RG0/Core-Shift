@@ -17,15 +17,15 @@ describe('v0.6.0 — Testes de integração, contratos IPC e verificação de re
     }
   });
 
-  it('mantém todos os 21 módulos do menu lateral ativos e com IDs únicos', () => {
-    expect(NAV_ITEMS).toHaveLength(21);
+  it('mantém todos os 22 módulos do menu lateral ativos e com IDs únicos', () => {
+    expect(NAV_ITEMS).toHaveLength(22);
     const ids = new Set(NAV_ITEMS.map((item) => item.id));
-    expect(ids.size).toBe(21);
+    expect(ids.size).toBe(22);
     expect(NAV_ITEMS.every((item) => item.available === true)).toBe(true);
 
     // Garante que Visão geral + 3 grupos + Configurações cobrem exatamente os 21 módulos sem duplicação
     const groupedIds = ['overview', ...NAV_GROUPS.flatMap((g) => g.itemIds), 'settings'];
-    expect(groupedIds).toHaveLength(21);
+    expect(groupedIds).toHaveLength(22);
     expect(new Set(groupedIds)).toEqual(ids);
   });
 

@@ -39,6 +39,9 @@ const StartupPage = lazy(() =>
 const AppsPage = lazy(() =>
   import('@renderer/pages/ManagementPages').then((m) => ({ default: m.AppsPage }))
 );
+const DriversPage = lazy(() =>
+  import('@renderer/pages/DriversPage').then((m) => ({ default: m.DriversPage }))
+);
 const CleanupPage = lazy(() =>
   import('@renderer/pages/ManagementPages').then((m) => ({ default: m.CleanupPage }))
 );
@@ -139,6 +142,8 @@ export function App() {
         return <StartupPage />;
       case 'apps':
         return <AppsPage debloatMode={false} />;
+      case 'drivers':
+        return <DriversPage />;
       case 'debloat':
         return <AppsPage debloatMode={true} />;
       case 'cleanup':

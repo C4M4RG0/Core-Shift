@@ -24,7 +24,8 @@ export type AllowedBinary =
   | 'fsutil'
   | 'sfc'
   | 'dism'
-  | 'chkdsk';
+  | 'chkdsk'
+  | 'pnputil';
 
 const SYSTEM_ROOT = (): string => {
   const env = process.env.SystemRoot || process.env.windir;
@@ -44,7 +45,8 @@ const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   fsutil: ['System32', 'fsutil.exe'],
   sfc: ['System32', 'sfc.exe'],
   dism: ['System32', 'dism.exe'],
-  chkdsk: ['System32', 'chkdsk.exe']
+  chkdsk: ['System32', 'chkdsk.exe'],
+  pnputil: ['System32', 'pnputil.exe']
 };
 
 export function resolveBinary(id: AllowedBinary): string {

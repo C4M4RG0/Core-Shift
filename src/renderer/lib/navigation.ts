@@ -23,6 +23,7 @@ import {
   Sparkles,
   Stethoscope,
   Trash2,
+  Usb,
   Wrench
 } from 'lucide-react';
 
@@ -39,6 +40,7 @@ export type RouteId =
   | 'services'
   | 'startup'
   | 'apps'
+  | 'drivers'
   | 'debloat'
   | 'cleanup'
   | 'privacy'
@@ -86,6 +88,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'services', label: 'Serviços', icon: ServerCog, available: true },
   { id: 'startup', label: 'Inicialização', icon: Power, available: true },
   { id: 'apps', label: 'Aplicativos', icon: AppWindow, available: true },
+  { id: 'drivers', label: 'Drivers', icon: Usb, available: true },
   { id: 'debloat', label: 'Debloat', icon: PackageX, available: true },
   { id: 'cleanup', label: 'Limpeza', icon: Trash2, available: true },
   {
@@ -137,7 +140,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     id: 'system',
     label: 'Sistema',
-    itemIds: ['processes', 'services', 'startup', 'apps', 'debloat', 'cleanup', 'privacy']
+    itemIds: ['processes', 'services', 'startup', 'apps', 'drivers', 'debloat', 'cleanup', 'privacy']
   },
   {
     id: 'diagnostics-tools',

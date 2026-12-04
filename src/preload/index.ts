@@ -55,6 +55,11 @@ import type {
   MaintenanceRunRequest
 } from '@shared/types/maintenance';
 import type { GpuDriversStatusReport, GpuInstallJobState } from '@shared/types/gpu-drivers';
+import type {
+  DriverQueueStartRequest,
+  DriverQueueState,
+  DriversCenterScanReport
+} from '@shared/types/drivers-center';
 import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
 import type {
   AllowedToolUri,
@@ -332,6 +337,29 @@ const api = {
       const listener = (_event: IpcRendererEvent, state: MaintenanceQueueState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.maintenanceQueueChanged, listener);
       return () => ipcRenderer.removeListener(IPC_EVENTS.maintenanceQueueChanged, listener);
+    }
+  },
+  driversCenter: {
+    scan: (): Promise<DriversCenterScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterScan)),
+    queueState: (): Promise<DriverQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterQueueState)),
+    start: (req: DriverQueueStartRequest): Promise<DriverQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterStart, req)),
+    stopAfterCurrent: (): Promise<DriverQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterStopAfterCurrent)),
+    confirmModel: (instanceId: string, modelId: string): Promise<DriversCenterScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterConfirmModel, { instanceId, modelId })),
+    ignoreVersion: (deviceId: string, offerId: string): Promise<DriversCenterScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterIgnoreVersion, { deviceId, offerId })),
+    unignoreVersion: (deviceId: string, offerId: string): Promise<DriversCenterScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterUnignoreVersion, { deviceId, offerId })),
+    openOfferUrl: (deviceId: string, offerId: string): Promise<{ opened: boolean; url: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterOpenOfferUrl, { deviceId, offerId })),
+    onQueueChanged: (handler: (state: DriverQueueState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: DriverQueueState) => handler(state);
+      ipcRenderer.on(IPC_EVENTS.driversCenterQueueChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.driversCenterQueueChanged, listener);
     }
   }
 } as const;

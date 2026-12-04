@@ -1,8 +1,8 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.4.0` (21/21 módulos ativos + *Atualizar aplicativos* + *Manutenção do sistema* + *Instalar essenciais* + *Drivers de vídeo* + instalador anti-conflitos)  
-> **Schema SQLite**: versão `7` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`)
+> **Versão atual**: `1.5.0` (22/22 módulos ativos + área **Drivers: Periféricos & Placa-mãe** + *Atualizar aplicativos* + *Manutenção do sistema* + *Instalar essenciais* + *Drivers de vídeo*)  
+> **Schema SQLite**: versão `8` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
@@ -35,8 +35,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 1.0.0 — Primeira Versão Estável**:
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
-  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas* (`DISM /RestoreHealth`, `sfc /scannow`, `chkdsk /scan`, `chkdsk /f`, flush DNS reutilizando `NetworkService` e limpeza de `%TEMP%`/`%SystemRoot%\Temp` via `CleanupManager` com `lstat`) e aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7 `gpu_driver_pending`, validação Authenticode e fluxo AMD/NVIDIA/OEM/legado).
-  - **Testes automatizados**: 97 testes passando em 20 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes).
+  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas*, aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7) e área **Drivers** (*Periféricos* e *Placa-mãe e componentes*, `src/core/drivers-center/`, `pnp-devices.ps1`, `pnputil` sem shell e SQLite v8).
+  - **Testes automatizados**: 106 testes passando em 21 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes).
 
 ## 2. Limitações conhecidas da v0.1.0
 

@@ -1,0 +1,663 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { runBinary } from '@core/security/exec';
+import { runScriptJson } from '@core/security/powershell';
+import type { CoreDatabase } from '@core/storage/database';
+import type { AppLogger } from '@core/storage/logger';
+import type {
+  DriverOffer,
+  DriverQueueItemState,
+  DriverQueueStartRequest,
+  DriverQueueState,
+  DriversCenterScanReport,
+  PendingDriverRebootRecord,
+  PnpScanRawPayload,
+  ResolvedDriverDevice
+} from '@shared/types/drivers-center';
+import {
+  MOTHERBOARD_COMPONENT_CATALOG,
+  resolveMotherboardComponents,
+  type MotherboardComponentPackage
+} from './motherboard-catalog';
+import { compareVersions, PERIPHERALS_BY_MODEL_ID, resolvePeripherals } from './peripherals-catalog';
+
+export const OFFICIAL_DRIVER_DOWNLOAD_HOSTS = [
+  'downloadmirror.intel.com',
+  'download01.logi.com',
+  'drivers.amd.com',
+  'catalog.update.microsoft.com',
+  'www.realtek.com'
+] as const;
+
+export function isOfficialDriverDownloadUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return OFFICIAL_DRIVER_DOWNLOAD_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
+export interface DriverSignatureCheck {
+  valid: boolean;
+  status: string;
+  signerSubject: string | null;
+}
+
+export interface DriverBackupExportResult {
+  exported: boolean;
+  backupPath: string | null;
+  detail: string;
+}
+
+export interface PnpUtilInstallResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  rebootRequired: boolean;
+  keptByWindows: boolean;
+}
+
+export interface DriversCenterAdapters {
+  scanPnp(): Promise<PnpScanRawPayload>;
+  downloadOfficialFile(
+    url: string,
+    destPath: string,
+    onProgress?: (pct: number | null) => void
+  ): Promise<void>;
+  computeSha256(filePath: string): Promise<string>;
+  verifySignature(filePath: string, expectedPublisher: string): Promise<DriverSignatureCheck>;
+  exportCurrentDriver(infName: string, destDir: string): Promise<DriverBackupExportResult>;
+  installInfDriver(infPath: string): Promise<PnpUtilInstallResult>;
+  runOfficialInstaller(filePath: string, args: readonly string[]): Promise<{ exitCode: number }>;
+  createRestorePoint(): Promise<{ ok: boolean; message: string }>;
+  openExternalUrl(url: string): Promise<void>;
+}
+
+function downloadWithValidatedRedirects(
+  url: string,
+  destPath: string,
+  maxRedirects: number,
+  onProgress?: (pct: number | null) => void
+): Promise<void> {
+  if (!isOfficialDriverDownloadUrl(url)) {
+    return Promise.reject(new Error(`DOWNLOAD_HOST_BLOCKED: URL fora da allowlist oficial (${url}).`));
+  }
+
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: 30000 }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        res.resume();
+        if (maxRedirects <= 0) {
+          reject(new Error('Número máximo de redirecionamentos excedido.'));
+          return;
+        }
+        const nextUrl = new URL(res.headers.location, url).toString();
+        if (!isOfficialDriverDownloadUrl(nextUrl)) {
+          reject(new Error(`REDIRECT_HOST_BLOCKED: Redirecionamento bloqueado (${nextUrl}).`));
+          return;
+        }
+        void downloadWithValidatedRedirects(nextUrl, destPath, maxRedirects - 1, onProgress).then(resolve, reject);
+        return;
+      }
+
+      if (status !== 200) {
+        res.resume();
+        reject(new Error(`Servidor oficial retornou HTTP ${status}.`));
+        return;
+      }
+
+      const totalBytes = Number(res.headers['content-length'] ?? 0);
+      let received = 0;
+      const out = fs.createWriteStream(destPath);
+      res.on('data', (chunk: Buffer) => {
+        received += chunk.length;
+        if (totalBytes > 0) {
+          onProgress?.(Math.min(100, Math.round((received / totalBytes) * 100)));
+        }
+      });
+      res.pipe(out);
+      out.on('finish', () => out.close(() => resolve()));
+      out.on('error', (err) => {
+        out.close();
+        reject(err);
+      });
+    });
+
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('Tempo limite excedido no download oficial.')));
+  });
+}
+
+export function createDefaultDriversCenterAdapters(
+  openExternalUrl: (url: string) => Promise<void>
+): DriversCenterAdapters {
+  return {
+    async scanPnp() {
+      return runScriptJson<PnpScanRawPayload>('pnp-devices', {}, 35000);
+    },
+
+    async downloadOfficialFile(url, destPath, onProgress) {
+      await downloadWithValidatedRedirects(url, destPath, 5, onProgress);
+    },
+
+    async computeSha256(filePath) {
+      const hash = crypto.createHash('sha256');
+      const data = await fs.promises.readFile(filePath);
+      hash.update(data);
+      return hash.digest('hex').toLowerCase();
+    },
+
+    async verifySignature(filePath, expectedPublisher) {
+      const res = await runScriptJson<{ status: string; signerSubject: string | null }>(
+        'verify-signature',
+        { FilePath: filePath },
+        20000
+      );
+      const valid =
+        res.status === 'Valid' &&
+        Boolean(res.signerSubject && res.signerSubject.toLowerCase().includes(expectedPublisher.toLowerCase()));
+      return { valid, status: res.status, signerSubject: res.signerSubject };
+    },
+
+    async exportCurrentDriver(infName, destDir) {
+      if (!/^oem\d+\.inf$/i.test(infName)) {
+        return {
+          exported: false,
+          backupPath: null,
+          detail: `Pacote atual (${infName}) é um driver nativo/inbox do Windows ou não exportável pelo PnPUtil; reversão via Driver Store não aplicável.`
+        };
+      }
+      await fs.promises.mkdir(destDir, { recursive: true });
+      const res = await runBinary('pnputil', ['/export-driver', infName, destDir], { timeoutMs: 45000 });
+      if (res.exitCode === 0) {
+        return {
+          exported: true,
+          backupPath: destDir,
+          detail: `Pacote anterior (${infName}) exportado com sucesso para recuperação.`
+        };
+      }
+      return {
+        exported: false,
+        backupPath: null,
+        detail: `Não foi possível exportar ${infName} (código ${res.exitCode}). Reversão local indisponível para este pacote.`
+      };
+    },
+
+    async installInfDriver(infPath) {
+      // Usa PnPUtil documentado sem /force — deixa o Windows decidir pela classificação de compatibilidade
+      const res = await runBinary('pnputil', ['/add-driver', infPath, '/install'], { timeoutMs: 120000 });
+      const combined = `${res.stdout}\n${res.stderr}`;
+      const rebootRequired = res.exitCode === 3010 || /reboot|reinicializa/i.test(combined);
+      const keptByWindows = /better match|melhor correspond[eê]ncia|already installed|j[aá] est[aá] instalado/i.test(
+        combined
+      );
+      return {
+        exitCode: res.exitCode,
+        stdout: res.stdout,
+        stderr: res.stderr,
+        rebootRequired,
+        keptByWindows
+      };
+    },
+
+    runOfficialInstaller(filePath, args) {
+      return new Promise((resolve, reject) => {
+        const child = spawn(filePath, [...args], { windowsHide: false });
+        child.once('error', reject);
+        child.once('close', (code) => resolve({ exitCode: code ?? 1 }));
+      });
+    },
+
+    async createRestorePoint() {
+      const res = await runBinary(
+        'powershell',
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "try { Checkpoint-Computer -Description 'CoreShift Drivers' -RestorePointType 'DEVICE_DRIVER_INSTALL' -ErrorAction Stop; Write-Output 'CREATED' } catch { Write-Error $_.Exception.Message; exit 1 }"
+        ],
+        { timeoutMs: 60000 }
+      );
+      if (res.exitCode === 0 && /CREATED/i.test(res.stdout)) {
+        return { ok: true, message: 'Ponto de restauração criado antes da atualização de drivers.' };
+      }
+      return {
+        ok: false,
+        message: 'Ponto de restauração não pôde ser criado (Proteção do Sistema desativada, limite de 24h ou sessão sem elevação).'
+      };
+    },
+
+    openExternalUrl
+  };
+}
+
+export class DriversCenterService {
+  private confirmedModels = new Map<string, string>();
+  private lastDevicesById = new Map<string, ResolvedDriverDevice>();
+  private queue: DriverQueueState = {
+    runId: null,
+    running: false,
+    stopAfterCurrent: false,
+    startedAt: null,
+    finishedAt: null,
+    restorePointMessage: null,
+    items: []
+  };
+  private activeRunPromise: Promise<void> | null = null;
+
+  constructor(
+    private readonly db: CoreDatabase,
+    private readonly adapters: DriversCenterAdapters,
+    private readonly logger?: AppLogger,
+    private readonly onQueueChanged?: (state: DriverQueueState) => void,
+    private readonly motherboardCatalog: readonly MotherboardComponentPackage[] = MOTHERBOARD_COMPONENT_CATALOG
+  ) {}
+
+  getQueueState(): DriverQueueState {
+    return {
+      ...this.queue,
+      items: this.queue.items.map((i) => ({ ...i }))
+    };
+  }
+
+  async waitForIdle(): Promise<void> {
+    if (this.activeRunPromise) {
+      await this.activeRunPromise;
+    }
+  }
+
+  async scan(): Promise<DriversCenterScanReport> {
+    const raw = await this.adapters.scanPnp();
+    const ignored = this.db.listIgnoredDriverVersions();
+
+    // Reconcilia pendências pós-reinicialização comparando com o driver ativo atual
+    this.reconcilePendingReboots(raw);
+
+    const peripherals = resolvePeripherals(
+      raw.devices,
+      raw.companionApps,
+      this.confirmedModels,
+      ignored
+    );
+    const motherboard = resolveMotherboardComponents(
+      raw.platform,
+      raw.devices,
+      ignored,
+      this.motherboardCatalog
+    );
+
+    this.lastDevicesById.clear();
+    for (const d of [...peripherals, ...motherboard]) {
+      this.lastDevicesById.set(d.deviceId, d);
+    }
+
+    const pendingReboots = this.db.listPendingDriverReboots(false);
+
+    return {
+      scannedAt: Date.now(),
+      platform: raw.platform,
+      peripherals,
+      motherboard,
+      pendingReboots,
+      ignoredCount: ignored.length
+    };
+  }
+
+  async confirmDeviceModel(instanceId: string, modelId: string): Promise<DriversCenterScanReport> {
+    if (!PERIPHERALS_BY_MODEL_ID.has(modelId)) {
+      throw new Error('INVALID_MODEL: Modelo informado não consta no catálogo verificado.');
+    }
+    this.confirmedModels.set(instanceId, modelId);
+    this.logger?.info('drivers-center', `Modelo confirmado pelo usuário: ${instanceId} -> ${modelId}`);
+    return this.scan();
+  }
+
+  async ignoreOfferVersion(deviceId: string, offerId: string): Promise<DriversCenterScanReport> {
+    const dev = this.lastDevicesById.get(deviceId);
+    if (!dev) throw new Error('DEVICE_NOT_FOUND: Dispositivo não encontrado na última consulta.');
+    const offer = dev.offers.find((o) => o.offerId === offerId);
+    if (!offer) throw new Error('OFFER_NOT_FOUND: Oferta não encontrada para o dispositivo.');
+
+    this.db.ignoreDriverVersion({
+      deviceInstanceId: dev.instanceId,
+      offerId: offer.offerId,
+      version: offer.proposedVersion ?? 'manual',
+      ignoredAt: Date.now()
+    });
+    this.logger?.info('drivers-center', `Versão ignorada: ${dev.displayName} / ${offer.offerId}`);
+    return this.scan();
+  }
+
+  async unignoreOfferVersion(deviceId: string, offerId: string): Promise<DriversCenterScanReport> {
+    const dev = this.lastDevicesById.get(deviceId);
+    if (!dev) throw new Error('DEVICE_NOT_FOUND: Dispositivo não encontrado na última consulta.');
+    this.db.unignoreDriverVersion(dev.instanceId, offerId);
+    return this.scan();
+  }
+
+  async openOfferUrl(deviceId: string, offerId: string): Promise<{ opened: boolean; url: string }> {
+    const dev = this.lastDevicesById.get(deviceId);
+    if (!dev) throw new Error('DEVICE_NOT_FOUND: Dispositivo não encontrado na última consulta.');
+    const offer = dev.offers.find((o) => o.offerId === offerId);
+    if (!offer) throw new Error('OFFER_NOT_FOUND: Oferta não encontrada.');
+    await this.adapters.openExternalUrl(offer.sourceUrl);
+    return { opened: true, url: offer.sourceUrl };
+  }
+
+  requestStopAfterCurrent(): DriverQueueState {
+    if (this.queue.running) {
+      this.queue = { ...this.queue, stopAfterCurrent: true };
+      this.emitChange();
+    }
+    return this.getQueueState();
+  }
+
+  async startQueue(req: DriverQueueStartRequest): Promise<DriverQueueState> {
+    if (req.confirmed !== true) {
+      throw new Error('CONFIRMATION_REQUIRED: Confirmação explícita obrigatória.');
+    }
+    if (this.queue.running) {
+      throw new Error('DRIVERS_QUEUE_RUNNING: Já existe uma fila de instalação de drivers em andamento.');
+    }
+    if (!req.selections || req.selections.length === 0) {
+      throw new Error('EMPTY_SELECTION: Selecione ao menos uma oferta elegível.');
+    }
+
+    const resolvedPairs: Array<{ dev: ResolvedDriverDevice; offer: DriverOffer }> = [];
+    for (const sel of req.selections) {
+      const dev = this.lastDevicesById.get(sel.deviceId);
+      if (!dev) {
+        throw new Error(`DEVICE_NOT_RESOLVED: Dispositivo ${sel.deviceId} não está na lista atual.`);
+      }
+      if (dev.category === 'storage') {
+        throw new Error('STORAGE_BLOCKED: Controladores de armazenamento/boot não entram na fila automática.');
+      }
+      const offer = dev.offers.find((o) => o.offerId === sel.offerId);
+      if (!offer) {
+        throw new Error(`OFFER_NOT_RESOLVED: Oferta ${sel.offerId} não pertence ao dispositivo.`);
+      }
+      if (offer.kind === 'firmware') {
+        throw new Error('FIRMWARE_BLOCKED: Gravação de firmware não entra na fila automática.');
+      }
+      if (!offer.selectable) {
+        throw new Error(`OFFER_NOT_SELECTABLE: A oferta "${offer.title}" não é elegível para instalação assistida.`);
+      }
+      resolvedPairs.push({ dev, offer });
+    }
+
+    const now = Date.now();
+    this.queue = {
+      runId: `drv-${now}-${crypto.randomBytes(3).toString('hex')}`,
+      running: true,
+      stopAfterCurrent: false,
+      startedAt: now,
+      finishedAt: null,
+      restorePointMessage: null,
+      items: resolvedPairs.map(({ dev, offer }) => ({
+        deviceId: dev.deviceId,
+        instanceId: dev.instanceId,
+        deviceName: dev.displayName,
+        offerId: offer.offerId,
+        offerTitle: offer.title,
+        kind: offer.kind,
+        delivery: offer.delivery,
+        previousVersion: dev.driverVersion,
+        previousInf: dev.driverInfName,
+        targetVersion: offer.proposedVersion,
+        confirmedVersionAfter: null,
+        backupExported: false,
+        backupPath: null,
+        backupDetail: null,
+        status: 'queued',
+        progressPct: null,
+        message: null,
+        fallbackManualUrl: null,
+        startedAt: null,
+        finishedAt: null
+      }))
+    };
+    this.emitChange();
+
+    this.activeRunPromise = this.runQueueLoop(resolvedPairs, req.createRestorePoint).finally(() => {
+      this.activeRunPromise = null;
+    });
+
+    return this.getQueueState();
+  }
+
+  private async runQueueLoop(
+    pairs: Array<{ dev: ResolvedDriverDevice; offer: DriverOffer }>,
+    createRestorePoint: boolean
+  ): Promise<void> {
+    if (createRestorePoint) {
+      const rp = await this.adapters.createRestorePoint();
+      this.queue = { ...this.queue, restorePointMessage: rp.message };
+      this.emitChange();
+    }
+
+    const tempRoot = path.join(os.tmpdir(), 'coreshift-drivers', this.queue.runId ?? 'run');
+    await fs.promises.mkdir(tempRoot, { recursive: true });
+
+    for (let idx = 0; idx < pairs.length; idx++) {
+      const { dev, offer } = pairs[idx]!;
+      const item = this.queue.items[idx]!;
+
+      if (this.queue.stopAfterCurrent && idx > 0) {
+        item.status = 'not-started';
+        item.message = 'Não iniciado a pedido do usuário (Parar após o item atual).';
+        this.emitChange();
+        continue;
+      }
+
+      item.startedAt = Date.now();
+      this.emitChange();
+
+      try {
+        if (!offer.downloadUrl || !offer.expectedPublisher) {
+          throw new Error('Pacote sem URL oficial ou publicador verificável.');
+        }
+
+        // 1. Download oficial (sempre antes de qualquer alteração — obrigatório especialmente para rede)
+        item.status = 'downloading';
+        item.message = offer.isNetworkDisruptive
+          ? 'Baixando pacote oficial antes de alterar adaptador de rede (perda temporária de conexão é esperada durante a instalação)...'
+          : 'Baixando pacote oficial verificado...';
+        this.emitChange();
+
+        const ext = offer.delivery === 'assisted-inf' ? '.inf' : '.exe';
+        const localFile = path.join(tempRoot, `${offer.offerId}${ext}`);
+        await this.adapters.downloadOfficialFile(offer.downloadUrl, localFile, (pct) => {
+          item.progressPct = pct;
+          this.emitChange();
+        });
+
+        // 2. Validação de hash SHA-256 (quando publicado) + Assinatura Authenticode + Publicador
+        item.status = 'verifying';
+        item.message = 'Validando integridade (SHA-256) e assinatura digital oficial...';
+        this.emitChange();
+
+        if (offer.expectedSha256) {
+          const actualSha = await this.adapters.computeSha256(localFile);
+          if (actualSha.toLowerCase() !== offer.expectedSha256.toLowerCase()) {
+            item.status = 'failed';
+            item.fallbackManualUrl = offer.sourceUrl;
+            item.message =
+              'Falha na verificação de hash SHA-256 do pacote baixado. Execução bloqueada; utilize a página oficial para consulta manual.';
+            item.finishedAt = Date.now();
+            this.recordHistory(item);
+            this.emitChange();
+            continue;
+          }
+        }
+
+        const sig = await this.adapters.verifySignature(localFile, offer.expectedPublisher);
+        if (!sig.valid) {
+          item.status = 'failed';
+          item.fallbackManualUrl = offer.sourceUrl;
+          item.message = `Assinatura digital inválida ou publicador divergente (status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`;
+          item.finishedAt = Date.now();
+          this.recordHistory(item);
+          this.emitChange();
+          continue;
+        }
+
+        // 3. Registro e exportação do pacote anterior quando aplicável (recuperação)
+        if (offer.kind === 'device-driver') {
+          item.status = 'backing-up';
+          item.message = 'Registrando driver atual e tentando exportar pacote anterior...';
+          this.emitChange();
+
+          if (dev.driverInfName) {
+            const backupDir = path.join(tempRoot, 'backup', dev.deviceId);
+            const exp = await this.adapters.exportCurrentDriver(dev.driverInfName, backupDir);
+            item.backupExported = exp.exported;
+            item.backupPath = exp.backupPath;
+            item.backupDetail = exp.detail;
+          } else {
+            item.backupExported = false;
+            item.backupDetail = 'Nenhum INF anterior associado ao dispositivo; reversão não aplicável.';
+          }
+          this.emitChange();
+        }
+
+        // 4. Instalação oficial (INF via PnPUtil sem /force, ou EXE/MSI oficial)
+        item.status = 'installing';
+        item.message =
+          offer.delivery === 'assisted-inf'
+            ? 'Instalando pacote INF via PnPUtil (o Windows avalia a classificação de compatibilidade)...'
+            : 'Executando instalador oficial do fabricante...';
+        this.emitChange();
+
+        if (offer.delivery === 'assisted-inf') {
+          const res = await this.adapters.installInfDriver(localFile);
+          if (res.exitCode !== 0 && res.exitCode !== 3010) {
+            item.status = 'failed';
+            item.fallbackManualUrl = offer.sourceUrl;
+            item.message = `PnPUtil encerrou com código ${res.exitCode}: ${(res.stderr || res.stdout).slice(0, 220)}`;
+          } else if (res.rebootRequired) {
+            item.status = 'reboot-required';
+            item.message =
+              'Pacote instalado no Windows, mas a ativação depende de reinicialização. O CoreShift verificará o driver automaticamente na próxima abertura.';
+            this.savePendingReboot(dev, offer);
+          } else {
+            // 5. Confirma qual driver está efetivamente associado ao dispositivo (Driver Store != driver ativo)
+            const postScan = await this.adapters.scanPnp();
+            const postDev = postScan.devices.find(
+              (d) => d.instanceId.toLowerCase() === dev.instanceId.toLowerCase()
+            );
+            item.confirmedVersionAfter = postDev?.driverVersion ?? null;
+
+            const cmpAfter =
+              postDev?.driverVersion && offer.proposedVersion
+                ? compareVersions(postDev.driverVersion, offer.proposedVersion)
+                : null;
+
+            if (res.keptByWindows || (dev.driverVersion && postDev?.driverVersion === dev.driverVersion)) {
+              item.status = 'kept-by-windows';
+              item.message = `O Windows manteve o driver atual (${postDev?.driverVersion ?? dev.driverVersion ?? 'atual'}) por ter melhor classificação de compatibilidade. O pacote foi preservado sem forçar substituição.`;
+            } else if (cmpAfter !== null && cmpAfter >= 0) {
+              item.status = 'installed';
+              item.message = `Driver atualizado e confirmado no dispositivo: ${dev.driverVersion ?? 'anterior'} → ${postDev?.driverVersion}.`;
+            } else {
+              item.status = 'inconclusive';
+              item.message = `PnPUtil concluiu sem erro, mas a versão ativa confirmada (${postDev?.driverVersion ?? 'indisponível'}) não corresponde à esperada (${offer.proposedVersion ?? 'n/d'}).`;
+            }
+          }
+        } else {
+          const res = await this.adapters.runOfficialInstaller(localFile, offer.installerArgs);
+          if (res.exitCode === 3010 || res.exitCode === 1641) {
+            item.status = 'reboot-required';
+            item.message = 'Instalador oficial concluído; reinicialização necessária.';
+            this.savePendingReboot(dev, offer);
+          } else if (res.exitCode === 0) {
+            item.status = 'installed';
+            item.message = 'Instalador oficial concluído com sucesso.';
+          } else {
+            item.status = 'failed';
+            item.fallbackManualUrl = offer.sourceUrl;
+            item.message = `Instalador oficial encerrou com código ${res.exitCode}.`;
+          }
+        }
+      } catch (err) {
+        item.status = 'failed';
+        item.fallbackManualUrl = offer.sourceUrl;
+        item.message = err instanceof Error ? err.message : String(err);
+      }
+
+      item.finishedAt = Date.now();
+      this.recordHistory(item);
+      this.emitChange();
+    }
+
+    this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
+    this.emitChange();
+  }
+
+  private savePendingReboot(dev: ResolvedDriverDevice, offer: DriverOffer): void {
+    const rec: PendingDriverRebootRecord = {
+      id: `drv-reb-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      deviceInstanceId: dev.instanceId,
+      deviceName: dev.displayName,
+      offerId: offer.offerId,
+      expectedVersion: offer.proposedVersion,
+      previousVersion: dev.driverVersion,
+      previousInf: dev.driverInfName,
+      createdAt: Date.now(),
+      status: 'pending',
+      resolvedAt: null
+    };
+    this.db.upsertPendingDriverReboot(rec);
+  }
+
+  private reconcilePendingReboots(raw: PnpScanRawPayload): void {
+    const pending = this.db.listPendingDriverReboots(true);
+    for (const p of pending) {
+      const current = raw.devices.find(
+        (d) => d.instanceId.toLowerCase() === p.deviceInstanceId.toLowerCase()
+      );
+      if (!current?.driverVersion || !p.expectedVersion) continue;
+      const cmp = compareVersions(current.driverVersion, p.expectedVersion);
+      if (cmp !== null && cmp >= 0) {
+        this.db.upsertPendingDriverReboot({
+          ...p,
+          status: 'verified',
+          resolvedAt: Date.now()
+        });
+        this.logger?.info(
+          'drivers-center',
+          `Driver pós-reinicialização confirmado: ${p.deviceName} -> ${current.driverVersion}`
+        );
+      }
+    }
+  }
+
+  private recordHistory(item: DriverQueueItemState): void {
+    const ts = Date.now();
+    this.logger?.info('drivers-center', `${item.deviceName} (${item.offerId}): ${item.status}`);
+    try {
+      this.db.recordOperation({
+        id: `op-drv-${ts}-${crypto.randomBytes(3).toString('hex')}`,
+        ts,
+        kind: 'apply',
+        optimizationIds: [item.offerId],
+        summary: `Drivers (${item.deviceName}): ${item.status}${item.message ? ` — ${item.message.slice(0, 180)}` : ''}`
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  private emitChange(): void {
+    this.onQueueChanged?.(this.getQueueState());
+  }
+}

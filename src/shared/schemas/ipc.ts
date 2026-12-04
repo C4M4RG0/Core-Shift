@@ -416,3 +416,37 @@ export const maintenanceStartArgsSchema = z
     continueIfRestorePointFails: z.boolean().optional()
   })
   .strict();
+
+const driverIdSchema = z.string().min(2).max(128).regex(/^[A-Za-z0-9_.:-]+$/);
+
+export const driversCenterStartArgsSchema = z
+  .object({
+    selections: z
+      .array(
+        z
+          .object({
+            deviceId: driverIdSchema,
+            offerId: driverIdSchema
+          })
+          .strict()
+      )
+      .min(1)
+      .max(30),
+    createRestorePoint: z.boolean(),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const driversCenterConfirmModelArgsSchema = z
+  .object({
+    instanceId: z.string().min(4).max(300),
+    modelId: driverIdSchema
+  })
+  .strict();
+
+export const driversCenterDeviceOfferArgsSchema = z
+  .object({
+    deviceId: driverIdSchema,
+    offerId: driverIdSchema
+  })
+  .strict();

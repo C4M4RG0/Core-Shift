@@ -12,6 +12,10 @@ import type { BackupSnapshotPayload } from '@shared/types/backup';
 import type { GamePlatform, GameProfile, GpuPreferenceMode } from '@shared/types/gaming';
 import type { BenchmarkRunRecord } from '@shared/types/v050';
 import type { PendingGpuUpdateRecord } from '@shared/types/gpu-drivers';
+import type {
+  IgnoredDriverVersionRecord,
+  PendingDriverRebootRecord
+} from '@shared/types/drivers-center';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -201,6 +205,35 @@ const MIGRATIONS: readonly Migration[] = [
           resolved_at INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_gpu_driver_pending_status ON gpu_driver_pending(status, created_at DESC);
+      `);
+    }
+  },
+  {
+    version: 8,
+    name: 'drivers_center_tables',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS driver_ignored_versions (
+          device_instance_id TEXT NOT NULL,
+          offer_id TEXT NOT NULL,
+          version TEXT NOT NULL,
+          ignored_at INTEGER NOT NULL,
+          PRIMARY KEY (device_instance_id, offer_id, version)
+        );
+
+        CREATE TABLE IF NOT EXISTS driver_pending_reboot (
+          id TEXT PRIMARY KEY,
+          device_instance_id TEXT NOT NULL,
+          device_name TEXT NOT NULL,
+          offer_id TEXT NOT NULL,
+          expected_version TEXT,
+          previous_version TEXT,
+          previous_inf TEXT,
+          created_at INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          resolved_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_driver_pending_reboot_status ON driver_pending_reboot(status, created_at DESC);
       `);
     }
   }
@@ -955,6 +988,113 @@ export class CoreDatabase {
         rec.expectedDriverVersion,
         rec.expectedAppName,
         rec.previousDriverVersion,
+        rec.createdAt,
+        rec.status,
+        rec.resolvedAt
+      );
+  }
+
+  // ==================== Central de Drivers (SQLite v8) ====================
+  listIgnoredDriverVersions(): IgnoredDriverVersionRecord[] {
+    if (!this.db) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT device_instance_id, offer_id, version, ignored_at
+         FROM driver_ignored_versions
+         ORDER BY ignored_at DESC`
+      )
+      .all() as Array<{
+      device_instance_id: string;
+      offer_id: string;
+      version: string;
+      ignored_at: number;
+    }>;
+    return rows.map((r) => ({
+      deviceInstanceId: r.device_instance_id,
+      offerId: r.offer_id,
+      version: r.version,
+      ignoredAt: r.ignored_at
+    }));
+  }
+
+  ignoreDriverVersion(rec: IgnoredDriverVersionRecord): void {
+    if (!this.db) return;
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO driver_ignored_versions (
+          device_instance_id, offer_id, version, ignored_at
+        ) VALUES (?, ?, ?, ?)`
+      )
+      .run(rec.deviceInstanceId, rec.offerId, rec.version, rec.ignoredAt);
+  }
+
+  unignoreDriverVersion(deviceInstanceId: string, offerId: string, version?: string): void {
+    if (!this.db) return;
+    if (version) {
+      this.db
+        .prepare(
+          `DELETE FROM driver_ignored_versions
+           WHERE device_instance_id = ? AND offer_id = ? AND version = ?`
+        )
+        .run(deviceInstanceId, offerId, version);
+    } else {
+      this.db
+        .prepare(
+          `DELETE FROM driver_ignored_versions
+           WHERE device_instance_id = ? AND offer_id = ?`
+        )
+        .run(deviceInstanceId, offerId);
+    }
+  }
+
+  listPendingDriverReboots(onlyPending = false): PendingDriverRebootRecord[] {
+    if (!this.db) return [];
+    const sql = onlyPending
+      ? `SELECT * FROM driver_pending_reboot WHERE status = 'pending' ORDER BY created_at DESC LIMIT 50`
+      : `SELECT * FROM driver_pending_reboot ORDER BY created_at DESC LIMIT 50`;
+    const rows = this.db.prepare(sql).all() as Array<{
+      id: string;
+      device_instance_id: string;
+      device_name: string;
+      offer_id: string;
+      expected_version: string | null;
+      previous_version: string | null;
+      previous_inf: string | null;
+      created_at: number;
+      status: PendingDriverRebootRecord['status'];
+      resolved_at: number | null;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      deviceInstanceId: r.device_instance_id,
+      deviceName: r.device_name,
+      offerId: r.offer_id,
+      expectedVersion: r.expected_version,
+      previousVersion: r.previous_version,
+      previousInf: r.previous_inf,
+      createdAt: r.created_at,
+      status: r.status,
+      resolvedAt: r.resolved_at
+    }));
+  }
+
+  upsertPendingDriverReboot(rec: PendingDriverRebootRecord): void {
+    if (!this.db) return;
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO driver_pending_reboot (
+          id, device_instance_id, device_name, offer_id, expected_version,
+          previous_version, previous_inf, created_at, status, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        rec.id,
+        rec.deviceInstanceId,
+        rec.deviceName.slice(0, 160),
+        rec.offerId,
+        rec.expectedVersion,
+        rec.previousVersion,
+        rec.previousInf,
         rec.createdAt,
         rec.status,
         rec.resolvedAt

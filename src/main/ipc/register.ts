@@ -18,6 +18,9 @@ import {
   benchmarksRunArgsSchema,
   cleanupExecuteArgsSchema,
   detectArgsSchema,
+  driversCenterConfirmModelArgsSchema,
+  driversCenterDeviceOfferArgsSchema,
+  driversCenterStartArgsSchema,
   emptyArgsSchema,
   essentialsStartArgsSchema,
   gamingDeleteProfileArgsSchema,
@@ -79,6 +82,7 @@ import type { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import type { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
 import type { AppsUpdaterService } from '@core/windows-mgmt/apps-updater';
 import type { GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
+import type { DriversCenterService } from '@core/drivers-center/drivers-center-service';
 import type { SystemMaintenanceService } from '@core/tools/maintenance-service';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
@@ -113,6 +117,7 @@ export interface IpcDeps {
   essentials: EssentialsInstallerService;
   appUpdates: AppsUpdaterService;
   gpuDrivers: GpuDriversService;
+  driversCenter: DriversCenterService;
   maintenance: SystemMaintenanceService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
@@ -591,4 +596,26 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     deps.logger.info('maintenance', `Log de manutenção exportado para ${res.filePath}`);
     return { saved: true, path: res.filePath };
   });
+
+  // ==================== Central de Drivers (Periféricos & Placa-mãe) ====================
+  handle(IPC_INVOKE.driversCenterScan, emptyArgsSchema, () => deps.driversCenter.scan());
+  handle(IPC_INVOKE.driversCenterQueueState, emptyArgsSchema, () => deps.driversCenter.getQueueState());
+  handle(IPC_INVOKE.driversCenterStart, driversCenterStartArgsSchema, (req) =>
+    deps.driversCenter.startQueue(req)
+  );
+  handle(IPC_INVOKE.driversCenterStopAfterCurrent, emptyArgsSchema, () =>
+    deps.driversCenter.requestStopAfterCurrent()
+  );
+  handle(IPC_INVOKE.driversCenterConfirmModel, driversCenterConfirmModelArgsSchema, ({ instanceId, modelId }) =>
+    deps.driversCenter.confirmDeviceModel(instanceId, modelId)
+  );
+  handle(IPC_INVOKE.driversCenterIgnoreVersion, driversCenterDeviceOfferArgsSchema, ({ deviceId, offerId }) =>
+    deps.driversCenter.ignoreOfferVersion(deviceId, offerId)
+  );
+  handle(IPC_INVOKE.driversCenterUnignoreVersion, driversCenterDeviceOfferArgsSchema, ({ deviceId, offerId }) =>
+    deps.driversCenter.unignoreOfferVersion(deviceId, offerId)
+  );
+  handle(IPC_INVOKE.driversCenterOpenOfferUrl, driversCenterDeviceOfferArgsSchema, ({ deviceId, offerId }) =>
+    deps.driversCenter.openOfferUrl(deviceId, offerId)
+  );
 }

@@ -17,6 +17,7 @@ import gamesDetectScript from '@scripts/powershell/games-detect.ps1?raw';
 import networkInfoScript from '@scripts/powershell/network-info.ps1?raw';
 import gpuSoftwareDetectScript from '@scripts/powershell/gpu-software-detect.ps1?raw';
 import verifySignatureScript from '@scripts/powershell/verify-signature.ps1?raw';
+import pnpDevicesScript from '@scripts/powershell/pnp-devices.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -44,7 +45,8 @@ export const POWERSHELL_SCRIPTS = {
   'games-detect': gamesDetectScript,
   'network-info': networkInfoScript,
   'gpu-software-detect': gpuSoftwareDetectScript,
-  'verify-signature': verifySignatureScript
+  'verify-signature': verifySignatureScript,
+  'pnp-devices': pnpDevicesScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;
