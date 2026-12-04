@@ -18,6 +18,7 @@ import { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import { AlertsService } from '@core/diagnostics/alerts-engine';
 import { ProtectionsService } from '@core/diagnostics/protections';
 import { SupportBundleService } from '@core/diagnostics/support-bundle';
+import { SelfProfiler } from '@core/diagnostics/self-profiler';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -54,6 +55,7 @@ let isQuitting = false;
 let db: CoreDatabase | null = null;
 let monitor: SystemMonitor | null = null;
 let alertsService: AlertsService | null = null;
+let selfProfiler: SelfProfiler | null = null;
 
 function getDisplays(): DisplayInfo[] {
   const primaryId = screen.getPrimaryDisplay().id;
@@ -148,10 +150,33 @@ app.whenReady().then(() => {
     {
       intervalMs: initialSettings.monitorIntervalMs,
       maxHistory: initialSettings.historyPoints,
-      enablePerfSampler: true
+      enablePerfSampler: true,
+      onTiming: (collector, durationMs, configuredIntervalMs) => {
+        selfProfiler?.recordTiming(collector, durationMs, configuredIntervalMs);
+      }
     },
     logger
   );
+
+  selfProfiler = new SelfProfiler({
+    getConfig: () => {
+      const s = settings.get();
+      return {
+        monitorIntervalMs: s.monitorIntervalMs,
+        effectiveIntervalMs: monitor?.getEffectiveIntervalMs() ?? s.monitorIntervalMs,
+        historyPoints: s.historyPoints,
+        backgroundAlertsEnabled: s.backgroundAlertsEnabled,
+        visualCollectionSuspended: monitor?.isVisualSuspended() ?? false
+      };
+    },
+    getProcessMetrics: () =>
+      app.getAppMetrics().map((m) => ({
+        pid: m.pid,
+        type: m.type,
+        cpuPct: Math.round(m.cpu.percentCPUUsage * 10) / 10,
+        workingSetKB: Math.round(m.memory.workingSetSize)
+      }))
+  });
 
   const engine = new OptimizationEngine(OPTIMIZATION_CATALOG, new WindowsRegistryReader(), {
     allowApply: false
@@ -223,9 +248,14 @@ app.whenReady().then(() => {
     alerts: alertsService,
     protections,
     supportBundle,
+    selfProfiler,
     getAutostart,
     setAutostart,
-    onSettingsChanged: () => appTray?.refreshMenu(),
+    onSettingsChanged: () => {
+      appTray?.refreshMenu();
+      const visible = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+      monitor?.setVisibilityMode(visible, settings.get().backgroundAlertsEnabled);
+    },
     logFilePath
   });
 
@@ -241,6 +271,20 @@ app.whenReady().then(() => {
     isQuitting: () => isQuitting
   });
 
+  const syncWindowVisibility = (visible: boolean) => {
+    selfProfiler?.setWindowState(visible ? 'visible' : 'hidden');
+    monitor?.setVisibilityMode(visible, settings.get().backgroundAlertsEnabled);
+    selfProfiler?.captureNow();
+  };
+
+  mainWindow.on('show', () => syncWindowVisibility(true));
+  mainWindow.on('restore', () => syncWindowVisibility(true));
+  mainWindow.on('hide', () => syncWindowVisibility(false));
+  mainWindow.on('minimize', () => syncWindowVisibility(false));
+  if (startMinimized) {
+    syncWindowVisibility(false);
+  }
+
   // Emite amostras em tempo real para o renderer quando a janela existe
   monitor.on('sample', (sample: MonitorSample) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -249,6 +293,7 @@ app.whenReady().then(() => {
   });
   monitor.start();
   alertsService.start();
+  selfProfiler.start(5000);
 
   // Pré-aquece o inventário de hardware sem bloquear a abertura da janela
   void hardware.getSystemInfo(false);
@@ -266,6 +311,8 @@ app.whenReady().then(() => {
     getBackgroundAlerts: () => settings.get().backgroundAlertsEnabled,
     onToggleBackgroundAlerts: (enabled) => {
       const updated = settings.update({ backgroundAlertsEnabled: enabled });
+      const visible = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+      monitor?.setVisibilityMode(visible, updated.backgroundAlertsEnabled);
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_EVENTS.settingsChanged, updated);
       }
@@ -288,6 +335,7 @@ app.on('before-quit', () => {
 });
 
 app.on('will-quit', () => {
+  selfProfiler?.stop();
   alertsService?.stop();
   monitor?.stop();
   appTray?.destroy();

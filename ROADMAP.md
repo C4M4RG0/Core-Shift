@@ -22,7 +22,7 @@
 - [x] **E. Alertas locais configuráveis** (regras persistentes com duração mínima, cooldown, recuperação, sensor indisponível e ativação explícita em segundo plano — entregue em *Diagnóstico > Alertas locais*, *Configurações* e bandeja)
 - [x] **F. Verificação das proteções do PC** (Secure Boot, TPM, criptografia de disco, firewall e proteção do Windows em modo leitura — entregue em *Diagnóstico > Proteções do PC*)
 - [x] **G. Pacote de suporte com prévia e ocultação de dados** (prévia por arquivo, ocultação uniforme em Markdown/JSON/logs e exportação local — entregue em *Diagnóstico > Pacote de suporte*)
-- [ ] **H. Perfil de desempenho do próprio CoreShift** (histórico de `app:resource-usage`, suspensão de coletas visuais com janela oculta e retenção)
+- [x] **H. Perfil de desempenho do próprio CoreShift** (histórico de `app:resource-usage`, processo principal vs. auxiliares, duração de coletas, suspensão de coletas visuais com janela oculta e retenção — entregue em *Configurações*)
 
 ## Versão 0.2.0 — Backup, Restauração e Motor de Otimização
 - [ ] Módulo completo de Backup e Restauração (snapshots SQLite com SHA-256, registro completo de estado antes da mudança, reversão individual e em lote, exportação/importação validada, ponto de restauração opcional do Windows)

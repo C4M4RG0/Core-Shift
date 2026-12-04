@@ -38,7 +38,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - Reúne sob escolha do usuário: versão do CoreShift, informações do sistema, erros/avisos recentes, eventos de confiabilidade e comparação de inventário no intervalo selecionado (`1d` a `30d`).
   - Motor de ocultação ativo por padrão aplicado de forma idêntica a `report.md`, `bundle.json` e `logs.txt`, removendo nomes de usuário, identificadores do dispositivo, IPs/MACs, caminhos pessoais, argumentos de processos e possíveis segredos/tokens/chaves.
   - Prévia ao vivo por arquivo, cópia rápida e exportação estritamente local em pasta escolhida pelo usuário.
-- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`, `alerts:*`, `protections:*`, `support-bundle:*`) e suíte expandida para 43 testes unitários.
+- **Perfil de desempenho do próprio CoreShift** (integrado em *Configurações*):
+  - `SelfProfiler` estendendo `app:resource-usage` (`app:self-profile`, `app:self-profile-reset`) com medição separada de processo principal vs. auxiliares, histórico com retenção limitada (`240` amostras / `120` registros de duração) e detecção de coletas que excedem o intervalo configurado.
+  - Suspensão automática de coletas visuais em `SystemMonitor` quando a janela está minimizada/oculta sem alertas em segundo plano, e redução de frequência (>= 5s) quando alertas em segundo plano estão autorizados.
+  - Comparação **Janela aberta vs. Minimizada/Oculta** indicando duração medida e configuração usada, sem extrapolar para outros dispositivos.
+- Suíte de testes expandida para 46 testes unitários em 11 arquivos.
 
 ## [0.1.0] - 2026-12-03
 

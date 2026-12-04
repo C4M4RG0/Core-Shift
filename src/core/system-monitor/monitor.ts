@@ -55,18 +55,84 @@ export class SystemMonitor extends EventEmitter {
   private intervalMs: number;
   private maxHistory: number;
   private restartCount = 0;
+  private windowVisible = true;
+  private backgroundAlertsEnabled = false;
+  private visualSuspended = false;
+  private onTiming?: (collector: string, durationMs: number, configuredIntervalMs: number) => void;
 
   constructor(
-    options: { intervalMs: number; maxHistory: number; enablePerfSampler?: boolean },
+    options: {
+      intervalMs: number;
+      maxHistory: number;
+      enablePerfSampler?: boolean;
+      onTiming?: (collector: string, durationMs: number, configuredIntervalMs: number) => void;
+    },
     private readonly logger?: AppLogger
   ) {
     super();
     this.intervalMs = options.intervalMs;
     this.maxHistory = options.maxHistory;
     this.enablePerfSampler = options.enablePerfSampler ?? true;
+    this.onTiming = options.onTiming;
   }
 
   private readonly enablePerfSampler: boolean;
+
+  isVisualSuspended(): boolean {
+    return this.visualSuspended;
+  }
+
+  getEffectiveIntervalMs(): number | null {
+    if (this.visualSuspended) return null;
+    if (!this.windowVisible && this.backgroundAlertsEnabled) {
+      return Math.max(this.intervalMs, 5000);
+    }
+    return this.intervalMs;
+  }
+
+  /**
+   * Reduz ou suspende coletas visuais quando a janela está oculta/minimizada,
+   * mantendo apenas tarefas de segundo plano autorizadas (ex.: alertas em segundo plano).
+   */
+  setVisibilityMode(windowVisible: boolean, backgroundAlertsEnabled: boolean): void {
+    const prevEffective = this.getEffectiveIntervalMs();
+    const prevSuspended = this.visualSuspended;
+
+    this.windowVisible = windowVisible;
+    this.backgroundAlertsEnabled = backgroundAlertsEnabled;
+    this.visualSuspended = !windowVisible && !backgroundAlertsEnabled;
+
+    const nextEffective = this.getEffectiveIntervalMs();
+    if (!this.running) return;
+
+    if (this.visualSuspended) {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+      this.stopSampler();
+      if (!prevSuspended) {
+        this.logger?.info('monitor', 'Coletas visuais suspensas (janela oculta e sem alertas em segundo plano)');
+      }
+      return;
+    }
+
+    if (prevSuspended || prevEffective !== nextEffective) {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+      this.prevCpus = readCpuTimes();
+      this.scheduleLoop();
+      if (this.enablePerfSampler && process.platform === 'win32') {
+        this.stopSampler();
+        this.startSampler();
+      }
+      if (prevSuspended) {
+        this.logger?.info('monitor', 'Coletas retomadas', { effectiveIntervalMs: nextEffective });
+      }
+    }
+  }
 
   start(): void {
     if (this.running) return;
@@ -119,14 +185,20 @@ export class SystemMonitor extends EventEmitter {
   }
 
   private scheduleLoop(): void {
+    const effective = this.getEffectiveIntervalMs();
+    if (effective === null) return;
     this.timer = setInterval(() => {
+      const start = Date.now();
       const sample = this.collectSample();
+      const elapsed = Date.now() - start;
+      this.onTiming?.('monitor-tick', elapsed, effective);
+
       this.history.push(sample);
       if (this.history.length > this.maxHistory) {
         this.history.splice(0, this.history.length - this.maxHistory);
       }
       this.emit('sample', sample);
-    }, this.intervalMs);
+    }, effective);
   }
 
   private collectSample(): MonitorSample {
@@ -179,8 +251,10 @@ export class SystemMonitor extends EventEmitter {
   }
 
   private startSampler(): void {
+    if (this.visualSuspended) return;
     try {
-      const samplerInterval = Math.max(this.intervalMs, 1000);
+      const effective = this.getEffectiveIntervalMs() ?? this.intervalMs;
+      const samplerInterval = Math.max(effective, 1000);
       const child = spawnScript('perf-sampler', {
         IntervalMs: samplerInterval,
         OwnPid: process.pid

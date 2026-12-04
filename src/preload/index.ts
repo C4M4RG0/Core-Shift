@@ -23,6 +23,7 @@ import type {
   SupportBundleOptions,
   SupportBundlePreview
 } from '@shared/types/support-bundle';
+import type { SelfProfileReport } from '@shared/types/self-profile';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
@@ -38,6 +39,8 @@ const api = {
   app: {
     info: (): Promise<AppInfo> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appInfo)),
     resourceUsage: (): Promise<ProcessResourceUsage[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appResourceUsage)),
+    selfProfile: (): Promise<SelfProfileReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appSelfProfile)),
+    resetSelfProfile: (): Promise<SelfProfileReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appSelfProfileReset)),
     setAutostart: (enabled: boolean): Promise<{ autostart: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.appSetAutostart, { enabled })),
     openExternal: (url: string): Promise<{ opened: boolean }> =>

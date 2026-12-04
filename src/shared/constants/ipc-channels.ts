@@ -5,6 +5,8 @@
 export const IPC_INVOKE = {
   appInfo: 'app:info',
   appResourceUsage: 'app:resource-usage',
+  appSelfProfile: 'app:self-profile',
+  appSelfProfileReset: 'app:self-profile-reset',
   appSetAutostart: 'app:set-autostart',
   appOpenExternal: 'app:open-external',
   appOpenLogsFolder: 'app:open-logs-folder',

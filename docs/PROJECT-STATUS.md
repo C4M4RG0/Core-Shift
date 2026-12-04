@@ -18,7 +18,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - **Alertas locais configuráveis** (`src/core/diagnostics/alerts-engine.ts`, SQLite v4 `alert_rules`/`alert_events`, aba *Alertas locais* em *Diagnóstico* + bandeja + *Configurações*): regras persistentes com duração mínima, cooldown, recuperação, tratamento de sensor indisponível e ativação explícita em segundo plano.
   - **Verificação das proteções do PC** (`src/core/diagnostics/protections.ts`, `scripts/powershell/protections-check.ps1`, aba *Proteções do PC* em *Diagnóstico*): leitura de Secure Boot, TPM, BitLocker, Firewall e Defender distinguindo permissão insuficiente de desabilitado, sem chaves/segredos e com allowlist fechada de URIs do Windows Settings.
   - **Pacote de suporte** (`src/core/diagnostics/support-bundle.ts`, aba *Pacote de suporte* em *Diagnóstico*): geração local de `report.md`, `bundle.json` e `logs.txt` com prévia editável por categoria/intervalo e ocultação uniforme por padrão de identificadores, caminhos pessoais, rede, argumentos e segredos.
-  - **Testes automatizados**: 43 testes passando em 10 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`, `protections`, `support-bundle`).
+  - **Perfil de desempenho do próprio CoreShift** (`src/core/diagnostics/self-profiler.ts`, integrado em *Configurações*): histórico de CPU/RAM do processo principal e auxiliares, comparação janela aberta vs. oculta/minimizada, suspensão/redução de coletas visuais quando oculto, detecção de coletas excedentes e retenção limitada.
+  - **Testes automatizados**: 46 testes passando em 11 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`, `protections`, `support-bundle`, `self-profile`).
 
 ## 2. Limitações conhecidas da v0.1.0
 

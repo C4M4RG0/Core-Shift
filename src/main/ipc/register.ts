@@ -41,6 +41,7 @@ import type { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import type { AlertsService } from '@core/diagnostics/alerts-engine';
 import type { ProtectionsService } from '@core/diagnostics/protections';
 import type { SupportBundleService } from '@core/diagnostics/support-bundle';
+import type { SelfProfiler } from '@core/diagnostics/self-profiler';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -59,6 +60,7 @@ export interface IpcDeps {
   alerts: AlertsService;
   protections: ProtectionsService;
   supportBundle: SupportBundleService;
+  selfProfiler: SelfProfiler;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -139,6 +141,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       workingSetKB: Math.round(m.memory.workingSetSize)
     }))
   );
+
+  handle(IPC_INVOKE.appSelfProfile, emptyArgsSchema, () => deps.selfProfiler.getReport());
+  handle(IPC_INVOKE.appSelfProfileReset, emptyArgsSchema, () => {
+    deps.selfProfiler.reset();
+    return deps.selfProfiler.getReport();
+  });
 
   handle(IPC_INVOKE.appSetAutostart, autostartArgsSchema, ({ enabled }) => {
     const applied = deps.setAutostart(enabled);

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, RefreshCw } from 'lucide-react';
+import { FolderOpen, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   ACCENT_PALETTE,
   HISTORY_POINTS_OPTIONS,
   MONITOR_INTERVALS_MS
 } from '@shared/constants/app';
-import type { ProcessResourceUsage } from '@shared/types/app';
-import { formatBytes } from '@renderer/lib/format';
+import type { SelfProfileReport } from '@shared/types/self-profile';
+import { TelemetryChart } from '@renderer/components/TelemetryChart';
+import { formatBytes, formatTimeShort } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 export function SettingsPage() {
@@ -15,18 +16,35 @@ export function SettingsPage() {
   const updateSettings = useAppStore((s) => s.updateSettings);
   const setAutostart = useAppStore((s) => s.setAutostart);
 
-  const [metrics, setMetrics] = useState<ProcessResourceUsage[]>([]);
+  const [profile, setProfile] = useState<SelfProfileReport | null>(null);
 
-  const loadMetrics = () => {
-    void window.coreshift.app.resourceUsage().then(setMetrics).catch(() => {});
+  const loadProfile = () => {
+    void window.coreshift.app.selfProfile().then(setProfile).catch(() => {});
+  };
+
+  const resetProfile = () => {
+    void window.coreshift.app.resetSelfProfile().then(setProfile).catch(() => {});
   };
 
   useEffect(() => {
-    loadMetrics();
+    loadProfile();
+    const timer = setInterval(loadProfile, 5000);
+    return () => clearInterval(timer);
   }, []);
 
+  const metrics = profile?.currentProcesses ?? [];
   const totalAppRamBytes = metrics.reduce((acc, m) => acc + m.workingSetKB * 1024, 0);
   const totalAppCpu = metrics.reduce((acc, m) => acc + m.cpuPct, 0);
+  const mainProcRamBytes = metrics
+    .filter((m) => m.type === 'Browser')
+    .reduce((acc, m) => acc + m.workingSetKB * 1024, 0);
+  const helpersRamBytes = Math.max(0, totalAppRamBytes - mainProcRamBytes);
+
+  const profileChartData = (profile?.history ?? []).map((h) => ({
+    label: formatTimeShort(h.ts),
+    ramMB: Math.round((h.totalRamKB / 1024) * 10) / 10,
+    cpuPct: h.totalCpuPct
+  }));
 
   return (
     <div className="space-y-5 max-w-[1000px] mx-auto">
@@ -186,23 +204,33 @@ export function SettingsPage() {
         />
       </section>
 
-      {/* Consumo do próprio CoreShift & Sobre */}
-      <section className="card p-4 space-y-3">
-        <div className="flex items-center justify-between">
+      {/* Perfil de desempenho do próprio CoreShift & Sobre */}
+      <section className="card p-4 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <div>
-            <h3 className="text-sm font-semibold">Consumo do CoreShift e Diagnóstico</h3>
+            <h3 className="text-sm font-semibold">Perfil de desempenho do próprio CoreShift</h3>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              Total observado: {formatBytes(totalAppRamBytes)} RAM • {totalAppCpu.toFixed(1)}% CPU ({metrics.length} processos)
+              Total atual: {formatBytes(totalAppRamBytes)} RAM (Principal: {formatBytes(mainProcRamBytes)} • Auxiliares:{' '}
+              {formatBytes(helpersRamBytes)}) • {totalAppCpu.toFixed(1)}% CPU ({metrics.length} processos)
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={loadMetrics}
+              onClick={loadProfile}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Medir
+            </button>
+            <button
+              type="button"
+              onClick={resetProfile}
+              title="Reiniciar histórico para comparar após trocar o intervalo de atualização"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reiniciar medição
             </button>
             <button
               type="button"
@@ -214,6 +242,49 @@ export function SettingsPage() {
             </button>
           </div>
         </div>
+
+        {/* Comparação janela aberta vs oculta/minimizada */}
+        {profile && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="card-elevated p-3 space-y-1">
+                <div className="font-semibold">Janela aberta (visível)</div>
+                <div className="mono-num text-[var(--text-secondary)]">
+                  {profile.comparison.visible.samples > 0
+                    ? `RAM média: ${profile.comparison.visible.avgRamMB} MB (pico ${profile.comparison.visible.peakRamMB} MB) • CPU média: ${profile.comparison.visible.avgCpuPct}% • ${profile.comparison.visible.samples} amostras (${profile.comparison.visible.durationSec}s)`
+                    : 'Sem amostras ainda'}
+                </div>
+              </div>
+              <div className="card-elevated p-3 space-y-1">
+                <div className="font-semibold">Janela minimizada / oculta</div>
+                <div className="mono-num text-[var(--text-secondary)]">
+                  {profile.comparison.hidden.samples > 0
+                    ? `RAM média: ${profile.comparison.hidden.avgRamMB} MB (pico ${profile.comparison.hidden.peakRamMB} MB) • CPU média: ${profile.comparison.hidden.avgCpuPct}% • ${profile.comparison.hidden.samples} amostras (${profile.comparison.hidden.durationSec}s)`
+                    : 'Minimize ou oculte o CoreShift para coletar comparação'}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-[var(--text-muted)]">
+              {profile.comparison.note} Coletas que excederam o intervalo configurado:{' '}
+              <strong className="mono-num text-[var(--text-primary)]">{profile.exceededCount}</strong> • Retenção:{' '}
+              {profile.retentionLimits.maxProfileSamples} amostras / {profile.retentionLimits.maxLogEntries} logs /{' '}
+              {profile.retentionLimits.maxAlertEvents} alertas.
+            </div>
+
+            {profileChartData.length >= 2 && (
+              <TelemetryChart
+                title="Histórico de consumo do CoreShift"
+                subtitle="RAM total (MB) dos processos do CoreShift nesta sessão"
+                data={profileChartData}
+                series={[{ key: 'ramMB', label: 'RAM CoreShift (MB)', color: settings.accent }]}
+                yDomain={['auto', 'auto']}
+                unit=" MB"
+                height={145}
+              />
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           <MetaBox label="Versão" value={appInfo?.version ?? '0.1.0'} />
