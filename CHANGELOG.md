@@ -3,6 +3,11 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.0.1] - 2026-12-04
+
+### Melhorado
+- **Otimizações e Privacidade** (`src/renderer/pages/OptimizationsPage.tsx`): desmarca automaticamente as caixas de seleção dos itens após serem aplicados com sucesso (mantendo marcados apenas eventuais itens que falharem para revisão).
+
 ## [1.0.0] - 2026-12-04
 
 ### Primeira Versão Estável

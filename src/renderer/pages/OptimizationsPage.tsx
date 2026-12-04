@@ -157,6 +157,19 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       });
       setApplyReport(report);
       setConfirmingApply(false);
+      // Desmarca automaticamente as caixas de seleção dos itens aplicados
+      const appliedIds = new Set(
+        report.items
+          .filter((item) => item.status === 'applied' || item.status === 'skipped')
+          .map((item) => item.optimizationId)
+      );
+      if (appliedIds.size > 0) {
+        setSelected((prev) => {
+          const next = new Set(prev);
+          for (const appliedId of appliedIds) next.delete(appliedId);
+          return next;
+        });
+      }
       clearSimulation();
       await detectOptimizations();
     } catch (err) {
