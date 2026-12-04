@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `0.6.0` (Infraestrutura CI/Release, code-splitting/lazy loading, ErrorBoundary e testes de integração)  
+> **Versão atual**: `1.0.0` (Primeira versão estável — 21/21 módulos ativos, auditoria final de segurança e integridade concluída)  
 > **Schema SQLite**: versão `6` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -32,7 +32,10 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 0.6.0 — Infraestrutura e Polimento**:
   - Workflows GitHub Actions (`ci.yml`, `release.yml`) e verificador de integridade `scripts/verify-release.mjs` (`npm run verify:release`).
   - Otimização de renderer com `React.lazy`, code-splitting (`vendor-react`, `vendor-charts`, `vendor-icons`) e `ErrorBoundary` por rota.
-  - **Testes automatizados**: 69 testes passando em 16 suítes (incluindo contratos de rotas/IPC e integridade de release em `tests/integration.test.ts`).
+- **Versão 1.0.0 — Primeira Versão Estável**:
+  - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
+  - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
+  - **Testes automatizados**: 73 testes passando em 17 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0
 

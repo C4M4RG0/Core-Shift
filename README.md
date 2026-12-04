@@ -10,7 +10,8 @@ Princípios fundamentais do projeto:
 
 - **Transparência técnica**: dados inacessíveis são exibidos como *“Não disponível”*, nunca inventados.
 - **Segurança por arquitetura**: `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, protocolo customizado `app://coreshift`, CSP estrita, lista fechada de canais IPC com validação Zod e registro fechado de scripts PowerShell embutidos.
-- **Nenhuma alteração silenciosa**: na versão `0.1.0`, o motor de otimização opera estritamente em **detecção e simulação**. A aplicação real entra na `0.2.0` junto com o módulo obrigatório de **Backup e Restauração**.
+- **Nenhuma alteração silenciosa**: toda otimização passa por detecção real, simulação prévia, snapshot automático com integridade `SHA-256` em SQLite, confirmação explícita, verificação pós-escrita e rollback automático em falha parcial.
+- **21 módulos completos**: Visão geral, Otimizações, Gaming (7 plataformas + preferência oficial de GPU + planos de energia), Hardware (CPU, GPU, RAM, Armazenamento), Rede e internet, Gerenciamento do Windows (Processos, Serviços, Inicialização, Aplicativos, Debloat, Limpeza), Privacidade, Energia, Ferramentas, Diagnóstico (Confiabilidade, Inventário, Atualizações/Drivers, Alertas, Proteções, Pacote de suporte), Benchmarks, Histórico/Restauração e Configurações.
 - **Operação local**: sem telemetria oculta e sem execução de scripts baixados da internet.
 
 ## Requisitos de desenvolvimento
@@ -40,8 +41,9 @@ npm run build
 # Gerar instalador NSIS (.exe)
 npm run dist
 
-# Gerar hashes SHA-256 dos artefatos de release
+# Gerar hashes SHA-256 e verificar integridade dos artefatos de release
 npm run checksums
+npm run verify:release
 ```
 
 ## Estrutura do projeto

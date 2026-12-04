@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.0.0] - 2026-12-04
+
+### Primeira Versão Estável
+- **Auditoria final de segurança e integridade** (`tests/release-audit.test.ts`, `docs/RELEASE-CHECKLIST-1.0.0.md`):
+  - Verificação automatizada garantindo ausência de flags inseguras (`shell: true`, `nodeIntegration: true`, `contextIsolation: false`, `sandbox: false`, `webSecurity: false`) em todo `src/`.
+  - Auditoria de 100% dos scripts em `scripts/powershell/*.ps1` confirmando registro fechado em `POWERSHELL_SCRIPTS` e operação estritamente somente leitura.
+  - Confirmação de todos os Electron Fuses obrigatórios em `electron-builder.yml` (`asar`, `runAsNode: false`, `onlyLoadAppFromAsar: true`, `enableEmbeddedAsarIntegrityValidation: true`, `requestedExecutionLevel: asInvoker`).
+- **Todos os 21 módulos ativos, integrados e cobertos por 73 testes automatizados** em 17 arquivos (`Vitest`).
+- **Documentação consolidada** (`README.md`, `ROADMAP.md`, `docs/PROJECT-STATUS.md`, `docs/TESTING.md`, `docs/RELEASE-CHECKLIST-1.0.0.md`) e instalador NSIS `CoreShift-Setup-1.0.0-x64.exe` verificado via `SHA256SUMS.txt`.
+
 ## [0.6.0] - 2026-12-04
 
 ### Adicionado

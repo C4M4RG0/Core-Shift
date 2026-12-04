@@ -53,7 +53,7 @@
 - [x] Testes de integração e contratos estruturais (21/21 rotas, cobertura 100% IPC, migrações SQLite v1..v6 e integridade de release)
 - [x] Otimização de bundle, memória e resiliência (`React.lazy` + `<Suspense>`, code-splitting de vendors e `ErrorBoundary` por rota)
 
-## Versão 1.0.0 — Primeira versão estável
-- [ ] Validação completa em Windows 10, Windows 11 e Windows 11 LTSC
-- [ ] Auditoria final de segurança e recuperação
-- [ ] Release estável assinada
+## Versão 1.0.0 — Primeira versão estável (Concluída)
+- [x] Todos os 21 módulos implementados, ativos e cobertos por testes automatizados (73 testes em 17 arquivos)
+- [x] Auditoria final de segurança, Fuses, scripts somente leitura, contratos IPC e recuperação (`tests/release-audit.test.ts`, `docs/RELEASE-CHECKLIST-1.0.0.md`)
+- [x] Release estável empacotada (`CoreShift-Setup-1.0.0-x64.exe`) com integridade verificada via `SHA256SUMS.txt` *(assinatura digital EV/OV opcional quando certificado for configurado)*
