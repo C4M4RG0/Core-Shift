@@ -9,6 +9,7 @@ import { HistoryPage } from '@renderer/pages/HistoryPage';
 import { SettingsPage } from '@renderer/pages/SettingsPage';
 import { DiagnosticsPage } from '@renderer/pages/DiagnosticsPage';
 import { PowerPage } from '@renderer/pages/PowerPage';
+import { GamingPage } from '@renderer/pages/GamingPage';
 import {
   AppsPage,
   CleanupPage,
@@ -61,6 +62,8 @@ export function App() {
         return <OverviewPage />;
       case 'optimizations':
         return <OptimizationsPage />;
+      case 'gaming':
+        return <GamingPage />;
       case 'privacy':
         return <OptimizationsPage defaultCategories={['privacy', 'suggestions', 'search']} titleOverride="Central de Privacidade e Sugestões" />;
       case 'cpu':

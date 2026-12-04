@@ -1,8 +1,8 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `0.3.0` (Gerenciamento do Windows: Processos, Serviços, Inicialização, Aplicativos, Debloat e Limpeza)  
-> **Schema SQLite**: versão `4` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`)
+> **Versão atual**: `0.4.0` (Modo Gaming: detecção nas 7 plataformas, perfis por jogo, preferência oficial de GPU, planos de energia com restauração e diagnóstico de gargalos)  
+> **Schema SQLite**: versão `5` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
@@ -24,7 +24,10 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - Perfis predefinidos (`Equilibrado`, `Gaming`, `Produtividade`, `Baixo consumo`, `Personalizado`) e módulo **Privacidade** ativado no menu lateral.
 - **Versão 0.3.0 — Gerenciamento do Windows**:
   - Ativados 6 novos módulos no menu lateral: **Processos**, **Serviços**, **Inicialização**, **Aplicativos**, **Debloat** e **Limpeza** (`src/core/processes/`, `src/core/services/`, `src/core/windows-mgmt/`, `src/renderer/pages/ManagementPages.tsx`), todos com listas de proteção, validação Zod e confirmação explícita.
-  - **Testes automatizados**: 55 testes passando em 13 suítes.
+- **Versão 0.4.0 — Modo Gaming**:
+  - Ativado módulo **Gaming** no menu lateral (`src/core/gaming/gaming-service.ts`, `scripts/powershell/games-detect.ps1`, `src/shared/lib/bottleneck.ts`, `src/renderer/pages/GamingPage.tsx`).
+  - Detecção somente leitura nas 7 plataformas (Steam, Epic, Xbox, GOG, EA, Ubisoft, Battle.net), perfis por jogo em SQLite v5 (`game_profiles`), gravação da preferência oficial de GPU em `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, alternância de planos de energia com restauração em 1 clique e análise ao vivo de gargalos sem prometer FPS fictício.
+  - **Testes automatizados**: 60 testes passando em 14 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0
 

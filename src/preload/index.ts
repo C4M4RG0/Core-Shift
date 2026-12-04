@@ -43,6 +43,7 @@ import type {
   StartupEntry,
   StartupOrigin
 } from '@shared/types/management';
+import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
@@ -216,6 +217,17 @@ const api = {
     scanCleanup: (): Promise<CleanupScanReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupScan)),
     executeCleanup: (categories: CleanupCategoryId[]): Promise<CleanupExecuteReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupExecute, { categories, confirmed: true }))
+  },
+  gaming: {
+    status: (): Promise<GamingStatusReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingStatus)),
+    setPowerPlan: (guid: string): Promise<{ ok: boolean; activeGuid: string; previousGuid: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingSetPowerPlan, { guid, confirmed: true })),
+    restorePowerPlan: (): Promise<{ ok: boolean; restoredGuid: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingRestorePowerPlan)),
+    saveProfile: (input: GameProfileInput): Promise<GameProfile> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingSaveProfile, input)),
+    deleteProfile: (gameId: string): Promise<{ deleted: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingDeleteProfile, { gameId }))
   }
 } as const;
 

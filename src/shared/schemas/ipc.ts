@@ -275,3 +275,32 @@ export const cleanupExecuteArgsSchema = z
     confirmed: z.literal(true)
   })
   .strict();
+
+const uuidSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, 'GUID inválido');
+
+export const gamingSetPowerPlanArgsSchema = z
+  .object({
+    guid: uuidSchema,
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const gamingSaveProfileArgsSchema = z
+  .object({
+    gameId: z.string().min(2).max(160),
+    gameName: z.string().min(1).max(160),
+    platform: z.enum(['steam', 'epic', 'xbox', 'gog', 'ea', 'ubisoft', 'battlenet']),
+    executablePath: z.string().max(512).nullable().optional(),
+    gpuPreference: z.enum(['default', 'power-saving', 'high-performance']),
+    preferredPowerPlanGuid: uuidSchema.nullable().optional(),
+    notes: z.string().max(500).nullable().optional()
+  })
+  .strict();
+
+export const gamingDeleteProfileArgsSchema = z
+  .object({
+    gameId: z.string().min(2).max(160)
+  })
+  .strict();

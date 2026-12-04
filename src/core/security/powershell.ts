@@ -13,6 +13,7 @@ import processesListScript from '@scripts/powershell/processes-list.ps1?raw';
 import servicesListScript from '@scripts/powershell/services-list.ps1?raw';
 import startupListScript from '@scripts/powershell/startup-list.ps1?raw';
 import appsListScript from '@scripts/powershell/apps-list.ps1?raw';
+import gamesDetectScript from '@scripts/powershell/games-detect.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -36,7 +37,8 @@ export const POWERSHELL_SCRIPTS = {
   'processes-list': processesListScript,
   'services-list': servicesListScript,
   'startup-list': startupListScript,
-  'apps-list': appsListScript
+  'apps-list': appsListScript,
+  'games-detect': gamesDetectScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

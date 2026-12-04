@@ -18,7 +18,8 @@ export interface RegistryWriter {
 }
 
 const VALID_KEY_PATTERN = /^[A-Za-z0-9 _\\.\-{}()]+$/;
-const VALID_NAME_PATTERN = /^[A-Za-z0-9 _.\-{}()]+$/;
+// Permite ':' e '\' para suportar caminhos de executáveis em DirectX\UserGpuPreferences
+const VALID_NAME_PATTERN = /^[A-Za-z0-9 _\\:.\-{}()]+$/;
 
 /**
  * Escritor controlado de Registro do Windows via `reg.exe add` e `reg.exe delete`.

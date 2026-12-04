@@ -16,6 +16,9 @@ import {
   cleanupExecuteArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
+  gamingDeleteProfileArgsSchema,
+  gamingSaveProfileArgsSchema,
+  gamingSetPowerPlanArgsSchema,
   inventoryCaptureArgsSchema,
   inventoryCompareArgsSchema,
   inventoryDeleteArgsSchema,
@@ -58,6 +61,7 @@ import type { ServiceManager } from '@core/services/service-manager';
 import type { StartupManager } from '@core/windows-mgmt/startup-manager';
 import type { AppsManager } from '@core/windows-mgmt/apps-manager';
 import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
+import type { GamingService } from '@core/gaming/gaming-service';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -84,6 +88,7 @@ export interface IpcDeps {
   startup: StartupManager;
   apps: AppsManager;
   cleanup: CleanupManager;
+  gaming: GamingService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -450,4 +455,19 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.cleanupExecute, cleanupExecuteArgsSchema, ({ categories }) =>
     deps.cleanup.execute(categories)
   );
+
+  // ---------------- Modo Gaming (v0.4.0) ----------------
+  handle(IPC_INVOKE.gamingStatus, emptyArgsSchema, () => deps.gaming.getStatus());
+  handle(IPC_INVOKE.gamingSetPowerPlan, gamingSetPowerPlanArgsSchema, ({ guid }) =>
+    deps.gaming.setPowerPlan(guid)
+  );
+  handle(IPC_INVOKE.gamingRestorePowerPlan, emptyArgsSchema, () =>
+    deps.gaming.restorePreviousPowerPlan()
+  );
+  handle(IPC_INVOKE.gamingSaveProfile, gamingSaveProfileArgsSchema, (input) =>
+    deps.gaming.saveGameProfile(input)
+  );
+  handle(IPC_INVOKE.gamingDeleteProfile, gamingDeleteProfileArgsSchema, ({ gameId }) => ({
+    deleted: deps.gaming.deleteGameProfile(gameId)
+  }));
 }

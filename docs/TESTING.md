@@ -20,6 +20,7 @@ Cobertura atual (v0.1.0):
 - **`tests/self-profile.test.ts`**: separação de processo principal vs. auxiliares, comparação janela aberta vs. oculta com duração e configuração, limites de retenção, detecção de coletas acima do intervalo e suspensão/redução no `SystemMonitor`.
 - **`tests/backup-and-apply.test.ts`**: snapshots SHA-256, aplicação verificada, reversão individual/lote, rollback automático em falha parcial, detecção de alterações externas e importação validada (100% em memória).
 - **`tests/management.test.ts`**: listas de proteção de processos, serviços, inicialização e Debloat, e limpeza assistida em diretório temporário isolado.
+- **`tests/gaming.test.ts`**: análise de gargalos (`analyzeBottleneck`), parser de preferência oficial de GPU, persistência de perfis por jogo em SQLite v5 + mock de `UserGpuPreferences`, rejeição de GUID inválido em `powercfg` e auditoria estática somente leitura de `games-detect.ps1`.
 
 ## 2. Verificação de tipos e compilação
 

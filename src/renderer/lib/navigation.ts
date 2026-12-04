@@ -70,9 +70,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'gaming',
     label: 'Gaming',
     icon: Gamepad2,
-    available: false,
-    plannedVersion: '0.4.0',
-    plannedSummary: 'Detecção de jogos (Steam, Epic, Xbox, GOG, EA, Ubisoft, Battle.net), perfis por jogo e diagnóstico de latência.'
+    available: true
   },
   { id: 'cpu', label: 'Processador', icon: Cpu, available: true },
   { id: 'gpu', label: 'Placa de vídeo', icon: Monitor, available: true },

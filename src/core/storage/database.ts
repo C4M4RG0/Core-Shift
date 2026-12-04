@@ -9,6 +9,7 @@ import type {
 import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
 import type { AlertEventRecord, AlertMetricKind, AlertRule } from '@shared/types/alerts';
 import type { BackupSnapshotPayload } from '@shared/types/backup';
+import type { GamePlatform, GameProfile, GpuPreferenceMode } from '@shared/types/gaming';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -141,6 +142,24 @@ const MIGRATIONS: readonly Migration[] = [
           evidence_summary TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_alert_events_ts ON alert_events(ts DESC);
+      `);
+    }
+  },
+  {
+    version: 5,
+    name: 'game_profiles_table',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS game_profiles (
+          game_id TEXT PRIMARY KEY,
+          game_name TEXT NOT NULL,
+          platform TEXT NOT NULL,
+          executable_path TEXT,
+          gpu_preference TEXT NOT NULL DEFAULT 'default',
+          preferred_power_plan_guid TEXT,
+          notes TEXT,
+          updated_at INTEGER NOT NULL
+        );
       `);
     }
   }
@@ -697,6 +716,66 @@ export class CoreDatabase {
     const exists = this.db.prepare('SELECT id FROM snapshots WHERE id = ?').get(id);
     if (!exists) return false;
     this.db.prepare('DELETE FROM snapshots WHERE id = ?').run(id);
+    return true;
+  }
+
+  // ---------------- Perfis de Jogos (v5) ----------------
+
+  listGameProfiles(): GameProfile[] {
+    if (!this.db) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT game_id, game_name, platform, executable_path, gpu_preference, preferred_power_plan_guid, notes, updated_at
+         FROM game_profiles ORDER BY updated_at DESC`
+      )
+      .all() as Array<{
+      game_id: string;
+      game_name: string;
+      platform: GamePlatform;
+      executable_path: string | null;
+      gpu_preference: GpuPreferenceMode;
+      preferred_power_plan_guid: string | null;
+      notes: string | null;
+      updated_at: number;
+    }>;
+
+    return rows.map((r) => ({
+      gameId: r.game_id,
+      gameName: r.game_name,
+      platform: r.platform,
+      executablePath: r.executable_path,
+      gpuPreference: r.gpu_preference,
+      preferredPowerPlanGuid: r.preferred_power_plan_guid,
+      notes: r.notes,
+      updatedAt: r.updated_at
+    }));
+  }
+
+  upsertGameProfile(profile: GameProfile): void {
+    if (!this.db) throw new Error('Banco SQLite indisponível.');
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO game_profiles (
+          game_id, game_name, platform, executable_path, gpu_preference, preferred_power_plan_guid, notes, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        profile.gameId,
+        profile.gameName.slice(0, 160),
+        profile.platform,
+        profile.executablePath,
+        profile.gpuPreference,
+        profile.preferredPowerPlanGuid,
+        profile.notes ? profile.notes.slice(0, 500) : null,
+        profile.updatedAt
+      );
+  }
+
+  deleteGameProfile(gameId: string): boolean {
+    if (!this.db) return false;
+    const exists = this.db.prepare('SELECT game_id FROM game_profiles WHERE game_id = ?').get(gameId);
+    if (!exists) return false;
+    this.db.prepare('DELETE FROM game_profiles WHERE game_id = ?').run(gameId);
     return true;
   }
 

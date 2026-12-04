@@ -48,7 +48,7 @@ export function PowerPage() {
         <div>
           <h2 className="text-base font-semibold">Energia, bateria e histórico de suspensão</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Modo leitura. Alteração e backup de planos de energia continuam previstos para a v0.4.0.
+            Leitura de bateria e histórico de suspensão. A troca de planos de energia com restauração está disponível no módulo Gaming.
           </p>
         </div>
 

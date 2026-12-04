@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.4.0] - 2026-12-04
+
+### Adicionado
+- **Modo Gaming e Biblioteca de Jogos** (`src/core/gaming/gaming-service.ts`, `scripts/powershell/games-detect.ps1`, tela *Gaming*):
+  - Detecção local somente leitura de jogos instalados nas 7 plataformas: **Steam** (VDF/ACF), **Epic Games** (`.item`), **Xbox / Microsoft Store** (`XboxGames`), **GOG Galaxy**, **EA App**, **Ubisoft Connect** e **Battle.net**.
+  - **Perfis por jogo** persistidos em SQLite (migração **v5**, tabela `game_profiles`) com suporte a preferência oficial de GPU do Windows (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`), plano de energia preferido e anotações pessoais — sem nunca modificar executáveis de jogos ou sistemas anticheat.
+  - **Planos de energia com restauração em 1 clique**: alternância segura via `powercfg /setactive` com validação estrita de GUID e memorização automática do plano anterior da sessão.
+  - **Telemetria ao vivo e diagnóstico honesto de gargalos** (`src/shared/lib/bottleneck.ts`): análise baseada nas amostras reais recentes de CPU, GPU e RAM (`balanced`, `cpu-bound`, `gpu-bound`, `memory-pressure`, `insufficient-data`), sem estimativas fictícias de ganho de FPS.
+- Suíte expandida para **60 testes automatizados** em 14 arquivos (`tests/gaming.test.ts`).
+
 ## [0.3.0] - 2026-12-04
 
 ### Adicionado

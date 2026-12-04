@@ -58,7 +58,12 @@ export const IPC_INVOKE = {
   appsList: 'apps:list',
   appsRemoveAppx: 'apps:remove-appx',
   cleanupScan: 'cleanup:scan',
-  cleanupExecute: 'cleanup:execute'
+  cleanupExecute: 'cleanup:execute',
+  gamingStatus: 'gaming:status',
+  gamingSetPowerPlan: 'gaming:set-power-plan',
+  gamingRestorePowerPlan: 'gaming:restore-power-plan',
+  gamingSaveProfile: 'gaming:save-profile',
+  gamingDeleteProfile: 'gaming:delete-profile'
 } as const;
 
 export const IPC_EVENTS = {

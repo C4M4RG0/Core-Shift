@@ -38,10 +38,10 @@
 - [x] Aplicativos instalados e Debloat seletivo com lista de proteção e guia oficial de reinstalação
 - [x] Limpeza assistida de temporários e caches seguros do usuário com fluxo de 5 etapas e confirmação prévia
 
-## Versão 0.4.0 — Hardware e Gaming
-- [ ] Modo Gaming (detecção Steam, Epic, Xbox, GOG, EA App, Ubisoft Connect, Battle.net; perfis por jogo; preferência de GPU)
-- [ ] Módulo dedicado de Energia (planos e backup de esquemas)
-- [ ] Agente nativo opcional (.NET / LibreHardwareMonitor ou APIs NVML/ADL/IGCL) para sensores detalhados de temperatura, clocks e fan speed
+## Versão 0.4.0 — Modo Gaming e Planos de Energia (Concluída)
+- [x] Modo Gaming (detecção Steam, Epic, Xbox, GOG, EA App, Ubisoft Connect, Battle.net; perfis por jogo em SQLite v5; preferência oficial de GPU via DirectX UserGpuPreferences; diagnóstico honesto de gargalos)
+- [x] Troca reversível de planos de energia do Windows (`powercfg`) com restauração em 1 clique do plano anterior da sessão
+- [ ] *(Opcional / Futuro)* Agente nativo opcional (.NET / LibreHardwareMonitor ou APIs NVML/ADL/IGCL) para sensores detalhados de temperatura, clocks e fan speed
 
 ## Versão 0.5.0 — Rede, Diagnóstico e Benchmarks
 - [ ] Rede e internet (adaptadores, DNS, latência, jitter, perda de pacotes, backup/restauração)
