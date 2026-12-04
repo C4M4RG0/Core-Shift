@@ -2,18 +2,22 @@
 
 :root,
 [data-theme='dark'] {
-  --bg-base: #0b0e14;
-  --bg-surface: #111622;
-  --bg-elevated: #171d2c;
-  --bg-hover: rgba(255, 255, 255, 0.045);
-  --border-subtle: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --bg-base: #090c12;
+  --bg-sidebar: #101522;
+  --bg-main: #0e131d;
+  --bg-surface: #131926;
+  --bg-elevated: #1a2234;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --sidebar-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.72);
   --text-primary: #eef2f8;
   --text-secondary: #98a4bc;
-  --text-muted: #66738c;
+  --text-muted: #6b7892;
   --accent: #2dd4bf;
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-  --accent-border: color-mix(in srgb, var(--accent) 42%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 44%, transparent);
+  --accent-text: color-mix(in srgb, var(--accent) 82%, #ffffff);
   --ok: #34d399;
   --warn: #f5a524;
   --danger: #f43f5e;
@@ -21,18 +25,22 @@
 }
 
 [data-theme='light'] {
-  --bg-base: #f3f5f9;
+  --bg-base: #e9eef5;
+  --bg-sidebar: #ffffff;
+  --bg-main: #f8fafd;
   --bg-surface: #ffffff;
-  --bg-elevated: #eef2f7;
-  --bg-hover: rgba(15, 23, 42, 0.045);
-  --border-subtle: rgba(15, 23, 42, 0.085);
-  --border-strong: rgba(15, 23, 42, 0.16);
+  --bg-elevated: #edf2f8;
+  --bg-hover: rgba(15, 23, 42, 0.055);
+  --border-subtle: rgba(15, 23, 42, 0.095);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --sidebar-shadow: 0 10px 24px -16px rgba(15, 23, 42, 0.22);
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
   --accent: #0d9488;
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-border: color-mix(in srgb, var(--accent) 42%, transparent);
+  --accent-text: color-mix(in srgb, var(--accent) 78%, #0f172a);
   --ok: #059669;
   --warn: #d97706;
   --danger: #e11d48;
@@ -77,6 +85,52 @@ body,
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
+}
+
+/* Navegação lateral interativa do CoreShift */
+.cs-sidebar-panel {
+  background-color: var(--bg-sidebar);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sidebar-shadow);
+}
+
+.cs-main-panel {
+  background-color: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+}
+
+.cs-nav-btn {
+  position: relative;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.cs-nav-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.cs-nav-btn[aria-current='page'] {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.cs-nav-btn[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 0 999px 999px 0;
+  background-color: var(--accent);
+}
+
+.cs-focus-ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Scrollbar discreta estilo desktop */

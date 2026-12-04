@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreDatabase, LATEST_SCHEMA_VERSION } from '@core/storage/database';
 import { IPC_INVOKE } from '@shared/constants/ipc-channels';
-import { NAV_ITEMS } from '../src/renderer/lib/navigation';
+import { NAV_GROUPS, NAV_ITEMS } from '../src/renderer/lib/navigation';
 import { verifyReleaseDir } from '../scripts/verify-release.mjs';
 
 describe('v0.6.0 — Testes de integração, contratos IPC e verificação de release', () => {
@@ -22,6 +22,11 @@ describe('v0.6.0 — Testes de integração, contratos IPC e verificação de re
     const ids = new Set(NAV_ITEMS.map((item) => item.id));
     expect(ids.size).toBe(21);
     expect(NAV_ITEMS.every((item) => item.available === true)).toBe(true);
+
+    // Garante que Visão geral + 3 grupos + Configurações cobrem exatamente os 21 módulos sem duplicação
+    const groupedIds = ['overview', ...NAV_GROUPS.flatMap((g) => g.itemIds), 'settings'];
+    expect(groupedIds).toHaveLength(21);
+    expect(new Set(groupedIds)).toEqual(ids);
   });
 
   it('garante que todos os canais IPC_INVOKE possuem handler em src/main/ipc/register.ts', () => {

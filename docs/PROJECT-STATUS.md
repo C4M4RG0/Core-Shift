@@ -35,6 +35,7 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 1.0.0 — Primeira Versão Estável**:
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
+  - **Melhorias pós-1.0.0 (renderer)**: desmarcação automática pós-aplicação em *Otimizações*/*Privacidade* e novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`) com agrupamento por assunto, rodapé fixo, tooltips acessíveis no modo recolhido e estados distintos de foco/hover/seleção.
   - **Testes automatizados**: 73 testes passando em 17 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0

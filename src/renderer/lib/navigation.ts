@@ -122,5 +122,40 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'settings', label: 'Configurações', icon: Settings, available: true }
 ];
 
+export interface NavGroup {
+  id: 'performance' | 'system' | 'diagnostics-tools';
+  label: string;
+  itemIds: readonly RouteId[];
+}
+
+export const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    id: 'performance',
+    label: 'Desempenho',
+    itemIds: ['optimizations', 'gaming', 'cpu', 'gpu', 'memory', 'storage', 'network', 'power']
+  },
+  {
+    id: 'system',
+    label: 'Sistema',
+    itemIds: ['processes', 'services', 'startup', 'apps', 'debloat', 'cleanup', 'privacy']
+  },
+  {
+    id: 'diagnostics-tools',
+    label: 'Diagnóstico e ferramentas',
+    itemIds: ['tools', 'diagnostics', 'benchmarks', 'history']
+  }
+];
+
+export const NAV_BY_ID: Readonly<Record<RouteId, NavItem>> = Object.fromEntries(
+  NAV_ITEMS.map((item) => [item.id, item])
+) as Record<RouteId, NavItem>;
+
+export function findGroupForRoute(route: RouteId): NavGroup['id'] | null {
+  for (const g of NAV_GROUPS) {
+    if (g.itemIds.includes(route)) return g.id;
+  }
+  return null;
+}
+
 // Mantém imports úteis para outros componentes caso necessários
 export const EXTRA_ICONS = { Activity, Clock, Sparkles };

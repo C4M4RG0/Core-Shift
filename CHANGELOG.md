@@ -3,6 +3,14 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.0.2] - 2026-12-04
+
+### Melhorado
+- **Menu lateral interativo e independente** (`src/renderer/components/Sidebar.tsx`, `src/renderer/layouts/AppShell.tsx`, `src/renderer/lib/navigation.ts`, `src/renderer/styles/index.css`):
+  - Painel lateral visualmente separado do conteúdo principal com fundo próprio, borda sutil, cantos arredondados e espaçamento.
+  - Agrupamento por assunto (*Visão geral* no topo; grupos *Desempenho*, *Sistema* e *Diagnóstico e ferramentas* com rolagem independente no centro; *Configurações* e versão real fixos no rodapé).
+  - Modo recolhido persistente com tooltips acessíveis no hover e no foco por teclado, estados distintos de seleção (`aria-current="page"`), hover e foco (`:focus-visible`), suporte a temas claro/escuro, cor de destaque e movimento reduzido.
+
 ## [1.0.1] - 2026-12-04
 
 ### Melhorado
