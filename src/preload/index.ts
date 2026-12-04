@@ -3,6 +3,14 @@ import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
 import type { AppInfo, AppSettings, IpcResult, LogEntry, LogLevel, OperationRecord, ProcessResourceUsage } from '@shared/types/app';
 import type { DetectionResult, OptimizationDescriptor, SimulationPlan } from '@shared/types/optimization';
 import type {
+  ApplyExecutionReport,
+  BackupSnapshotRecord,
+  BackupSnapshotSummary,
+  OptimizationProfile,
+  RevertExecutionReport,
+  SnapshotComparisonReport
+} from '@shared/types/backup';
+import type {
   ReliabilityExportOptions,
   ReliabilityQuery,
   ReliabilityReport
@@ -79,12 +87,33 @@ const api = {
   },
   optimizations: {
     list: (): Promise<OptimizationDescriptor[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsList)),
+    profiles: (): Promise<OptimizationProfile[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsProfiles)),
     detect: (ids?: string[]): Promise<DetectionResult[]> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsDetect, ids ? { ids } : undefined)),
     simulate: (ids: string[]): Promise<SimulationPlan> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsSimulate, { ids })),
-    apply: (ids: string[]): Promise<never> =>
-      unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsApply, { ids }))
+    apply: (args: {
+      ids: string[];
+      confirmed: true;
+      label?: string;
+      sourceProfile?: string | null;
+    }): Promise<ApplyExecutionReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.optimizationsApply, args))
+  },
+  backup: {
+    list: (): Promise<BackupSnapshotSummary[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.backupList)),
+    get: (id: string): Promise<BackupSnapshotRecord | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.backupGet, { id })),
+    compare: (id: string): Promise<SnapshotComparisonReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.backupCompare, { id })),
+    revert: (args: {
+      snapshotId: string;
+      optimizationId?: string;
+      confirmed: true;
+    }): Promise<RevertExecutionReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.backupRevert, args)),
+    exportJson: (id: string): Promise<{ saved: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.backupExport, { id })),
+    importJson: (): Promise<{ imported: boolean; snapshot: BackupSnapshotSummary | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.backupImport))
   },
   logs: {
     list: (opts?: { limit?: number; level?: LogLevel }): Promise<LogEntry[]> =>

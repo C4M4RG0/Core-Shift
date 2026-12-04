@@ -8,6 +8,7 @@ import type {
 } from '@shared/types/inventory';
 import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
 import type { AlertEventRecord, AlertMetricKind, AlertRule } from '@shared/types/alerts';
+import type { BackupSnapshotPayload } from '@shared/types/backup';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -275,7 +276,7 @@ export class CoreDatabase {
       .all(safeLimit) as Array<{
       id: string;
       ts: number;
-      kind: 'simulation' | 'detection';
+      kind: OperationRecord['kind'];
       optimization_ids: string;
       summary: string;
     }>;
@@ -296,7 +297,7 @@ export class CoreDatabase {
       .all(fromTs, toTs) as Array<{
       id: string;
       ts: number;
-      kind: 'simulation' | 'detection';
+      kind: OperationRecord['kind'];
       optimization_ids: string;
       summary: string;
     }>;
@@ -637,6 +638,66 @@ export class CoreDatabase {
     } catch {
       // ignore
     }
+  }
+
+  // ---------------- Snapshots de Backup e Restauração (v0.2.0) ----------------
+
+  insertSnapshot(id: string, createdAt: number, label: string, payload: BackupSnapshotPayload, sha256: string): void {
+    if (!this.db) throw new Error('Banco SQLite indisponível para salvar snapshot.');
+    this.db
+      .prepare('INSERT INTO snapshots (id, created_at, label, payload_json, sha256) VALUES (?, ?, ?, ?, ?)')
+      .run(id, createdAt, label.slice(0, 180), JSON.stringify(payload), sha256);
+  }
+
+  updateSnapshotPayload(id: string, payload: BackupSnapshotPayload, sha256: string): void {
+    if (!this.db) throw new Error('Banco SQLite indisponível.');
+    this.db
+      .prepare('UPDATE snapshots SET payload_json = ?, sha256 = ? WHERE id = ?')
+      .run(JSON.stringify(payload), sha256, id);
+  }
+
+  listSnapshotsRaw(limit = 100): Array<{
+    id: string;
+    created_at: number;
+    label: string;
+    payload_json: string;
+    sha256: string;
+  }> {
+    if (!this.db) return [];
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
+    return this.db
+      .prepare('SELECT id, created_at, label, payload_json, sha256 FROM snapshots ORDER BY created_at DESC LIMIT ?')
+      .all(safeLimit) as Array<{
+      id: string;
+      created_at: number;
+      label: string;
+      payload_json: string;
+      sha256: string;
+    }>;
+  }
+
+  getSnapshotRaw(id: string): {
+    id: string;
+    created_at: number;
+    label: string;
+    payload_json: string;
+    sha256: string;
+  } | null {
+    if (!this.db) return null;
+    const row = this.db
+      .prepare('SELECT id, created_at, label, payload_json, sha256 FROM snapshots WHERE id = ?')
+      .get(id) as
+      | { id: string; created_at: number; label: string; payload_json: string; sha256: string }
+      | undefined;
+    return row ?? null;
+  }
+
+  deleteSnapshot(id: string): boolean {
+    if (!this.db) return false;
+    const exists = this.db.prepare('SELECT id FROM snapshots WHERE id = ?').get(id);
+    if (!exists) return false;
+    this.db.prepare('DELETE FROM snapshots WHERE id = ?').run(id);
+    return true;
   }
 
   close(): void {

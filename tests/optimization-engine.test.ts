@@ -177,8 +177,10 @@ describe('Motor de Otimização e Simulação', () => {
     expect(plan.items.every((i) => i.blockedBy.includes('CONFLICT'))).toBe(true);
   });
 
-  it('bloqueia aplicação real na v0.1.0', async () => {
+  it('bloqueia aplicação real quando allowApply não está habilitado', async () => {
     const engine = new OptimizationEngine(OPTIMIZATION_CATALOG, new FakeRegistryReader());
-    await expect(engine.apply()).rejects.toThrow(/APPLY_DISABLED_IN_V01/);
+    await expect(
+      engine.apply(['windows.visual.transparency'], WIN11_CTX, null as never)
+    ).rejects.toThrow(/APPLY_DISABLED/);
   });
 });

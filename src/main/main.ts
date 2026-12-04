@@ -10,7 +10,9 @@ import { AppLogger } from '@core/storage/logger';
 import { HardwareCollector } from '@core/hardware/collector';
 import { SystemMonitor } from '@core/system-monitor/monitor';
 import { WindowsRegistryReader } from '@core/optimization-engine/registry-reader';
+import { WindowsRegistryWriter } from '@core/optimization-engine/registry-writer';
 import { OptimizationEngine } from '@core/optimization-engine/engine';
+import { BackupService } from '@core/backup/backup-service';
 import { ReliabilityService } from '@core/diagnostics/reliability';
 import { InventoryService } from '@core/diagnostics/inventory';
 import { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
@@ -178,8 +180,12 @@ app.whenReady().then(() => {
       }))
   });
 
-  const engine = new OptimizationEngine(OPTIMIZATION_CATALOG, new WindowsRegistryReader(), {
-    allowApply: false
+  const registryReader = new WindowsRegistryReader();
+  const registryWriter = new WindowsRegistryWriter();
+  const backup = new BackupService(db, logger);
+  const engine = new OptimizationEngine(OPTIMIZATION_CATALOG, registryReader, {
+    allowApply: true,
+    writer: registryWriter
   });
   const reliability = new ReliabilityService(undefined, logger);
   const updatesDrivers = new UpdatesDriversService(undefined, reliability, db, logger);
@@ -198,7 +204,7 @@ app.whenReady().then(() => {
       databaseError: db?.error ?? null,
       userDataPath: userData,
       autostart: getAutostart(),
-      applyEnabled: false
+      applyEnabled: true
     }),
     db,
     hardware,
@@ -241,6 +247,8 @@ app.whenReady().then(() => {
     hardware,
     monitor,
     engine,
+    registryReader,
+    backup,
     reliability,
     inventory,
     updatesDrivers,

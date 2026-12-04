@@ -54,6 +54,8 @@ export function App() {
         return <OverviewPage />;
       case 'optimizations':
         return <OptimizationsPage />;
+      case 'privacy':
+        return <OptimizationsPage defaultCategories={['privacy', 'suggestions', 'search']} titleOverride="Central de Privacidade e Sugestões" />;
       case 'cpu':
         return <CpuPage />;
       case 'gpu':

@@ -138,9 +138,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'privacy',
     label: 'Privacidade',
     icon: Shield,
-    available: false,
-    plannedVersion: '0.2.0',
-    plannedSummary: 'Central dedicada de privacidade integrada ao motor de otimizações com backup e reversão.'
+    available: true
   },
   {
     id: 'power',

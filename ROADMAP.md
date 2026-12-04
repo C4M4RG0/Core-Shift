@@ -24,12 +24,12 @@
 - [x] **G. Pacote de suporte com prévia e ocultação de dados** (prévia por arquivo, ocultação uniforme em Markdown/JSON/logs e exportação local — entregue em *Diagnóstico > Pacote de suporte*)
 - [x] **H. Perfil de desempenho do próprio CoreShift** (histórico de `app:resource-usage`, processo principal vs. auxiliares, duração de coletas, suspensão de coletas visuais com janela oculta e retenção — entregue em *Configurações*)
 
-## Versão 0.2.0 — Backup, Restauração e Motor de Otimização
-- [ ] Módulo completo de Backup e Restauração (snapshots SQLite com SHA-256, registro completo de estado antes da mudança, reversão individual e em lote, exportação/importação validada, ponto de restauração opcional do Windows)
-- [ ] Liberação da aplicação real de otimizações seguras com verificação pós-aplicação
-- [ ] Elevação administrativa sob demanda apenas para itens que exigem privilégios elevados
-- [ ] Perfis predefinidos (Equilibrado, Gaming, Produtividade, Baixo consumo, Personalizado) com revisão obrigatória
-- [ ] Módulo dedicado de Privacidade
+## Versão 0.2.0 — Backup, Restauração e Motor de Otimização (Concluída)
+- [x] Módulo completo de Backup e Restauração (snapshots SQLite com SHA-256, registro completo de estado antes da mudança, reversão individual e em lote, comparação com detecção de alterações externas, exportação/importação validada)
+- [x] Liberação da aplicação real de otimizações seguras com verificação pós-aplicação e rollback automático em falha parcial
+- [x] Detecção e bloqueio explícito (`REQUIRES_ADMIN`) para itens que exigem privilégios elevados
+- [x] Perfis predefinidos (Equilibrado, Gaming, Produtividade, Baixo consumo, Personalizado) com revisão obrigatória via simulação
+- [x] Módulo dedicado de Privacidade integrado ao motor de otimizações e backup
 
 ## Versão 0.3.0 — Gerenciamento do Windows
 - [ ] Processos (PID, caminho, fabricante, assinatura digital, proteção de processos críticos)

@@ -21,6 +21,31 @@ export const detectArgsSchema = z
 
 export const simulateArgsSchema = z.object({ ids: optimizationIdListSchema }).strict();
 
+export const applyArgsSchema = z
+  .object({
+    ids: optimizationIdListSchema,
+    confirmed: z.literal(true),
+    label: z.string().max(120).optional(),
+    sourceProfile: z.string().max(40).nullable().optional()
+  })
+  .strict();
+
+export const snapshotIdSchema = z
+  .string()
+  .min(6)
+  .max(96)
+  .regex(/^snap-[a-zA-Z0-9-]+$/, 'ID de snapshot inválido');
+
+export const backupGetArgsSchema = z.object({ id: snapshotIdSchema }).strict();
+
+export const backupRevertArgsSchema = z
+  .object({
+    snapshotId: snapshotIdSchema,
+    optimizationId: optimizationIdSchema.optional(),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
 export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 export const settingsPatchSchema = z

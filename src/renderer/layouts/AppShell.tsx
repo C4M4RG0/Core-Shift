@@ -125,7 +125,7 @@ export function AppShell({ children }: AppShellProps) {
         {!collapsed && (
           <div className="p-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] flex items-center gap-2">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[var(--ok)]" />
-            <span className="truncate">Modo leitura e simulação</span>
+            <span className="truncate">Backup automático antes de aplicar</span>
           </div>
         )}
       </aside>

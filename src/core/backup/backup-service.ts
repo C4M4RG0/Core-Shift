@@ -1,0 +1,254 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { CoreDatabase } from '@core/storage/database';
+import type { AppLogger } from '@core/storage/logger';
+import { valuesMatch, type RegistryReader } from '@core/optimization-engine/registry-reader';
+import type {
+  BackupSnapshotPayload,
+  BackupSnapshotRecord,
+  BackupSnapshotSummary,
+  SnapshotComparisonReport,
+  SnapshotDriftItem,
+  SnapshotOptimizationEntry
+} from '@shared/types/backup';
+
+export function computeSnapshotHash(payload: BackupSnapshotPayload): string {
+  return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
+}
+
+export class BackupService {
+  constructor(
+    private readonly db: CoreDatabase,
+    private readonly logger?: AppLogger
+  ) {}
+
+  createSnapshot(
+    label: string,
+    sourceProfile: string | null,
+    entries: SnapshotOptimizationEntry[]
+  ): BackupSnapshotRecord {
+    const id = `snap-${randomUUID()}`;
+    const createdAt = Date.now();
+    const payload: BackupSnapshotPayload = {
+      schemaVersion: 1,
+      createdAt,
+      label,
+      sourceProfile,
+      entries
+    };
+    const sha256 = computeSnapshotHash(payload);
+    this.db.insertSnapshot(id, createdAt, label, payload, sha256);
+    this.logger?.info('backup', `Snapshot criado (${id})`, {
+      label,
+      optimizations: entries.length,
+      sha256: sha256.slice(0, 16)
+    });
+    return {
+      id,
+      createdAt,
+      label,
+      sourceProfile,
+      optimizationCount: entries.length,
+      revertedCount: entries.filter((e) => e.revertedAt !== null).length,
+      sha256,
+      integrityOk: true,
+      payload
+    };
+  }
+
+  listSnapshots(limit = 100): BackupSnapshotSummary[] {
+    const rows = this.db.listSnapshotsRaw(limit);
+    const out: BackupSnapshotSummary[] = [];
+    for (const row of rows) {
+      try {
+        const payload = JSON.parse(row.payload_json) as BackupSnapshotPayload;
+        const expectedHash = computeSnapshotHash(payload);
+        out.push({
+          id: row.id,
+          createdAt: row.created_at,
+          label: row.label,
+          sourceProfile: payload.sourceProfile ?? null,
+          optimizationCount: payload.entries.length,
+          revertedCount: payload.entries.filter((e) => e.revertedAt !== null).length,
+          sha256: row.sha256,
+          integrityOk: expectedHash === row.sha256
+        });
+      } catch {
+        out.push({
+          id: row.id,
+          createdAt: row.created_at,
+          label: row.label,
+          sourceProfile: null,
+          optimizationCount: 0,
+          revertedCount: 0,
+          sha256: row.sha256,
+          integrityOk: false
+        });
+      }
+    }
+    return out;
+  }
+
+  getSnapshot(id: string): BackupSnapshotRecord | null {
+    const row = this.db.getSnapshotRaw(id);
+    if (!row) return null;
+    try {
+      const payload = JSON.parse(row.payload_json) as BackupSnapshotPayload;
+      const expectedHash = computeSnapshotHash(payload);
+      return {
+        id: row.id,
+        createdAt: row.created_at,
+        label: row.label,
+        sourceProfile: payload.sourceProfile ?? null,
+        optimizationCount: payload.entries.length,
+        revertedCount: payload.entries.filter((e) => e.revertedAt !== null).length,
+        sha256: row.sha256,
+        integrityOk: expectedHash === row.sha256,
+        payload
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  markOptimizationReverted(snapshotId: string, optimizationId: string): void {
+    const snap = this.getSnapshot(snapshotId);
+    if (!snap) return;
+    const entry = snap.payload.entries.find((e) => e.optimizationId === optimizationId);
+    if (!entry) return;
+    entry.revertedAt = Date.now();
+    const newHash = computeSnapshotHash(snap.payload);
+    this.db.updateSnapshotPayload(snapshotId, snap.payload, newHash);
+  }
+
+  /**
+   * Compara o estado salvo no snapshot com o estado real atual do Registro do Windows,
+   * identificando alterações externas ocorridas após a aplicação.
+   */
+  async compareWithCurrent(
+    snapshotId: string,
+    reader: RegistryReader
+  ): Promise<SnapshotComparisonReport> {
+    const snap = this.getSnapshot(snapshotId);
+    if (!snap) throw new Error(`Snapshot não encontrado: ${snapshotId}`);
+
+    const items: SnapshotDriftItem[] = [];
+    for (const entry of snap.payload.entries) {
+      for (const ch of entry.changes) {
+        const current = await reader.read(ch.change.hive, ch.change.key, ch.change.name);
+        const keyPath = `${ch.change.hive}\\${ch.change.key}\\${ch.change.name}`;
+        const beforeStr = ch.before.exists ? String(ch.before.value) : '(não existia)';
+        const appliedStr = String(ch.afterExpected);
+        const currentStr = current.error
+          ? `(erro: ${current.error})`
+          : current.exists
+            ? String(current.value)
+            : '(não existe)';
+
+        let status: SnapshotDriftItem['status'];
+        if (current.error) {
+          status = 'read-error';
+        } else if (valuesMatch(current, ch.afterExpected)) {
+          status = 'matches-applied';
+        } else if (
+          (!ch.before.exists && !current.exists) ||
+          (ch.before.exists && ch.before.value !== null && valuesMatch(current, ch.before.value))
+        ) {
+          status = 'matches-original';
+        } else {
+          status = 'externally-modified';
+        }
+
+        items.push({
+          optimizationId: entry.optimizationId,
+          optimizationName: entry.optimizationName,
+          keyPath,
+          beforeValue: beforeStr,
+          appliedValue: appliedStr,
+          currentValue: currentStr,
+          status
+        });
+      }
+    }
+
+    return {
+      snapshotId,
+      checkedAt: Date.now(),
+      items,
+      counts: {
+        matchesApplied: items.filter((i) => i.status === 'matches-applied').length,
+        matchesOriginal: items.filter((i) => i.status === 'matches-original').length,
+        externallyModified: items.filter((i) => i.status === 'externally-modified').length,
+        readError: items.filter((i) => i.status === 'read-error').length
+      }
+    };
+  }
+
+  exportSnapshotJson(snapshotId: string): string {
+    const snap = this.getSnapshot(snapshotId);
+    if (!snap) throw new Error(`Snapshot não encontrado: ${snapshotId}`);
+    if (!snap.integrityOk) {
+      throw new Error('Integridade SHA-256 do snapshot falhou; exportação abortada.');
+    }
+    return JSON.stringify(
+      {
+        format: 'coreshift-backup-v1',
+        exportedAt: new Date().toISOString(),
+        id: snap.id,
+        sha256: snap.sha256,
+        payload: snap.payload
+      },
+      null,
+      2
+    );
+  }
+
+  /**
+   * Importa um backup JSON validando formato, esquema e hash SHA-256.
+   * Nunca aplica alterações automaticamente ao importar.
+   */
+  importSnapshotJson(rawJson: string): BackupSnapshotSummary {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      throw new Error('Arquivo de backup não contém JSON válido.');
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Estrutura de backup inválida.');
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (obj.format !== 'coreshift-backup-v1' || typeof obj.sha256 !== 'string' || !obj.payload || typeof obj.payload !== 'object') {
+      throw new Error('Formato de backup não reconhecido (esperado coreshift-backup-v1).');
+    }
+
+    const payload = obj.payload as BackupSnapshotPayload;
+    if (payload.schemaVersion !== 1 || !Array.isArray(payload.entries) || typeof payload.label !== 'string') {
+      throw new Error('Payload do backup inválido ou incompleto.');
+    }
+
+    const computedHash = computeSnapshotHash(payload);
+    if (computedHash !== obj.sha256) {
+      throw new Error('Falha na verificação de integridade SHA-256: o arquivo de backup foi adulterado ou corrompido.');
+    }
+
+    const newId = `snap-imp-${randomUUID()}`;
+    const label = `${payload.label} (Importado)`;
+    const importedPayload: BackupSnapshotPayload = { ...payload, label };
+    const importedHash = computeSnapshotHash(importedPayload);
+
+    this.db.insertSnapshot(newId, payload.createdAt || Date.now(), label, importedPayload, importedHash);
+    this.logger?.info('backup', `Backup importado com integridade verificada (${newId})`);
+
+    return {
+      id: newId,
+      createdAt: payload.createdAt || Date.now(),
+      label,
+      sourceProfile: payload.sourceProfile ?? null,
+      optimizationCount: importedPayload.entries.length,
+      revertedCount: importedPayload.entries.filter((e) => e.revertedAt !== null).length,
+      sha256: importedHash,
+      integrityOk: true
+    };
+  }
+}

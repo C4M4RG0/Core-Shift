@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   CheckSquare,
   ExternalLink,
   FlaskConical,
-  Info,
-  Lock,
+  Play,
   ScanSearch,
+  ShieldCheck,
+  Sparkles,
   Square
 } from 'lucide-react';
+import type { ApplyExecutionReport, OptimizationProfile } from '@shared/types/backup';
 import type { OptimizationCategory, RiskLevel } from '@shared/types/optimization';
 import { OptimizationStateBadge, RiskBadge } from '@renderer/components/StatusBadge';
 import { useAppStore } from '@renderer/stores/useAppStore';
@@ -32,7 +35,12 @@ const RESTART_LABELS = {
   reboot: 'Reiniciar PC'
 } as const;
 
-export function OptimizationsPage() {
+interface OptimizationsPageProps {
+  defaultCategories?: OptimizationCategory[];
+  titleOverride?: string;
+}
+
+export function OptimizationsPage({ defaultCategories, titleOverride }: OptimizationsPageProps = {}) {
   const optimizations = useAppStore((s) => s.optimizations);
   const detections = useAppStore((s) => s.detections);
   const detecting = useAppStore((s) => s.detecting);
@@ -41,12 +49,22 @@ export function OptimizationsPage() {
   const detectOptimizations = useAppStore((s) => s.detectOptimizations);
   const simulateOptimizations = useAppStore((s) => s.simulateOptimizations);
   const clearSimulation = useAppStore((s) => s.clearSimulation);
+  const setRoute = useAppStore((s) => s.setRoute);
 
+  const [profiles, setProfiles] = useState<OptimizationProfile[]>([]);
+  const [activeProfile, setActiveProfile] = useState<string>('custom');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [riskFilter, setRiskFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [simError, setSimError] = useState<string | null>(null);
+  const [confirmingApply, setConfirmingApply] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [applyReport, setApplyReport] = useState<ApplyExecutionReport | null>(null);
+
+  useEffect(() => {
+    void window.coreshift.optimizations.profiles().then(setProfiles).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (Object.keys(detections).length === 0 && optimizations.length > 0 && !detecting) {
@@ -57,6 +75,9 @@ export function OptimizationsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return optimizations.filter((opt) => {
+      if (defaultCategories && defaultCategories.length > 0 && !defaultCategories.includes(opt.category)) {
+        return false;
+      }
       if (categoryFilter !== 'all' && opt.category !== categoryFilter) return false;
       if (riskFilter !== 'all' && opt.risk !== riskFilter) return false;
       if (
@@ -69,9 +90,11 @@ export function OptimizationsPage() {
       }
       return true;
     });
-  }, [optimizations, categoryFilter, riskFilter, search]);
+  }, [optimizations, defaultCategories, categoryFilter, riskFilter, search]);
 
   const toggleSelect = (id: string) => {
+    setActiveProfile('custom');
+    setConfirmingApply(false);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -80,17 +103,66 @@ export function OptimizationsPage() {
     });
   };
 
+  const handleSelectProfile = async (profile: OptimizationProfile) => {
+    setActiveProfile(profile.id);
+    setConfirmingApply(false);
+    setApplyReport(null);
+    if (profile.id === 'custom') {
+      return;
+    }
+    const next = new Set(profile.optimizationIds);
+    setSelected(next);
+    if (profile.optimizationIds.length > 0) {
+      setSimError(null);
+      try {
+        await simulateOptimizations(profile.optimizationIds);
+      } catch (err) {
+        setSimError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
+
   const selectAllFiltered = () => {
+    setActiveProfile('custom');
     setSelected(new Set(filtered.filter((o) => !o.detectOnly).map((o) => o.id)));
   };
 
   const handleSimulate = async () => {
     if (selected.size === 0) return;
     setSimError(null);
+    setConfirmingApply(false);
+    setApplyReport(null);
     try {
       await simulateOptimizations(Array.from(selected));
     } catch (err) {
       setSimError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleConfirmApply = async () => {
+    if (!simulationPlan || simulationPlan.summary.willApply === 0) return;
+    setApplying(true);
+    setSimError(null);
+    try {
+      const ids = simulationPlan.items.filter((i) => i.willApply).map((i) => i.id);
+      const profileName = profiles.find((p) => p.id === activeProfile)?.name ?? null;
+      const report = await window.coreshift.optimizations.apply({
+        ids,
+        confirmed: true,
+        sourceProfile: activeProfile !== 'custom' ? profileName : null,
+        label:
+          activeProfile !== 'custom' && profileName
+            ? `Perfil ${profileName} (${ids.length} otimizações)`
+            : undefined
+      });
+      setApplyReport(report);
+      setConfirmingApply(false);
+      clearSimulation();
+      await detectOptimizations();
+    } catch (err) {
+      setSimError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -101,24 +173,93 @@ export function OptimizationsPage() {
 
   return (
     <div className="space-y-5 max-w-[1440px] mx-auto">
-      {/* Banner de segurança v0.1.0 */}
+      {/* Banner informativo v0.2.0 */}
       <div
         className="card p-4 flex items-start gap-3"
         style={{ borderColor: 'var(--accent-border)', backgroundColor: 'var(--accent-soft)' }}
       >
-        <Info className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
+        <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
         <div className="text-xs space-y-1">
           <div className="font-semibold text-[var(--text-primary)]">
-            Motor de otimização em modo detecção e simulação (v0.1.0)
+            {titleOverride ?? 'Motor de otimização com Backup e Restauração obrigatórios (v0.2.0)'}
           </div>
           <p className="text-[var(--text-secondary)]">
-            Nenhuma alteração real é feita no Windows nesta versão. Você pode detectar o estado real de cada
-            configuração no seu computador e simular alterações em lote para inspecionar chaves do Registro,
-            valores atuais, valores pretendidos e estratégia de reversão. A aplicação real será liberada na v0.2.0
-            junto com o módulo obrigatório de Backup e Restauração.
+            Antes de aplicar qualquer alteração, o CoreShift grava um snapshot completo com integridade SHA-256 em
+            SQLite e verifica cada mudança após a gravação. Em caso de falha parcial, a alteração é revertida
+            automaticamente. Nenhuma alteração ocorre sem simulação e confirmação explícita.
           </p>
         </div>
       </div>
+
+      {/* Perfis predefinidos (oculto na tela filtrada de Privacidade) */}
+      {!defaultCategories && profiles.length > 0 && (
+        <div className="card p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Sparkles className="w-4 h-4 text-[var(--accent)]" />
+            Perfis predefinidos (carregam simulação para revisão — nunca aplicam automaticamente)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {profiles.map((p) => {
+              const active = activeProfile === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => void handleSelectProfile(p)}
+                  className="card-elevated p-3 text-left space-y-1 transition-colors cursor-pointer"
+                  style={{
+                    borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                    backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-elevated)'
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-xs">{p.name}</span>
+                    {p.optimizationIds.length > 0 && (
+                      <span className="mono-num text-[10px] text-[var(--text-muted)]">
+                        {p.optimizationIds.length} itens
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-snug">{p.description}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Resultado da aplicação */}
+      {applyReport && (
+        <div className="card p-4 space-y-2.5 border-[var(--ok)]/40 text-xs">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2 font-semibold text-[var(--ok)]">
+              <CheckCircle2 className="w-4 h-4" />
+              Execução concluída: {applyReport.summary.applied} aplicada(s), {applyReport.summary.skipped} ignorada(s),{' '}
+              {applyReport.summary.rolledBack} revertida(s) por falha, {applyReport.summary.failed} erro(s)
+            </div>
+            {applyReport.snapshotId && (
+              <button
+                type="button"
+                onClick={() => setRoute('history')}
+                className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer"
+              >
+                Ver snapshot e restauração →
+              </button>
+            )}
+          </div>
+          {applyReport.items.some((i) => i.status === 'failed' || i.status === 'rolled-back') && (
+            <div className="space-y-1 text-[var(--warn)]">
+              {applyReport.items
+                .filter((i) => i.status === 'failed' || i.status === 'rolled-back')
+                .map((i) => (
+                  <div key={i.optimizationId}>
+                    • {i.optimizationName}: {i.status} — {i.reason}
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Barra de ações e filtros */}
       <div className="card p-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -131,18 +272,20 @@ export function OptimizationsPage() {
             className="px-3 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] w-52"
           />
 
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-          >
-            <option value="all">Todas as categorias</option>
-            {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
+          {!defaultCategories && (
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+            >
+              <option value="all">Todas as categorias</option>
+              {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             value={riskFilter}
@@ -167,7 +310,10 @@ export function OptimizationsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setSelected(new Set())}
+            onClick={() => {
+              setSelected(new Set());
+              setActiveProfile('custom');
+            }}
             disabled={selected.size === 0}
             className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
           >
@@ -199,14 +345,14 @@ export function OptimizationsPage() {
         <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{simError}</div>
       )}
 
-      {/* Resultado da simulação */}
+      {/* Resultado da simulação + confirmação de aplicação com backup */}
       {simulationPlan && (
         <div className="card p-4 space-y-4 border-[var(--accent-border)]">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
               <h3 className="text-sm font-semibold flex items-center gap-2">
                 <FlaskConical className="w-4 h-4 text-[var(--accent)]" />
-                Resultado da simulação
+                Revisão da simulação
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {simulationPlan.summary.willApply} aplicável(is) • {simulationPlan.summary.skipped} ignorada(s) •
@@ -216,24 +362,63 @@ export function OptimizationsPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {simulationPlan.applyAvailable && simulationPlan.summary.willApply > 0 && !confirmingApply && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingApply(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#061210] cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  Criar backup e aplicar ({simulationPlan.summary.willApply})
+                </button>
+              )}
               <button
                 type="button"
-                disabled
-                title={simulationPlan.applyUnavailableReason}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-subtle)] cursor-not-allowed"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                Aplicar (disponível na v0.2.0)
-              </button>
-              <button
-                type="button"
-                onClick={clearSimulation}
+                onClick={() => {
+                  setConfirmingApply(false);
+                  clearSimulation();
+                }}
                 className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 Fechar
               </button>
             </div>
           </div>
+
+          {confirmingApply && (
+            <div className="card-elevated p-3.5 border border-[var(--warn)]/50 space-y-2.5 text-xs">
+              <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4" />
+                Confirmar aplicação com backup automático
+              </div>
+              <p className="text-[var(--text-secondary)]">
+                O CoreShift criará um snapshot SHA-256 de todos os valores originais antes de aplicar{' '}
+                <strong>{simulationPlan.summary.willApply}</strong> otimização(ões). Você poderá reverter
+                individualmente ou restaurar o lote inteiro em <strong>Histórico e restauração</strong>.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={applying}
+                  onClick={() => void handleConfirmApply()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#061210] cursor-pointer disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {applying ? 'Aplicando e verificando…' : 'Confirmar e aplicar agora'}
+                </button>
+                <button
+                  type="button"
+                  disabled={applying}
+                  onClick={() => setConfirmingApply(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2.5">
             {simulationPlan.items.map((item) => (
@@ -249,7 +434,7 @@ export function OptimizationsPage() {
                         color: item.willApply ? '#34d399' : 'var(--text-secondary)'
                       }}
                     >
-                      {item.willApply ? 'Seria aplicada' : 'Ignorada'}
+                      {item.willApply ? 'Será aplicada' : 'Ignorada'}
                     </span>
                   </div>
                   <span className="mono-num text-[11px] text-[var(--text-muted)]">{item.id}</span>

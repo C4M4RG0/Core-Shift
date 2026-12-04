@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { z } from 'zod';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
@@ -7,7 +7,10 @@ import {
   alertDeleteArgsSchema,
   alertRuleInputSchema,
   alertToggleArgsSchema,
+  applyArgsSchema,
   autostartArgsSchema,
+  backupGetArgsSchema,
+  backupRevertArgsSchema,
   batterySleepQueryArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
@@ -31,6 +34,9 @@ import type { SystemContext } from '@shared/types/optimization';
 import type { HardwareCollector } from '@core/hardware/collector';
 import type { SystemMonitor } from '@core/system-monitor/monitor';
 import type { OptimizationEngine } from '@core/optimization-engine/engine';
+import type { RegistryReader } from '@core/optimization-engine/registry-reader';
+import type { BackupService } from '@core/backup/backup-service';
+import { OPTIMIZATION_PROFILES } from '@optimizations/profiles';
 import type { CoreDatabase } from '@core/storage/database';
 import type { SettingsStore } from '@core/storage/settings';
 import type { AppLogger } from '@core/storage/logger';
@@ -53,6 +59,8 @@ export interface IpcDeps {
   hardware: HardwareCollector;
   monitor: SystemMonitor;
   engine: OptimizationEngine;
+  registryReader: RegistryReader;
+  backup: BackupService;
   reliability: ReliabilityService;
   inventory: InventoryService;
   updatesDrivers: UpdatesDriversService;
@@ -130,7 +138,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     databaseError: deps.db.error,
     userDataPath: app.getPath('userData'),
     autostart: deps.getAutostart(),
-    applyEnabled: false
+    applyEnabled: true
   }));
 
   handle(IPC_INVOKE.appResourceUsage, emptyArgsSchema, (): ProcessResourceUsage[] =>
@@ -190,6 +198,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   handle(IPC_INVOKE.optimizationsList, emptyArgsSchema, () => deps.engine.list());
+  handle(IPC_INVOKE.optimizationsProfiles, emptyArgsSchema, () => OPTIMIZATION_PROFILES);
 
   handle(IPC_INVOKE.optimizationsDetect, detectArgsSchema, async (args) => {
     const ctx = await buildSystemContext();
@@ -218,9 +227,65 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return plan;
   });
 
-  handle(IPC_INVOKE.optimizationsApply, simulateArgsSchema, async () => {
-    await deps.engine.apply();
-    return null;
+  handle(IPC_INVOKE.optimizationsApply, applyArgsSchema, async ({ ids, label, sourceProfile }) => {
+    const ctx = await buildSystemContext();
+    const report = await deps.engine.apply(ids, ctx, deps.backup, { label, sourceProfile });
+    deps.db.recordOperation({
+      id: report.snapshotId ?? `app-${Date.now()}`,
+      ts: report.executedAt,
+      kind: 'apply',
+      optimizationIds: ids,
+      summary: `Aplicação: ${report.summary.applied} aplicada(s), ${report.summary.skipped} ignorada(s), ${report.summary.rolledBack} revertida(s) por falha, ${report.summary.failed} erro(s)`
+    });
+    deps.logger.info('optimization', 'Aplicação concluída', report.summary);
+    return report;
+  });
+
+  handle(IPC_INVOKE.backupList, emptyArgsSchema, () => deps.backup.listSnapshots(100));
+  handle(IPC_INVOKE.backupGet, backupGetArgsSchema, ({ id }) => deps.backup.getSnapshot(id));
+  handle(IPC_INVOKE.backupCompare, backupGetArgsSchema, ({ id }) =>
+    deps.backup.compareWithCurrent(id, deps.registryReader)
+  );
+  handle(IPC_INVOKE.backupRevert, backupRevertArgsSchema, async ({ snapshotId, optimizationId }) => {
+    const report = await deps.engine.revertSnapshot(snapshotId, deps.backup, optimizationId);
+    deps.db.recordOperation({
+      id: `rev-${Date.now()}`,
+      ts: report.executedAt,
+      kind: 'revert',
+      optimizationIds: report.items.map((i) => i.optimizationId),
+      summary: `Reversão (${snapshotId.slice(0, 14)}): ${report.summary.reverted} revertida(s), ${report.summary.failed} falha(s)`
+    });
+    deps.logger.info('backup', `Reversão concluída para ${snapshotId}`, report.summary);
+    return report;
+  });
+
+  handle(IPC_INVOKE.backupExport, backupGetArgsSchema, async ({ id }) => {
+    const win = deps.getMainWindow();
+    const json = deps.backup.exportSnapshotJson(id);
+    const dialogOpts = {
+      title: 'Exportar backup de snapshot do CoreShift',
+      defaultPath: `coreshift-backup-${id.slice(0, 14)}.json`,
+      filters: [{ name: 'Backup JSON CoreShift', extensions: ['json'] }]
+    };
+    const res = win ? await dialog.showSaveDialog(win, dialogOpts) : await dialog.showSaveDialog(dialogOpts);
+    if (res.canceled || !res.filePath) return { saved: false, path: null };
+    await writeFile(res.filePath, json, 'utf8');
+    deps.logger.info('backup', `Backup exportado (${id})`);
+    return { saved: true, path: res.filePath };
+  });
+
+  handle(IPC_INVOKE.backupImport, emptyArgsSchema, async () => {
+    const win = deps.getMainWindow();
+    const dialogOpts = {
+      title: 'Importar backup validado do CoreShift',
+      properties: ['openFile'] as Array<'openFile'>,
+      filters: [{ name: 'Backup JSON CoreShift', extensions: ['json'] }]
+    };
+    const res = win ? await dialog.showOpenDialog(win, dialogOpts) : await dialog.showOpenDialog(dialogOpts);
+    if (res.canceled || !res.filePaths[0]) return { imported: false, snapshot: null };
+    const raw = await readFile(res.filePaths[0], 'utf8');
+    const snapshot = deps.backup.importSnapshotJson(raw);
+    return { imported: true, snapshot };
   });
 
   handle(IPC_INVOKE.logsList, logsListArgsSchema, (args) =>

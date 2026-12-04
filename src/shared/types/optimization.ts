@@ -136,6 +136,7 @@ export type PlanBlockReason =
   | 'MISSING_DEPENDENCY'
   | 'DETECTION_FAILED'
   | 'DETECT_ONLY'
+  | 'REQUIRES_ADMIN'
   | 'UNKNOWN_ID';
 
 export interface PlannedOptimization {

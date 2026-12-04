@@ -1,6 +1,7 @@
-CoreShift — Termos de Uso (Versão de Desenvolvimento 0.1.0)
+CoreShift — Termos de Uso (Versão 0.2.0)
 
-1. Este software é fornecido para monitoramento, diagnóstico e simulação de otimizações em sistemas operacionais Windows.
-2. Na versão 0.1.0, o CoreShift opera exclusivamente em modo de leitura e simulação e não realiza alterações silenciosas no Windows durante a instalação, execução ou desinstalação.
-3. As configurações e logs locais são armazenados em %APPDATA%\CoreShift e preservados entre atualizações.
-4. O software não envia telemetria oculta e funciona localmente.
+1. Este software é fornecido para monitoramento, diagnóstico, simulação e otimização segura de sistemas operacionais Windows.
+2. O CoreShift não realiza alterações silenciosas durante a instalação, abertura ou desinstalação.
+3. Antes de qualquer otimização confirmada pelo usuário, um snapshot SHA-256 do estado original é gravado localmente para permitir reversão individual ou em lote.
+4. As configurações, snapshots e logs locais são armazenados em %APPDATA%\CoreShift e preservados entre atualizações.
+5. O software não envia telemetria oculta e funciona localmente.

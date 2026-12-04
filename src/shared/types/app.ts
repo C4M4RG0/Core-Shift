@@ -42,7 +42,7 @@ export interface LogEntry {
 export interface OperationRecord {
   id: string;
   ts: number;
-  kind: 'simulation' | 'detection';
+  kind: 'simulation' | 'detection' | 'apply' | 'revert';
   optimizationIds: string[];
   summary: string;
 }

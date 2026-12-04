@@ -14,7 +14,16 @@ import {
   type SimulationPlan,
   type SystemContext
 } from '@shared/types/optimization';
+import type {
+  ApplyExecutionReport,
+  ApplyItemResult,
+  RevertExecutionReport,
+  SnapshotChangeRecord,
+  SnapshotOptimizationEntry
+} from '@shared/types/backup';
+import type { BackupService } from '@core/backup/backup-service';
 import { valuesMatch, type RegistryReader } from './registry-reader';
+import type { RegistryWriter } from './registry-writer';
 
 export class OptimizationEngine {
   private readonly byId = new Map<string, OptimizationDefinition>();
@@ -22,7 +31,7 @@ export class OptimizationEngine {
   constructor(
     definitions: readonly OptimizationDefinition[],
     private readonly registry: RegistryReader,
-    private readonly options: { allowApply?: boolean } = {}
+    private readonly options: { allowApply?: boolean; writer?: RegistryWriter } = {}
   ) {
     for (const def of definitions) {
       if (this.byId.has(def.id)) {
@@ -207,6 +216,10 @@ export class OptimizationEngine {
         blockedBy.push('DETECT_ONLY');
         blockDetails.push('Item exclusivamente de diagnóstico (somente leitura).');
       }
+      if (def.requiresAdmin && !ctx.userIsAdmin) {
+        blockedBy.push('REQUIRES_ADMIN');
+        blockDetails.push('Exige privilégios de administrador (o CoreShift está executando como usuário padrão).');
+      }
       if (det.compatibility.length > 0) {
         blockedBy.push('INCOMPATIBLE');
         for (const issue of det.compatibility) {
@@ -293,16 +306,231 @@ export class OptimizationEngine {
         highestRisk,
         irreversible
       },
-      applyAvailable: Boolean(this.options.allowApply),
-      applyUnavailableReason: this.options.allowApply
-        ? undefined
-        : 'Na versão 0.1.0 o motor opera apenas em detecção e simulação. A aplicação real será liberada na v0.2.0 junto ao módulo obrigatório de Backup e Restauração.'
+      applyAvailable: Boolean(this.options.allowApply && this.options.writer),
+      applyUnavailableReason:
+        this.options.allowApply && this.options.writer
+          ? undefined
+          : 'A aplicação real está desabilitada nesta instância do motor (somente simulação).'
     };
   }
 
-  async apply(): Promise<never> {
-    throw new Error(
-      'APPLY_DISABLED_IN_V01: A aplicação real de otimizações está bloqueada na v0.1.0 até a implementação do módulo de Backup e Restauração (v0.2.0).'
-    );
+  /**
+   * Aplica otimizações selecionadas SOMENTE após criar um snapshot completo no BackupService.
+   * Verifica cada escrita relendo o Registro; em caso de falha parcial, reverte o item com falha.
+   */
+  async apply(
+    ids: readonly string[],
+    ctx: SystemContext,
+    backup: BackupService,
+    opts?: { label?: string; sourceProfile?: string | null }
+  ): Promise<ApplyExecutionReport> {
+    if (!this.options.allowApply || !this.options.writer) {
+      throw new Error('APPLY_DISABLED: A aplicação real não está habilitada nesta instância do motor.');
+    }
+
+    const plan = await this.simulate(ids, ctx);
+    const eligible = plan.items.filter((i) => i.willApply);
+    const itemsResult: ApplyItemResult[] = [];
+
+    for (const skipped of plan.items.filter((i) => !i.willApply)) {
+      itemsResult.push({
+        optimizationId: skipped.id,
+        optimizationName: skipped.name,
+        status: 'skipped',
+        reason: skipped.blockDetails.join(' ') || skipped.blockedBy.join(', '),
+        verified: false
+      });
+    }
+
+    if (eligible.length === 0) {
+      return {
+        snapshotId: null,
+        executedAt: Date.now(),
+        items: itemsResult,
+        summary: { applied: 0, skipped: itemsResult.length, failed: 0, rolledBack: 0 }
+      };
+    }
+
+    // 1. Cria snapshot imutável ANTES de qualquer alteração no Registro
+    const snapshotEntries: SnapshotOptimizationEntry[] = eligible.map((item) => ({
+      optimizationId: item.id,
+      optimizationName: item.name,
+      revertedAt: null,
+      changes: item.changes
+        .filter((c) => c.action === 'set')
+        .map((c): SnapshotChangeRecord => ({
+          change: c.change,
+          before: c.current,
+          afterExpected: c.change.target,
+          revertStrategy: c.revertStrategy === 'restore-value' ? 'restore-value' : 'delete-value'
+        }))
+    }));
+
+    const snapLabel =
+      opts?.label?.trim() ||
+      `Backup automático antes de aplicar ${eligible.length} otimização(ões)`;
+    const snapshot = backup.createSnapshot(snapLabel, opts?.sourceProfile ?? null, snapshotEntries);
+
+    // 2. Aplica cada otimização com verificação e rollback em falha parcial
+    const writer = this.options.writer;
+    for (const entry of snapshotEntries) {
+      const appliedChanges: SnapshotChangeRecord[] = [];
+      let failedReason: string | null = null;
+
+      for (const ch of entry.changes) {
+        const writeRes = await writer.write(
+          ch.change.hive,
+          ch.change.key,
+          ch.change.name,
+          ch.change.valueType,
+          ch.change.target
+        );
+        if (!writeRes.ok) {
+          failedReason = writeRes.error ?? 'Falha ao gravar entrada no Registro.';
+          break;
+        }
+        // Verificação imediata pós-aplicação
+        const verifyRead = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
+        if (!valuesMatch(verifyRead, ch.change.target)) {
+          failedReason = 'Verificação pós-aplicação falhou: valor lido difere do esperado.';
+          appliedChanges.push(ch);
+          break;
+        }
+        appliedChanges.push(ch);
+      }
+
+      if (failedReason) {
+        // Rollback das alterações parciais deste item
+        let rollbackOk = true;
+        for (const rev of [...appliedChanges].reverse()) {
+          const r = await this.revertSingleChange(rev);
+          if (!r) rollbackOk = false;
+        }
+        backup.markOptimizationReverted(snapshot.id, entry.optimizationId);
+        itemsResult.push({
+          optimizationId: entry.optimizationId,
+          optimizationName: entry.optimizationName,
+          status: rollbackOk && appliedChanges.length > 0 ? 'rolled-back' : 'failed',
+          reason: failedReason,
+          verified: false
+        });
+      } else {
+        itemsResult.push({
+          optimizationId: entry.optimizationId,
+          optimizationName: entry.optimizationName,
+          status: 'applied',
+          verified: true
+        });
+      }
+    }
+
+    return {
+      snapshotId: snapshot.id,
+      executedAt: Date.now(),
+      items: itemsResult,
+      summary: {
+        applied: itemsResult.filter((i) => i.status === 'applied').length,
+        skipped: itemsResult.filter((i) => i.status === 'skipped').length,
+        failed: itemsResult.filter((i) => i.status === 'failed').length,
+        rolledBack: itemsResult.filter((i) => i.status === 'rolled-back').length
+      }
+    };
+  }
+
+  /**
+   * Reverte um snapshot inteiro ou uma otimização específica dentro dele.
+   */
+  async revertSnapshot(
+    snapshotId: string,
+    backup: BackupService,
+    onlyOptimizationId?: string
+  ): Promise<RevertExecutionReport> {
+    if (!this.options.writer) {
+      throw new Error('WRITER_UNAVAILABLE: Escritor de Registro não configurado para reversão.');
+    }
+    const snap = backup.getSnapshot(snapshotId);
+    if (!snap) throw new Error(`Snapshot não encontrado: ${snapshotId}`);
+    if (!snap.integrityOk) {
+      throw new Error('Snapshot falhou na verificação de integridade SHA-256; reversão bloqueada.');
+    }
+
+    const targets = onlyOptimizationId
+      ? snap.payload.entries.filter((e) => e.optimizationId === onlyOptimizationId)
+      : [...snap.payload.entries].reverse();
+
+    const results: RevertExecutionReport['items'] = [];
+
+    for (const entry of targets) {
+      if (entry.revertedAt !== null) {
+        results.push({
+          optimizationId: entry.optimizationId,
+          optimizationName: entry.optimizationName,
+          status: 'already-reverted',
+          verified: true
+        });
+        continue;
+      }
+
+      let allOk = true;
+      let errMsg: string | undefined;
+      for (const ch of [...entry.changes].reverse()) {
+        const ok = await this.revertSingleChange(ch);
+        if (!ok) {
+          allOk = false;
+          errMsg = `Falha ao reverter ${ch.change.hive}\\${ch.change.key}\\${ch.change.name}`;
+        }
+      }
+
+      if (allOk) {
+        backup.markOptimizationReverted(snapshotId, entry.optimizationId);
+        results.push({
+          optimizationId: entry.optimizationId,
+          optimizationName: entry.optimizationName,
+          status: 'reverted',
+          verified: true
+        });
+      } else {
+        results.push({
+          optimizationId: entry.optimizationId,
+          optimizationName: entry.optimizationName,
+          status: 'failed',
+          verified: false,
+          reason: errMsg
+        });
+      }
+    }
+
+    return {
+      snapshotId,
+      executedAt: Date.now(),
+      items: results,
+      summary: {
+        reverted: results.filter((r) => r.status === 'reverted').length,
+        skipped: results.filter((r) => r.status === 'already-reverted').length,
+        failed: results.filter((r) => r.status === 'failed').length
+      }
+    };
+  }
+
+  private async revertSingleChange(ch: SnapshotChangeRecord): Promise<boolean> {
+    const writer = this.options.writer;
+    if (!writer) return false;
+    if (ch.revertStrategy === 'restore-value' && ch.before.exists && ch.before.value !== null) {
+      const res = await writer.write(
+        ch.change.hive,
+        ch.change.key,
+        ch.change.name,
+        ch.change.valueType,
+        ch.before.value
+      );
+      if (!res.ok) return false;
+      const check = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
+      return valuesMatch(check, ch.before.value);
+    }
+
+    const delRes = await writer.deleteValue(ch.change.hive, ch.change.key, ch.change.name);
+    if (!delRes.ok) return false;
+    const check = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
+    return !check.exists;
   }
 }

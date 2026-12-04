@@ -3,9 +3,19 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-03
 
 ### Adicionado
+- **Módulo obrigatório de Backup, Snapshots e Restauração** (`src/core/backup/backup-service.ts`):
+  - Captura automática de snapshot imutável em SQLite (`snapshots`) com integridade `SHA-256` antes de qualquer alteração no Registro (existência prévia, tipo e valor).
+  - Reversão individual por otimização e restauração de snapshot em lote.
+  - Comparação antes/depois contra o estado atual real do Registro com detecção de **alterações externas**.
+  - Exportação e importação validada de backups `.json` com verificação de integridade `SHA-256` (nunca aplica automaticamente ao importar).
+- **Aplicação segura e verificada de otimizações** (`src/core/optimization-engine/registry-writer.ts`, `engine.ts`):
+  - Escrita controlada via `reg.exe add`/`delete` (`shell: false`, caminhos validados), verificação imediata pós-escrita e **rollback automático em caso de falha parcial**.
+  - Confirmação explícita obrigatória tanto na interface quanto no schema IPC (`confirmed: true`) e bloqueio `REQUIRES_ADMIN` quando o item exige privilégios elevados.
+- **Perfis predefinidos** (`src/optimizations/profiles.ts`): *Equilibrado*, *Gaming*, *Produtividade*, *Baixo consumo* e *Personalizado*, sempre carregando a simulação prévia para revisão sem aplicar automaticamente.
+- **Módulo Privacidade** ativado no menu lateral, integrado ao motor de otimizações com backup e reversão.
 - **Central de Confiabilidade do Windows** (aba em *Diagnóstico*, somente leitura via `Get-WinEvent`):
   - Consulta normalizada de falhas/travamentos de aplicativos (`Application Error 1000`, `Application Hang 1002`), reinicializações inesperadas (`Kernel-Power 41`, `EventLog 6008`, `BugCheck/WER 1001`) e hardware/armazenamento (`disk`, `Ntfs`, `storahci`, `stornvme`, `WHEA-Logger`).
   - Agrupamento de ocorrências repetidas, linha do tempo paginada, filtros por período/categoria/origem/busca e status individual das fontes consultadas (preservando operação quando uma fonte falha ou nega acesso).

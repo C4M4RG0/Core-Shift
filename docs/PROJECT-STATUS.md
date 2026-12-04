@@ -1,9 +1,8 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-03  
-> **Versão atual**: `0.1.0` + Incremento Complementar 1 (Confiabilidade e Inventário)  
-> **Commit base analisado**: `f1c03eb` (`main`, tag `v0.1.0`)  
-> **Schema SQLite**: versão `4` (`schema_migrations`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`)
+> **Versão atual**: `0.2.0` (Backup, Restauração, Aplicação Segura, Perfis + Confiabilidade/Diagnóstico A–H)  
+> **Schema SQLite**: versão `4` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
@@ -19,7 +18,11 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - **Verificação das proteções do PC** (`src/core/diagnostics/protections.ts`, `scripts/powershell/protections-check.ps1`, aba *Proteções do PC* em *Diagnóstico*): leitura de Secure Boot, TPM, BitLocker, Firewall e Defender distinguindo permissão insuficiente de desabilitado, sem chaves/segredos e com allowlist fechada de URIs do Windows Settings.
   - **Pacote de suporte** (`src/core/diagnostics/support-bundle.ts`, aba *Pacote de suporte* em *Diagnóstico*): geração local de `report.md`, `bundle.json` e `logs.txt` com prévia editável por categoria/intervalo e ocultação uniforme por padrão de identificadores, caminhos pessoais, rede, argumentos e segredos.
   - **Perfil de desempenho do próprio CoreShift** (`src/core/diagnostics/self-profiler.ts`, integrado em *Configurações*): histórico de CPU/RAM do processo principal e auxiliares, comparação janela aberta vs. oculta/minimizada, suspensão/redução de coletas visuais quando oculto, detecção de coletas excedentes e retenção limitada.
-  - **Testes automatizados**: 46 testes passando em 11 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`, `protections`, `support-bundle`, `self-profile`).
+- **Versão 0.2.0 — Backup, Restauração e Aplicação Segura**:
+  - `BackupService` (`src/core/backup/backup-service.ts`): snapshots SHA-256 obrigatórios antes de aplicar, reversão individual e em lote, comparação com detecção de alterações externas, exportação e importação validada `.json`.
+  - `WindowsRegistryWriter` + `OptimizationEngine.apply`/`revertSnapshot`: escrita controlada via `reg.exe`, verificação imediata pós-escrita, rollback automático em falha parcial e confirmação explícita obrigatória.
+  - Perfis predefinidos (`Equilibrado`, `Gaming`, `Produtividade`, `Baixo consumo`, `Personalizado`) e módulo **Privacidade** ativado no menu lateral.
+  - **Testes automatizados**: 50 testes passando em 12 suítes (incluindo `backup-and-apply.test.ts` 100% em memória, sem alterar o Windows de desenvolvimento).
 
 ## 2. Limitações conhecidas da v0.1.0
 
