@@ -3,7 +3,15 @@
  * Catálogo estritamente fechado — apenas IDs autorizados no backend.
  */
 
-export type EssentialAppId = 'steam' | 'discord' | 'lightshot' | '7zip';
+export type EssentialAppId =
+  | 'steam'
+  | 'discord'
+  | 'lightshot'
+  | '7zip'
+  | 'cpuz'
+  | 'hydra'
+  | 'radmin-vpn'
+  | 'vscode';
 
 export type EssentialCatalogStatus = 'installed' | 'available' | 'unavailable' | 'inconclusive';
 

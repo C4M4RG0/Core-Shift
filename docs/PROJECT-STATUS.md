@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.1.0` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais via WinGet)  
+> **Versão atual**: `1.2.0` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais via WinGet com 8 pacotes)  
 > **Schema SQLite**: versão `6` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.

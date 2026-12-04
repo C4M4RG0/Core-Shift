@@ -87,12 +87,16 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
     return new CoreDatabase(path.join(dir, 'test.sqlite'));
   }
 
-  it('mantém catálogo fechado com Steam, Discord, Lightshot e 7-Zip e exclui WinRAR, Google Chrome e VLC', () => {
+  it('mantém catálogo fechado com os 8 essenciais autorizados e exclui WinRAR, Google Chrome e VLC', () => {
     expect(ESSENTIAL_APPS_CATALOG.map((i) => ({ id: i.id, wingetId: i.wingetId, source: i.source }))).toEqual([
       { id: 'steam', wingetId: 'Valve.Steam', source: 'winget' },
       { id: 'discord', wingetId: 'Discord.Discord', source: 'winget' },
       { id: 'lightshot', wingetId: 'Skillbrains.Lightshot', source: 'winget' },
-      { id: '7zip', wingetId: '7zip.7zip', source: 'winget' }
+      { id: '7zip', wingetId: '7zip.7zip', source: 'winget' },
+      { id: 'cpuz', wingetId: 'CPUID.CPU-Z', source: 'winget' },
+      { id: 'hydra', wingetId: 'HydraLauncher.Hydra', source: 'winget' },
+      { id: 'radmin-vpn', wingetId: 'Famatech.RadminVPN', source: 'winget' },
+      { id: 'vscode', wingetId: 'Microsoft.VisualStudioCode', source: 'winget' }
     ]);
 
     expect(EXCLUDED_AUTOUNATTEND_APPS).toEqual(['WinRAR', 'Google Chrome', 'VLC']);

@@ -51,6 +51,42 @@ export const ESSENTIAL_APPS_CATALOG: readonly EssentialCatalogDefinition[] = [
     wingetId: '7zip.7zip',
     source: 'winget',
     description: 'Compactador e extrator de arquivos de código aberto.'
+  },
+  {
+    id: 'cpuz',
+    name: 'CPU-Z',
+    category: 'Hardware',
+    publisher: 'CPUID',
+    wingetId: 'CPUID.CPU-Z',
+    source: 'winget',
+    description: 'Diagnóstico detalhado de processador, placa-mãe e memória RAM.'
+  },
+  {
+    id: 'hydra',
+    name: 'Hydra Launcher',
+    category: 'Jogos',
+    publisher: 'Hydra Launcher',
+    wingetId: 'HydraLauncher.Hydra',
+    source: 'winget',
+    description: 'Gerenciador e launcher de biblioteca de jogos.'
+  },
+  {
+    id: 'radmin-vpn',
+    name: 'Radmin VPN',
+    category: 'Rede',
+    publisher: 'Famatech',
+    wingetId: 'Famatech.RadminVPN',
+    source: 'winget',
+    description: 'VPN gratuita para criar redes locais virtuais (LAN) seguras.'
+  },
+  {
+    id: 'vscode',
+    name: 'Visual Studio Code',
+    category: 'Desenvolvimento',
+    publisher: 'Microsoft Corporation',
+    wingetId: 'Microsoft.VisualStudioCode',
+    source: 'winget',
+    description: 'Editor de código leve e extensível da Microsoft.'
   }
 ] as const;
 

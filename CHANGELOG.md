@@ -3,6 +3,11 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.2.0] - 2026-12-04
+
+### Adicionado
+- **Catálogo de aplicativos essenciais expandido para 8 pacotes** (`src/core/windows-mgmt/essentials-catalog.ts`): incluídos **CPU-Z** (`CPUID.CPU-Z`), **Hydra Launcher** (`HydraLauncher.Hydra`), **Radmin VPN** (`Famatech.RadminVPN`) e **Visual Studio Code** (`Microsoft.VisualStudioCode`), todos verificados na fonte oficial `winget`.
+
 ## [1.1.1] - 2026-12-04
 
 ### Corrigido
