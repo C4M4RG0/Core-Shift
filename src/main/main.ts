@@ -30,6 +30,7 @@ import { GamingService } from '@core/gaming/gaming-service';
 import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
 import { BenchmarkService } from '@core/benchmarks/benchmark-service';
+import { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -210,6 +211,11 @@ app.whenReady().then(() => {
   const network = new NetworkService(logger);
   const tools = new ToolsService(logger);
   const benchmarks = new BenchmarkService(db, logger);
+  const essentials = new EssentialsInstallerService(db, logger, undefined, (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_EVENTS.essentialsQueueChanged, state);
+    }
+  });
   const supportBundle = new SupportBundleService(
     () => ({
       name: app.getName(),
@@ -284,6 +290,7 @@ app.whenReady().then(() => {
     network,
     tools,
     benchmarks,
+    essentials,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => {

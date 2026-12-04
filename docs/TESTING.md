@@ -24,6 +24,7 @@ Cobertura atual (v0.1.0):
 - **`tests/v050.test.ts`**: parser de `ping.exe` (`pt-BR`/`en-US`, latência/jitter/perda), validação de destino e redação de exportação de rede, parser de TRIM (`fsutil`), execução controlada de benchmarks (CPU, RAM, Disco) com persistência SQLite v6 e auditoria somente leitura de `network-info.ps1`.
 - **`tests/integration.test.ts`**: integridade dos 21 módulos ativos, cobertura 100% dos canais `IPC_INVOKE` em `register.ts`, idempotência de migrações SQLite v1..v6 e validação de `SHA256SUMS.txt` via `verifyReleaseDir`.
 - **`tests/release-audit.test.ts`**: auditoria final de v1.0.0 garantindo zero flags inseguras em `src/`, 100% dos scripts `.ps1` registrados e somente leitura, e todos os Electron Fuses obrigatórios em `electron-builder.yml`.
+- **`tests/essentials-installer.test.ts`**: adaptador WinGet simulado cobrindo catálogo fechado (exclusão de WinRAR, Chrome e VLC), ausência do WinGet, pacote já instalado, ID fora do catálogo, falta de confirmação, fila simultânea duplicada, falha seguida do próximo item, interrupção após o item atual, resultado inconclusivo e parser de progresso real.
 
 ## 2. Verificação de tipos e compilação
 

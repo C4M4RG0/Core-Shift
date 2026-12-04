@@ -22,6 +22,7 @@ import type {
   StartupEntry
 } from '@shared/types/management';
 import { formatBytes, textOrUnavailable } from '@renderer/lib/format';
+import { EssentialsInstallerTab } from '@renderer/components/EssentialsInstallerTab';
 
 /* ============================================================================
  * 1. PROCESSOS
@@ -494,6 +495,7 @@ const APP_CAT_LABEL: Record<AppCategory, string> = {
 };
 
 export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
+  const [tab, setTab] = useState<'inventory' | 'essentials'>('inventory');
   const [items, setItems] = useState<InstalledAppEntry[]>([]);
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>(debloatMode ? 'store-appx' : 'all');
@@ -545,6 +547,47 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
 
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto">
+      {!debloatMode && (
+        <div
+          role="tablist"
+          aria-label="Seções de Aplicativos"
+          className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'inventory'}
+            onClick={() => setTab('inventory')}
+            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+            style={{
+              backgroundColor: tab === 'inventory' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'inventory' ? 'var(--accent-text)' : 'var(--text-secondary)',
+              border: tab === 'inventory' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            Inventário instalado ({items.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'essentials'}
+            onClick={() => setTab('essentials')}
+            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+            style={{
+              backgroundColor: tab === 'essentials' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'essentials' ? 'var(--accent-text)' : 'var(--text-secondary)',
+              border: tab === 'essentials' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            Instalar essenciais
+          </button>
+        </div>
+      )}
+
+      {!debloatMode && tab === 'essentials' ? (
+        <EssentialsInstallerTab onQueueFinished={() => void load()} />
+      ) : (
+        <>
       <div className="card p-3.5 flex items-center justify-between flex-wrap gap-3 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
           <input
@@ -648,6 +691,8 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
           </div>
         ))}
       </div>
+        </>
+      )}
     </div>
   );
 }

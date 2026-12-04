@@ -3,6 +3,15 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] - 2026-12-04
+
+### Adicionado
+- **Instalar aplicativos essenciais via WinGet** (`src/core/windows-mgmt/essentials-catalog.ts`, `winget-adapter.ts`, `essentials-installer.ts`, `src/renderer/components/EssentialsInstallerTab.tsx`, aba *Instalar essenciais* em *Aplicativos*):
+  - Catálogo fechado no backend com **Steam** (`Valve.Steam`), **Discord** (`Discord.Discord`), **Lightshot** (`Skillbrains.Lightshot`) e **7-Zip** (`7zip.7zip`), todos na fonte oficial `winget` — excluindo explicitamente WinRAR, Google Chrome e VLC (já instalados pelo autounattend).
+  - Status transparente por item (*Instalado*, *Disponível*, *Pacote indisponível*, *Verificação inconclusiva*), seleção individual e *Selecionar todos disponíveis* começando tudo desmarcado, revisão com fonte e aviso de UAC/termos antes da confirmação explícita.
+  - Fila sequencial no processo principal (preservada ao trocar de aba), sem shell, respeitando o fluxo oficial e verificação de integridade do WinGet, com pré e pós-verificação do pacote, opção *Parar após o aplicativo atual*, nova tentativa para itens com falha, atualização automática do inventário e registro no histórico de operações do CoreShift.
+  - Suíte expandida para **81 testes automatizados** em 18 arquivos (`tests/essentials-installer.test.ts` com adaptador WinGet simulado).
+
 ## [1.0.3] - 2026-12-04
 
 ### Melhorado

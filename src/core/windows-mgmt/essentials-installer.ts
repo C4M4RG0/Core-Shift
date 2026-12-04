@@ -1,0 +1,346 @@
+import crypto from 'node:crypto';
+import type { CoreDatabase } from '@core/storage/database';
+import type { AppLogger } from '@core/storage/logger';
+import type {
+  EssentialAppId,
+  EssentialCatalogItem,
+  EssentialCatalogReport,
+  EssentialQueueItemState,
+  EssentialQueueState
+} from '@shared/types/essentials';
+import {
+  ESSENTIAL_APPS_CATALOG,
+  ESSENTIAL_CATALOG_BY_ID,
+  WINGET_OFFICIAL_URL
+} from './essentials-catalog';
+import { SystemWinGetAdapter, type WinGetAdapter } from './winget-adapter';
+
+export class EssentialsInstallerService {
+  private queue: EssentialQueueState = {
+    runId: null,
+    running: false,
+    stopAfterCurrent: false,
+    startedAt: null,
+    finishedAt: null,
+    items: []
+  };
+
+  private activeRunPromise: Promise<void> | null = null;
+
+  constructor(
+    private readonly db: CoreDatabase,
+    private readonly logger?: AppLogger,
+    private readonly adapter: WinGetAdapter = new SystemWinGetAdapter(),
+    private readonly onQueueChanged?: (state: EssentialQueueState) => void
+  ) {}
+
+  getQueueState(): EssentialQueueState {
+    return {
+      ...this.queue,
+      items: this.queue.items.map((item) => ({ ...item }))
+    };
+  }
+
+  /**
+   * Aguarda a conclusão da fila ativa (útil em testes automatizados).
+   */
+  async waitForIdle(): Promise<void> {
+    if (this.activeRunPromise) {
+      await this.activeRunPromise;
+    }
+  }
+
+  async getCatalogStatus(): Promise<EssentialCatalogReport> {
+    const avail = await this.adapter.checkAvailability();
+    if (!avail.available) {
+      return {
+        checkedAt: Date.now(),
+        wingetAvailable: false,
+        wingetVersion: null,
+        wingetInstallUrl: WINGET_OFFICIAL_URL,
+        wingetError: avail.error ?? 'WinGet indisponível neste sistema.',
+        items: ESSENTIAL_APPS_CATALOG.map((def) => ({
+          ...def,
+          status: 'unavailable',
+          statusDetail: 'Instale o Instalador de Aplicativo (WinGet) pelo canal oficial da Microsoft.',
+          installedVersion: null,
+          availableVersion: null
+        }))
+      };
+    }
+
+    const items: EssentialCatalogItem[] = [];
+    for (const def of ESSENTIAL_APPS_CATALOG) {
+      const installedCheck = await this.adapter.isPackageInstalled(def.wingetId);
+      if (installedCheck.state === 'installed') {
+        items.push({
+          ...def,
+          status: 'installed',
+          statusDetail: installedCheck.version ? `Versão instalada: ${installedCheck.version}` : 'Detectado pelo WinGet.',
+          installedVersion: installedCheck.version,
+          availableVersion: null
+        });
+        continue;
+      }
+
+      const pkgAvail = await this.adapter.checkPackageAvailable(def.wingetId, def.source);
+      if (installedCheck.state === 'inconclusive') {
+        items.push({
+          ...def,
+          status: 'inconclusive',
+          statusDetail:
+            installedCheck.detail ??
+            'Não foi possível confirmar com segurança se este aplicativo já está instalado.',
+          installedVersion: null,
+          availableVersion: pkgAvail.version
+        });
+        continue;
+      }
+
+      if (pkgAvail.state === 'available') {
+        items.push({
+          ...def,
+          status: 'available',
+          statusDetail: pkgAvail.version ? `Disponível na fonte ${def.source} (${pkgAvail.version})` : null,
+          installedVersion: null,
+          availableVersion: pkgAvail.version
+        });
+      } else if (pkgAvail.state === 'unavailable') {
+        items.push({
+          ...def,
+          status: 'unavailable',
+          statusDetail: pkgAvail.detail ?? `Pacote ${def.wingetId} indisponível na fonte ${def.source}.`,
+          installedVersion: null,
+          availableVersion: null
+        });
+      } else {
+        items.push({
+          ...def,
+          status: 'inconclusive',
+          statusDetail: pkgAvail.detail ?? 'Não foi possível confirmar a disponibilidade do pacote no WinGet.',
+          installedVersion: null,
+          availableVersion: null
+        });
+      }
+    }
+
+    return {
+      checkedAt: Date.now(),
+      wingetAvailable: true,
+      wingetVersion: avail.version,
+      wingetInstallUrl: WINGET_OFFICIAL_URL,
+      wingetError: null,
+      items
+    };
+  }
+
+  async startQueue(ids: readonly string[], confirmed: boolean): Promise<EssentialQueueState> {
+    if (confirmed !== true) {
+      throw new Error('CONFIRMATION_REQUIRED: É obrigatória a confirmação explícita do usuário antes de instalar.');
+    }
+    if (this.queue.running) {
+      throw new Error('QUEUE_ALREADY_RUNNING: Já existe uma fila de instalação em andamento.');
+    }
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new Error('EMPTY_SELECTION: Selecione ao menos um aplicativo do catálogo.');
+    }
+
+    // Valida contra catálogo fechado e remove duplicatas mantendo ordem
+    const uniqueValidIds: EssentialAppId[] = [];
+    for (const rawId of ids) {
+      const def = ESSENTIAL_CATALOG_BY_ID[rawId as EssentialAppId];
+      if (!def) {
+        throw new Error(`CATALOG_ID_NOT_ALLOWED: Aplicativo "${rawId}" não faz parte do catálogo autorizado.`);
+      }
+      if (!uniqueValidIds.includes(def.id)) {
+        uniqueValidIds.push(def.id);
+      }
+    }
+
+    // Confirma que o WinGet está disponível antes de iniciar a fila
+    const avail = await this.adapter.checkAvailability();
+    if (!avail.available) {
+      throw new Error(
+        `WINGET_UNAVAILABLE: ${avail.error ?? 'Instalador de Aplicativo (WinGet) não encontrado.'}`
+      );
+    }
+
+    const now = Date.now();
+    const runId = `ess-${now}-${crypto.randomBytes(3).toString('hex')}`;
+    const queueItems: EssentialQueueItemState[] = uniqueValidIds.map((id) => {
+      const def = ESSENTIAL_CATALOG_BY_ID[id];
+      return {
+        id: def.id,
+        name: def.name,
+        wingetId: def.wingetId,
+        source: def.source,
+        status: 'queued',
+        progressPct: null,
+        message: 'Aguardando na fila.',
+        exitCode: null,
+        startedAt: null,
+        finishedAt: null
+      };
+    });
+
+    this.queue = {
+      runId,
+      running: true,
+      stopAfterCurrent: false,
+      startedAt: now,
+      finishedAt: null,
+      items: queueItems
+    };
+    this.emitChange();
+
+    this.activeRunPromise = this.processQueue().finally(() => {
+      this.activeRunPromise = null;
+    });
+
+    return this.getQueueState();
+  }
+
+  requestStopAfterCurrent(): EssentialQueueState {
+    if (!this.queue.running) {
+      return this.getQueueState();
+    }
+    this.queue = { ...this.queue, stopAfterCurrent: true };
+    this.logger?.info('essentials', 'Usuário solicitou parar a fila após o aplicativo atual.');
+    this.emitChange();
+    return this.getQueueState();
+  }
+
+  private async processQueue(): Promise<void> {
+    let wingetBroken = false;
+
+    for (let i = 0; i < this.queue.items.length; i++) {
+      const item = this.queue.items[i]!;
+
+      // Se o usuário pediu para parar após o atual (ou WinGet ficou inoperante), marca restantes como não iniciados
+      if (this.queue.stopAfterCurrent || wingetBroken) {
+        item.status = 'not-started';
+        item.message = wingetBroken
+          ? 'Não iniciado porque o WinGet deixou de responder durante a fila.'
+          : 'Não iniciado (fila interrompida a pedido do usuário).';
+        item.finishedAt = Date.now();
+        this.emitChange();
+        continue;
+      }
+
+      item.startedAt = Date.now();
+      item.status = 'installing';
+      item.progressPct = null;
+      item.message = 'Verificando se já está instalado...';
+      this.emitChange();
+
+      // 1. Reconfere instalação antes de iniciar o pacote
+      const preCheck = await this.adapter.isPackageInstalled(item.wingetId);
+      if (preCheck.state === 'installed') {
+        item.status = 'already-installed';
+        item.progressPct = null;
+        item.exitCode = 0;
+        item.message = preCheck.version
+          ? `Já instalado (versão ${preCheck.version}).`
+          : 'Já instalado neste computador.';
+        item.finishedAt = Date.now();
+        this.recordHistory(item, 'skipped');
+        this.emitChange();
+        continue;
+      }
+
+      item.message = `Instalando via WinGet (${item.wingetId})...`;
+      this.emitChange();
+
+      // 2. Executa instalação oficial via WinGet
+      const res = await this.adapter.installPackage(item.wingetId, item.source, (pct) => {
+        if (pct !== null && item.status === 'installing') {
+          item.progressPct = pct;
+          this.emitChange();
+        }
+      });
+
+      item.exitCode = res.exitCode;
+
+      // Detecta se a própria ferramenta WinGet ficou indisponível
+      if (res.exitCode === -1 && /não encontrado|not found|ENOENT/i.test(res.stderr)) {
+        wingetBroken = true;
+        item.status = 'failed';
+        item.progressPct = null;
+        item.message = res.stderr.trim() || 'WinGet indisponível durante a instalação.';
+        item.finishedAt = Date.now();
+        this.recordHistory(item, 'failed');
+        this.emitChange();
+        continue;
+      }
+
+      // 3. Verificação posterior obrigatória do pacote
+      item.message = 'Confirmando instalação pelo WinGet...';
+      this.emitChange();
+      const postCheck = await this.adapter.isPackageInstalled(item.wingetId);
+
+      if (res.exitCode === 0 && postCheck.state === 'installed') {
+        item.status = 'installed';
+        item.progressPct = null;
+        item.message = postCheck.version
+          ? `Instalado e confirmado (versão ${postCheck.version}).`
+          : 'Instalado e confirmado pelo WinGet.';
+        this.recordHistory(item, 'success');
+      } else if (res.exitCode === 0 && postCheck.state !== 'installed') {
+        item.status = 'inconclusive';
+        item.progressPct = null;
+        item.message =
+          'O WinGet retornou código 0, mas a verificação posterior não confirmou o pacote instalado. Verifique o aplicativo manualmente.';
+        this.recordHistory(item, 'partial');
+      } else if (res.exitCode !== 0 && postCheck.state === 'installed') {
+        item.status = 'inconclusive';
+        item.progressPct = null;
+        item.message = `O instalador retornou código ${res.exitCode}, mas o pacote foi detectado após a execução.`;
+        this.recordHistory(item, 'partial');
+      } else {
+        item.status = 'failed';
+        item.progressPct = null;
+        const reason = (res.stderr || res.stdout || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
+        item.message = reason
+          ? `Falha na instalação (código ${res.exitCode}): ${reason.slice(0, 220)}`
+          : `Falha na instalação (código ${res.exitCode}).`;
+        this.recordHistory(item, 'failed');
+      }
+
+      item.finishedAt = Date.now();
+      this.emitChange();
+    }
+
+    this.queue = {
+      ...this.queue,
+      running: false,
+      finishedAt: Date.now()
+    };
+    this.emitChange();
+  }
+
+  private recordHistory(
+    item: EssentialQueueItemState,
+    _status: 'success' | 'failed' | 'partial' | 'skipped'
+  ): void {
+    const ts = Date.now();
+    this.logger?.info('essentials', `${item.name} (${item.wingetId}, fonte ${item.source}): ${item.status}`, {
+      exitCode: item.exitCode,
+      message: item.message
+    });
+    try {
+      this.db.recordOperation({
+        id: `op-ess-${ts}-${crypto.randomBytes(3).toString('hex')}`,
+        ts,
+        kind: 'apply',
+        optimizationIds: [item.wingetId],
+        summary: `Instalar essencial: ${item.name} [${item.wingetId}] (fonte: ${item.source}) — ${item.status}${item.message ? ` — ${item.message}` : ''}`
+      });
+    } catch {
+      // Não interrompe a fila caso o banco esteja indisponível
+    }
+  }
+
+  private emitChange(): void {
+    this.onQueueChanged?.(this.getQueueState());
+  }
+}

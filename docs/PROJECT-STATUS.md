@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.0.0` (Primeira versão estável — 21/21 módulos ativos, auditoria final de segurança e integridade concluída)  
+> **Versão atual**: `1.1.0` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais via WinGet)  
 > **Schema SQLite**: versão `6` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -35,8 +35,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 1.0.0 — Primeira Versão Estável**:
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
-  - **Melhorias pós-1.0.0 (renderer)**: desmarcação automática pós-aplicação em *Otimizações*/*Privacidade* e novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`) com agrupamento por assunto, rodapé fixo, tooltips acessíveis no modo recolhido e estados distintos de foco/hover/seleção.
-  - **Testes automatizados**: 73 testes passando em 17 suítes.
+  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`) e aba **Instalar essenciais** via WinGet em *Aplicativos* (`essentials-catalog.ts`, `winget-adapter.ts`, `essentials-installer.ts`, `EssentialsInstallerTab.tsx`) com catálogo fechado (Steam, Discord, Lightshot, 7-Zip), fila sequencial no processo principal e registro no histórico.
+  - **Testes automatizados**: 81 testes passando em 18 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0
 

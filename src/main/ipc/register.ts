@@ -18,6 +18,7 @@ import {
   cleanupExecuteArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
+  essentialsStartArgsSchema,
   gamingDeleteProfileArgsSchema,
   gamingSaveProfileArgsSchema,
   gamingSetPowerPlanArgsSchema,
@@ -71,6 +72,7 @@ import type { GamingService } from '@core/gaming/gaming-service';
 import type { NetworkService } from '@core/network/network-service';
 import type { ToolsService } from '@core/tools/tools-service';
 import type { BenchmarkService } from '@core/benchmarks/benchmark-service';
+import type { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -101,6 +103,7 @@ export interface IpcDeps {
   network: NetworkService;
   tools: ToolsService;
   benchmarks: BenchmarkService;
+  essentials: EssentialsInstallerService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -525,4 +528,14 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.benchmarksDelete, benchmarksDeleteArgsSchema, ({ id }) => ({
     deleted: deps.benchmarks.deleteRun(id)
   }));
+
+  // ==================== Instalar Aplicativos Essenciais (WinGet) ====================
+  handle(IPC_INVOKE.essentialsCatalog, emptyArgsSchema, () => deps.essentials.getCatalogStatus());
+  handle(IPC_INVOKE.essentialsQueueState, emptyArgsSchema, () => deps.essentials.getQueueState());
+  handle(IPC_INVOKE.essentialsStart, essentialsStartArgsSchema, ({ ids, confirmed }) =>
+    deps.essentials.startQueue(ids, confirmed)
+  );
+  handle(IPC_INVOKE.essentialsStopAfterCurrent, emptyArgsSchema, () =>
+    deps.essentials.requestStopAfterCurrent()
+  );
 }

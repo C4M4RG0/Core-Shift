@@ -1,0 +1,243 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { CoreDatabase } from '@core/storage/database';
+import {
+  ESSENTIAL_APPS_CATALOG,
+  EXCLUDED_AUTOUNATTEND_APPS,
+  WINGET_OFFICIAL_URL
+} from '@core/windows-mgmt/essentials-catalog';
+import { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
+import {
+  extractWinGetProgressPct,
+  type WinGetAdapter,
+  type WinGetAvailability,
+  type WinGetInstallCheck,
+  type WinGetInstallExecResult,
+  type WinGetPackageAvailability
+} from '@core/windows-mgmt/winget-adapter';
+import { essentialsStartArgsSchema } from '@shared/schemas/ipc';
+
+class MockWinGetAdapter implements WinGetAdapter {
+  available = true;
+  version: string | null = 'v1.29.380';
+  installed = new Set<string>();
+  inconclusiveInstallCheck = new Set<string>();
+  unavailablePackages = new Set<string>();
+  installCalls: string[] = [];
+  installHandler?: (
+    wingetId: string,
+    onProgress?: (pct: number | null) => void
+  ) => Promise<WinGetInstallExecResult>;
+
+  async checkAvailability(): Promise<WinGetAvailability> {
+    if (!this.available) {
+      return { available: false, version: null, error: 'WinGet ausente' };
+    }
+    return { available: true, version: this.version };
+  }
+
+  async isPackageInstalled(wingetId: string): Promise<WinGetInstallCheck> {
+    if (this.inconclusiveInstallCheck.has(wingetId)) {
+      return { state: 'inconclusive', version: null, detail: 'Leitura ambígua' };
+    }
+    if (this.installed.has(wingetId)) {
+      return { state: 'installed', version: '1.0.0' };
+    }
+    return { state: 'not-installed', version: null };
+  }
+
+  async checkPackageAvailable(wingetId: string): Promise<WinGetPackageAvailability> {
+    if (this.unavailablePackages.has(wingetId)) {
+      return { state: 'unavailable', version: null, detail: 'Pacote ausente' };
+    }
+    return { state: 'available', version: '2.0.0' };
+  }
+
+  async installPackage(
+    wingetId: string,
+    _source: 'winget',
+    onProgress?: (pct: number | null) => void
+  ): Promise<WinGetInstallExecResult> {
+    this.installCalls.push(wingetId);
+    if (this.installHandler) {
+      return this.installHandler(wingetId, onProgress);
+    }
+    onProgress?.(50);
+    onProgress?.(100);
+    this.installed.add(wingetId);
+    return { exitCode: 0, stdout: 'Instalado com êxito', stderr: '' };
+  }
+}
+
+describe('Instalar aplicativos essenciais via WinGet', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function createDb(): CoreDatabase {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coreshift-ess-test-'));
+    tempDirs.push(dir);
+    return new CoreDatabase(path.join(dir, 'test.sqlite'));
+  }
+
+  it('mantém catálogo fechado com Steam, Discord, Lightshot e 7-Zip e exclui WinRAR, Google Chrome e VLC', () => {
+    expect(ESSENTIAL_APPS_CATALOG.map((i) => ({ id: i.id, wingetId: i.wingetId, source: i.source }))).toEqual([
+      { id: 'steam', wingetId: 'Valve.Steam', source: 'winget' },
+      { id: 'discord', wingetId: 'Discord.Discord', source: 'winget' },
+      { id: 'lightshot', wingetId: 'Skillbrains.Lightshot', source: 'winget' },
+      { id: '7zip', wingetId: '7zip.7zip', source: 'winget' }
+    ]);
+
+    expect(EXCLUDED_AUTOUNATTEND_APPS).toEqual(['WinRAR', 'Google Chrome', 'VLC']);
+    for (const excluded of ['winrar', 'chrome', 'google-chrome', 'vlc', 'RARLab.WinRAR', 'Google.Chrome', 'VideoLAN.VLC']) {
+      expect(ESSENTIAL_APPS_CATALOG.some((i) => i.id === excluded || i.wingetId === excluded)).toBe(false);
+      expect(essentialsStartArgsSchema.safeParse({ ids: [excluded], confirmed: true }).success).toBe(false);
+    }
+  });
+
+  it('trata ausência do WinGet orientando para o canal oficial e bloqueando início da fila', async () => {
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    adapter.available = false;
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+
+    const rep = await svc.getCatalogStatus();
+    expect(rep.wingetAvailable).toBe(false);
+    expect(rep.wingetInstallUrl).toBe(WINGET_OFFICIAL_URL);
+    expect(rep.items.every((i) => i.status === 'unavailable')).toBe(true);
+
+    await expect(svc.startQueue(['steam'], true)).rejects.toThrow(/WINGET_UNAVAILABLE/);
+    db.close();
+  });
+
+  it('rejeita ID fora do catálogo, falta de confirmação e fila simultânea duplicada', async () => {
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    let releaseInstall!: () => void;
+    const blockPromise = new Promise<void>((r) => {
+      releaseInstall = r;
+    });
+    adapter.installHandler = async (wingetId) => {
+      await blockPromise;
+      adapter.installed.add(wingetId);
+      return { exitCode: 0, stdout: 'ok', stderr: '' };
+    };
+
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+
+    await expect(svc.startQueue(['steam'], false)).rejects.toThrow(/CONFIRMATION_REQUIRED/);
+    await expect(svc.startQueue(['winrar'], true)).rejects.toThrow(/CATALOG_ID_NOT_ALLOWED/);
+    await expect(svc.startQueue(['Google.Chrome'], true)).rejects.toThrow(/CATALOG_ID_NOT_ALLOWED/);
+    await expect(svc.startQueue(['vlc'], true)).rejects.toThrow(/CATALOG_ID_NOT_ALLOWED/);
+
+    await svc.startQueue(['steam'], true);
+    await expect(svc.startQueue(['discord'], true)).rejects.toThrow(/QUEUE_ALREADY_RUNNING/);
+
+    releaseInstall();
+    await svc.waitForIdle();
+    db.close();
+  });
+
+  it('detecta pacote já instalado na pré-verificação sem reinstalar e registra no histórico', async () => {
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    adapter.installed.add('7zip.7zip');
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+
+    await svc.startQueue(['7zip'], true);
+    await svc.waitForIdle();
+
+    const state = svc.getQueueState();
+    expect(state.running).toBe(false);
+    expect(state.items[0]?.status).toBe('already-installed');
+    expect(adapter.installCalls).toEqual([]);
+
+    const ops = db.listOperations(10);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]?.summary).toContain('7zip.7zip');
+    db.close();
+  });
+
+  it('prossegue para o próximo item após falha e registra ambos os resultados no histórico', async () => {
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    adapter.installHandler = async (wingetId, onProgress) => {
+      if (wingetId === 'Valve.Steam') {
+        return { exitCode: 1603, stdout: '', stderr: 'Erro fatal do instalador' };
+      }
+      onProgress?.(80);
+      adapter.installed.add(wingetId);
+      return { exitCode: 0, stdout: 'Sucesso', stderr: '' };
+    };
+
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+    await svc.startQueue(['steam', '7zip'], true);
+    await svc.waitForIdle();
+
+    const state = svc.getQueueState();
+    expect(state.items[0]?.status).toBe('failed');
+    expect(state.items[0]?.message).toContain('1603');
+    expect(state.items[1]?.status).toBe('installed');
+
+    const ops = db.listOperations(10);
+    expect(ops).toHaveLength(2);
+    db.close();
+  });
+
+  it('interrompe após o aplicativo atual deixando os demais como Não iniciado', async () => {
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    let releaseFirst!: () => void;
+    const waitFirst = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+
+    adapter.installHandler = async (wingetId) => {
+      if (wingetId === 'Valve.Steam') {
+        await waitFirst;
+      }
+      adapter.installed.add(wingetId);
+      return { exitCode: 0, stdout: 'ok', stderr: '' };
+    };
+
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+    await svc.startQueue(['steam', 'discord', '7zip'], true);
+    svc.requestStopAfterCurrent();
+    releaseFirst();
+    await svc.waitForIdle();
+
+    const state = svc.getQueueState();
+    expect(state.items[0]?.status).toBe('installed');
+    expect(state.items[1]?.status).toBe('not-started');
+    expect(state.items[2]?.status).toBe('not-started');
+    expect(adapter.installCalls).toEqual(['Valve.Steam']);
+    db.close();
+  });
+
+  it('classifica como Resultado inconclusivo quando WinGet retorna 0 mas pós-verificação não confirma', async () => {
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    adapter.installHandler = async () => ({ exitCode: 0, stdout: 'Concluído', stderr: '' });
+    // Não adiciona a adapter.installed => pós-verificação retorna not-installed
+
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+    await svc.startQueue(['lightshot'], true);
+    await svc.waitForIdle();
+
+    const state = svc.getQueueState();
+    expect(state.items[0]?.status).toBe('inconclusive');
+    db.close();
+  });
+
+  it('extrai porcentagem real apenas quando presente na saída do WinGet', () => {
+    expect(extractWinGetProgressPct('Baixando... 42%')).toBe(42);
+    expect(extractWinGetProgressPct('10% ... 100%')).toBe(100);
+    expect(extractWinGetProgressPct('Verificando hash do instalador...')).toBeNull();
+  });
+});

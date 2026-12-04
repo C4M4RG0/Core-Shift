@@ -344,3 +344,12 @@ export const benchmarksDeleteArgsSchema = z
     id: z.string().min(4).max(96)
   })
   .strict();
+
+export const essentialAppIdSchema = z.enum(['steam', 'discord', 'lightshot', '7zip']);
+
+export const essentialsStartArgsSchema = z
+  .object({
+    ids: z.array(essentialAppIdSchema).min(1).max(4),
+    confirmed: z.literal(true)
+  })
+  .strict();

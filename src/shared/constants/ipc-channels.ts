@@ -73,14 +73,19 @@ export const IPC_INVOKE = {
   toolsIntegrityCheck: 'tools:integrity-check',
   benchmarksList: 'benchmarks:list',
   benchmarksRun: 'benchmarks:run',
-  benchmarksDelete: 'benchmarks:delete'
+  benchmarksDelete: 'benchmarks:delete',
+  essentialsCatalog: 'essentials:catalog',
+  essentialsQueueState: 'essentials:queue-state',
+  essentialsStart: 'essentials:start',
+  essentialsStopAfterCurrent: 'essentials:stop-after-current'
 } as const;
 
 export const IPC_EVENTS = {
   monitorSample: 'monitor:sample',
   settingsChanged: 'settings:changed',
   navigate: 'app:navigate',
-  alertEvent: 'alerts:event'
+  alertEvent: 'alerts:event',
+  essentialsQueueChanged: 'essentials:queue-changed'
 } as const;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE)[keyof typeof IPC_INVOKE];

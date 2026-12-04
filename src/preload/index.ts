@@ -43,6 +43,11 @@ import type {
   StartupEntry,
   StartupOrigin
 } from '@shared/types/management';
+import type {
+  EssentialAppId,
+  EssentialCatalogReport,
+  EssentialQueueState
+} from '@shared/types/essentials';
 import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
 import type {
   AllowedToolUri,
@@ -261,6 +266,21 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.benchmarksRun, { kind, label })),
     remove: (id: string): Promise<{ deleted: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.benchmarksDelete, { id }))
+  },
+  essentials: {
+    catalog: (): Promise<EssentialCatalogReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.essentialsCatalog)),
+    queueState: (): Promise<EssentialQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.essentialsQueueState)),
+    start: (ids: EssentialAppId[]): Promise<EssentialQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.essentialsStart, { ids, confirmed: true })),
+    stopAfterCurrent: (): Promise<EssentialQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.essentialsStopAfterCurrent)),
+    onQueueChanged: (handler: (state: EssentialQueueState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: EssentialQueueState) => handler(state);
+      ipcRenderer.on(IPC_EVENTS.essentialsQueueChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.essentialsQueueChanged, listener);
+    }
   }
 } as const;
 
