@@ -23,7 +23,8 @@ export type AllowedBinary =
   | 'ipconfig'
   | 'fsutil'
   | 'sfc'
-  | 'dism';
+  | 'dism'
+  | 'chkdsk';
 
 const SYSTEM_ROOT = (): string => {
   const env = process.env.SystemRoot || process.env.windir;
@@ -42,7 +43,8 @@ const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   ipconfig: ['System32', 'ipconfig.exe'],
   fsutil: ['System32', 'fsutil.exe'],
   sfc: ['System32', 'sfc.exe'],
-  dism: ['System32', 'dism.exe']
+  dism: ['System32', 'dism.exe'],
+  chkdsk: ['System32', 'chkdsk.exe']
 };
 
 export function resolveBinary(id: AllowedBinary): string {

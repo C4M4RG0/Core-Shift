@@ -31,6 +31,9 @@ import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
 import { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
+import { AppsUpdaterService } from '@core/windows-mgmt/apps-updater';
+import { WinGetQueueLock } from '@core/windows-mgmt/winget-lock';
+import { SystemMaintenanceService } from '@core/tools/maintenance-service';
 import { createDefaultGpuAdapters, GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
 import { isAllowedExternalUrl } from '@main/security/policy';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
@@ -213,11 +216,37 @@ app.whenReady().then(() => {
   const network = new NetworkService(logger);
   const tools = new ToolsService(logger);
   const benchmarks = new BenchmarkService(db, logger);
-  const essentials = new EssentialsInstallerService(db, logger, undefined, (state) => {
+  const wingetLock = new WinGetQueueLock();
+  const essentials = new EssentialsInstallerService(
+    db,
+    logger,
+    undefined,
+    (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.essentialsQueueChanged, state);
+      }
+    },
+    1,
+    wingetLock
+  );
+  const appUpdates = new AppsUpdaterService(db, logger, undefined, wingetLock, (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_EVENTS.essentialsQueueChanged, state);
+      mainWindow.webContents.send(IPC_EVENTS.appUpdatesQueueChanged, state);
     }
   });
+  const maintenance = new SystemMaintenanceService(
+    hardware,
+    network,
+    cleanup,
+    db,
+    undefined,
+    logger,
+    (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.maintenanceQueueChanged, state);
+      }
+    }
+  );
   const gpuDrivers = new GpuDriversService(
     hardware,
     db,
@@ -310,7 +339,9 @@ app.whenReady().then(() => {
     tools,
     benchmarks,
     essentials,
+    appUpdates,
     gpuDrivers,
+    maintenance,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => {

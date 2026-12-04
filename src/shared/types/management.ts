@@ -67,7 +67,7 @@ export interface InstalledAppEntry {
 }
 
 // ---------------- Limpeza Assistida ----------------
-export type CleanupCategoryId = 'user-temp' | 'wer-reports' | 'thumb-cache';
+export type CleanupCategoryId = 'user-temp' | 'windows-temp' | 'wer-reports' | 'thumb-cache';
 
 export interface CleanupFileSample {
   name: string;

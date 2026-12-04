@@ -272,7 +272,7 @@ export const appRemoveAppxArgsSchema = z
 
 export const cleanupExecuteArgsSchema = z
   .object({
-    categories: z.array(z.enum(['user-temp', 'wer-reports', 'thumb-cache'])).min(1).max(10),
+    categories: z.array(z.enum(['user-temp', 'windows-temp', 'wer-reports', 'thumb-cache'])).min(1).max(10),
     confirmed: z.literal(true)
   })
   .strict();
@@ -383,5 +383,36 @@ export const gpuDriversStartOfferArgsSchema = z
     gpuId: z.string().min(2).max(96).regex(/^[A-Za-z0-9_.:-]+$/),
     offerId: z.string().min(2).max(128).regex(/^[A-Za-z0-9_.:-]+$/),
     confirmed: z.literal(true)
+  })
+  .strict();
+
+export const appUpdatesStartArgsSchema = z
+  .object({
+    offerTokens: z
+      .array(z.string().min(6).max(64).regex(/^upg-[a-zA-Z0-9-]+$/))
+      .min(1)
+      .max(100),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const maintenanceOpIdSchema = z.enum([
+  'dism-restore',
+  'sfc-scan',
+  'chkdsk-scan',
+  'chkdsk-fix',
+  'flush-dns',
+  'clean-temp'
+]);
+
+export const maintenanceStartArgsSchema = z
+  .object({
+    operations: z.array(maintenanceOpIdSchema).min(1).max(6),
+    createRestorePoint: z.boolean(),
+    tempScopes: z.array(z.enum(['user-temp', 'windows-temp'])).max(2),
+    confirmed: z.literal(true),
+    confirmTempCleanup: z.boolean().optional(),
+    confirmChkdskFix: z.boolean().optional(),
+    continueIfRestorePointFails: z.boolean().optional()
   })
   .strict();

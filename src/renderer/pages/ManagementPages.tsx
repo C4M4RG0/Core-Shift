@@ -23,6 +23,7 @@ import type {
 } from '@shared/types/management';
 import { formatBytes, textOrUnavailable } from '@renderer/lib/format';
 import { EssentialsInstallerTab } from '@renderer/components/EssentialsInstallerTab';
+import { AppsUpdaterTab } from '@renderer/components/AppsUpdaterTab';
 
 /* ============================================================================
  * 1. PROCESSOS
@@ -495,7 +496,7 @@ const APP_CAT_LABEL: Record<AppCategory, string> = {
 };
 
 export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
-  const [tab, setTab] = useState<'inventory' | 'essentials'>('inventory');
+  const [tab, setTab] = useState<'inventory' | 'essentials' | 'updates'>('inventory');
   const [items, setItems] = useState<InstalledAppEntry[]>([]);
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>(debloatMode ? 'store-appx' : 'all');
@@ -581,11 +582,27 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
           >
             Instalar essenciais
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'updates'}
+            onClick={() => setTab('updates')}
+            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+            style={{
+              backgroundColor: tab === 'updates' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'updates' ? 'var(--accent-text)' : 'var(--text-secondary)',
+              border: tab === 'updates' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            Atualizar aplicativos
+          </button>
         </div>
       )}
 
       {!debloatMode && tab === 'essentials' ? (
         <EssentialsInstallerTab onQueueFinished={() => void load()} />
+      ) : !debloatMode && tab === 'updates' ? (
+        <AppsUpdaterTab onQueueFinished={() => void load()} />
       ) : (
         <>
       <div className="card p-3.5 flex items-center justify-between flex-wrap gap-3 text-xs">

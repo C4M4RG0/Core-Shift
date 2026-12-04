@@ -3,6 +3,18 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.4.0] - 2026-12-04
+
+### Adicionado
+- **Aplicativos → Atualizar aplicativos** (`src/core/windows-mgmt/apps-updater.ts`, `winget-lock.ts`, `winget-adapter.ts`, `src/renderer/components/AppsUpdaterTab.tsx`):
+  - Consulta sob demanda via WinGet (`Buscar atualizações`) diferenciando *Nenhuma atualização encontrada*, *WinGet indisponível* e *Consulta inconclusiva*.
+  - Seleção individual e *Selecionar todas as elegíveis* (todos desmarcados por padrão), revisão obrigatória antes de iniciar, suporte a Chrome, WinRAR e VLC quando instalados e com oferta inequívoca, bloqueio de IDs truncados (`…`) e pacotes fixados (*pinned*).
+  - Execução sequencial (um pacote por vez) com correspondência exata de ID e fonte, revalidação antes de cada item (*Nova revisão necessária* se a versão/fonte mudar após a confirmação), controle de concorrência compartilhado com *Instalar essenciais* (`WinGetQueueLock`), parada segura após o item atual, repetição seletiva de falhas e registro completo no histórico.
+- **Ferramentas → Manutenção do sistema** (`src/core/tools/maintenance-service.ts`, `src/core/windows-mgmt/cleanup-manager.ts`, `src/renderer/components/SystemMaintenanceTab.tsx`):
+  - Guia dedicada com 6 operações revisáveis (execução individual, fila personalizada ou predefinição *Manutenção completa*): `DISM /Online /Cleanup-Image /RestoreHealth`, `sfc /scannow`, `chkdsk <unidade> /scan`, `chkdsk <unidade> /f`, *Limpar cache DNS* (reaproveitando `NetworkService.flushDns()`) e *Limpar temporários* (reaproveitando `CleanupManager` com escopos separados `%TEMP%` e `%SystemRoot%\Temp` e proteção contra symlinks/junções via `lstat`).
+  - Ordem canônica automática `DISM → SFC` (deixando o SFC pendente de decisão caso o DISM falhe), detecção nativa da unidade do Windows, confirmação específica para limpeza de temporários e `chkdsk /f`, ponto de restauração opcional com pausa para decisão em caso de falha/indisponibilidade, cópia legível da configuração selecionada, parada após a operação atual e exportação de log sanitizado.
+- **Testes automatizados** (`tests/updates-and-maintenance.test.ts`): 9 novos testes com executores simulados elevando a suíte para **97 testes em 20 arquivos**.
+
 ## [1.3.4] - 2026-12-04
 
 ### Corrigido

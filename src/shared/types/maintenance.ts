@@ -1,0 +1,101 @@
+/**
+ * Tipos da guia Manutenção do sistema (módulo Ferramentas).
+ */
+
+export type MaintenanceOpId =
+  | 'dism-restore'
+  | 'sfc-scan'
+  | 'chkdsk-scan'
+  | 'chkdsk-fix'
+  | 'flush-dns'
+  | 'clean-temp';
+
+export type MaintenanceOpStatus =
+  | 'queued'
+  | 'running'
+  | 'success'
+  | 'failed'
+  | 'skipped'
+  | 'inconclusive'
+  | 'scheduled-reboot'
+  | 'reboot-required'
+  | 'awaiting-decision'
+  | 'not-started';
+
+export type TempScopeId = 'user-temp' | 'windows-temp';
+
+export interface TempScopePreview {
+  scope: TempScopeId;
+  label: string;
+  path: string;
+  requiresAdmin: boolean;
+  accessible: boolean;
+  fileCount: number;
+  estimatedBytes: number;
+  error: string | null;
+}
+
+export interface MaintenanceEnvironmentInfo {
+  checkedAt: number;
+  systemDrive: string;
+  systemDriveValid: boolean;
+  systemDriveFileSystem: string | null;
+  userIsAdmin: boolean;
+  tempScopes: TempScopePreview[];
+}
+
+export interface MaintenanceRunRequest {
+  operations: MaintenanceOpId[];
+  createRestorePoint: boolean;
+  tempScopes: TempScopeId[];
+  confirmed: true;
+  /** Confirmação específica exigida quando clean-temp está incluído. */
+  confirmTempCleanup?: boolean;
+  /** Confirmação específica exigida quando chkdsk-fix está incluído. */
+  confirmChkdskFix?: boolean;
+  /** Se o ponto de restauração falhar, o usuário pode confirmar explicitamente prosseguir sem ele. */
+  continueIfRestorePointFails?: boolean;
+}
+
+export type RestorePointStatus =
+  | 'not-requested'
+  | 'created'
+  | 'recent-exists'
+  | 'unavailable'
+  | 'failed';
+
+export interface RestorePointResult {
+  status: RestorePointStatus;
+  message: string;
+}
+
+export interface MaintenanceOpResult {
+  id: MaintenanceOpId;
+  title: string;
+  status: MaintenanceOpStatus;
+  progressPct: number | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  durationMs: number | null;
+  exitCode: number | null;
+  summary: string | null;
+  outputExcerpt: string | null;
+  error: string | null;
+  /** Preenchido apenas para clean-temp (separando estimativa da remoção efetiva). */
+  cleanupMetrics?: {
+    estimatedBytes: number;
+    removedBytes: number;
+    removedFiles: number;
+    skippedFiles: number;
+  } | null;
+}
+
+export interface MaintenanceQueueState {
+  runId: string | null;
+  running: boolean;
+  stopAfterCurrent: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+  restorePoint: RestorePointResult;
+  items: MaintenanceOpResult[];
+}

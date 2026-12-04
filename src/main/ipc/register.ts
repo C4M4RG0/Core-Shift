@@ -9,6 +9,7 @@ import {
   alertToggleArgsSchema,
   applyArgsSchema,
   appRemoveAppxArgsSchema,
+  appUpdatesStartArgsSchema,
   autostartArgsSchema,
   backupGetArgsSchema,
   backupRevertArgsSchema,
@@ -29,6 +30,7 @@ import {
   inventoryDeleteArgsSchema,
   inventoryListArgsSchema,
   logsListArgsSchema,
+  maintenanceStartArgsSchema,
   networkExportArgsSchema,
   networkPingArgsSchema,
   openExternalArgsSchema,
@@ -75,7 +77,9 @@ import type { NetworkService } from '@core/network/network-service';
 import type { ToolsService } from '@core/tools/tools-service';
 import type { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import type { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
+import type { AppsUpdaterService } from '@core/windows-mgmt/apps-updater';
 import type { GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
+import type { SystemMaintenanceService } from '@core/tools/maintenance-service';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -107,7 +111,9 @@ export interface IpcDeps {
   tools: ToolsService;
   benchmarks: BenchmarkService;
   essentials: EssentialsInstallerService;
+  appUpdates: AppsUpdaterService;
   gpuDrivers: GpuDriversService;
+  maintenance: SystemMaintenanceService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -551,4 +557,38 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.gpuDriversStartOffer, gpuDriversStartOfferArgsSchema, ({ gpuId, offerId, confirmed }) =>
     deps.gpuDrivers.startOffer(gpuId, offerId, confirmed)
   );
+
+  // ==================== Atualizar Aplicativos (WinGet) ====================
+  handle(IPC_INVOKE.appUpdatesScan, emptyArgsSchema, () => deps.appUpdates.scanUpgrades());
+  handle(IPC_INVOKE.appUpdatesQueueState, emptyArgsSchema, () => deps.appUpdates.getQueueState());
+  handle(IPC_INVOKE.appUpdatesStart, appUpdatesStartArgsSchema, ({ offerTokens, confirmed }) =>
+    deps.appUpdates.startQueue(offerTokens, confirmed)
+  );
+  handle(IPC_INVOKE.appUpdatesStopAfterCurrent, emptyArgsSchema, () =>
+    deps.appUpdates.requestStopAfterCurrent()
+  );
+
+  // ==================== Manutenção do Sistema ====================
+  handle(IPC_INVOKE.maintenanceEnv, emptyArgsSchema, () => deps.maintenance.getEnvironmentInfo());
+  handle(IPC_INVOKE.maintenanceQueueState, emptyArgsSchema, () => deps.maintenance.getQueueState());
+  handle(IPC_INVOKE.maintenanceStart, maintenanceStartArgsSchema, (req) => deps.maintenance.startMaintenance(req));
+  handle(IPC_INVOKE.maintenanceStopAfterCurrent, emptyArgsSchema, () =>
+    deps.maintenance.requestStopAfterCurrent()
+  );
+  handle(IPC_INVOKE.maintenanceExportLog, emptyArgsSchema, async () => {
+    const win = deps.getMainWindow();
+    const text = deps.maintenance.exportLogText();
+    const defaultName = `coreshift-manutencao-${new Date().toISOString().slice(0, 10)}.txt`;
+    const saveOpts = {
+      title: 'Exportar log de Manutenção do Sistema — CoreShift',
+      defaultPath: join(app.getPath('documents'), defaultName),
+      filters: [{ name: 'Texto', extensions: ['txt'] }]
+    };
+    const res = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
+    if (res.canceled || !res.filePath) return { saved: false, path: null };
+    await mkdir(dirname(res.filePath), { recursive: true });
+    await writeFile(res.filePath, text, 'utf8');
+    deps.logger.info('maintenance', `Log de manutenção exportado para ${res.filePath}`);
+    return { saved: true, path: res.filePath };
+  });
 }

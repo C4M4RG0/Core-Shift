@@ -27,6 +27,22 @@ export interface WinGetInstallExecResult {
   stderr: string;
 }
 
+export interface WinGetUpgradeRawEntry {
+  name: string;
+  wingetId: string;
+  installedVersion: string;
+  availableVersion: string;
+  source: string | null;
+  idTruncated: boolean;
+  pinned: boolean;
+}
+
+export interface WinGetUpgradesListResult {
+  status: 'ok' | 'none' | 'inconclusive';
+  items: WinGetUpgradeRawEntry[];
+  message?: string;
+}
+
 export interface WinGetAdapter {
   checkAvailability(): Promise<WinGetAvailability>;
   isPackageInstalled(wingetId: string): Promise<WinGetInstallCheck>;
@@ -37,6 +53,12 @@ export interface WinGetAdapter {
     onProgress?: (pct: number | null) => void
   ): Promise<WinGetInstallExecResult>;
   findInInstalledInventory?(patterns: readonly RegExp[]): Promise<WinGetInstallCheck>;
+  listUpgrades?(): Promise<WinGetUpgradesListResult>;
+  upgradePackage?(
+    wingetId: string,
+    source: string | null,
+    onProgress?: (pct: number | null) => void
+  ): Promise<WinGetInstallExecResult>;
 }
 
 let cachedWinGetExe: string | null = null;
@@ -121,6 +143,152 @@ async function execWinGet(args: readonly string[], timeoutMs = 25000): Promise<W
   }
 
   return lastRes;
+}
+
+export function parseWinGetUpgradeOutput(
+  stdout: string,
+  stderr: string,
+  exitCode: number
+): WinGetUpgradesListResult {
+  const stripAnsi = (s: string) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+  const cleanLines = stripAnsi(`${stdout}\n${stderr}`)
+    .split(/\r?\n/)
+    .map((line) => {
+      const parts = line.split('\r');
+      return (parts[parts.length - 1] ?? '').trimEnd();
+    });
+
+  const combined = cleanLines.join('\n');
+  if (
+    /nenhum pacote instalado encontrado|nenhuma atualiza[çc][ãa]o|no installed package found|no applicable upgrade found|no available upgrade found/i.test(
+      combined
+    )
+  ) {
+    return { status: 'none', items: [] };
+  }
+
+  // Localiza linha de cabeçalho (pt-BR: Nome/ID/Versão/Disponível/Origem | en-US: Name/Id/Version/Available/Source)
+  let headerIdx = -1;
+  for (let i = 0; i < cleanLines.length; i++) {
+    const line = cleanLines[i]!;
+    if (
+      /\b(Nome|Name)\b/i.test(line) &&
+      /\bID\b/i.test(line) &&
+      /\b(Vers[aã]o|Version)\b/i.test(line) &&
+      /\b(Dispon[ií]vel|Available)\b/i.test(line)
+    ) {
+      headerIdx = i;
+      break;
+    }
+  }
+
+  if (headerIdx === -1) {
+    if (exitCode === 0) {
+      return { status: 'none', items: [] };
+    }
+    return {
+      status: 'inconclusive',
+      items: [],
+      message: `Não foi possível interpretar a listagem do WinGet (código ${exitCode}).`
+    };
+  }
+
+  let header = cleanLines[headerIdx]!;
+  let idCol = header.search(/\bID\b/i);
+  let verCol = header.search(/\b(Vers[aã]o|Version)\b/i);
+  let availCol = header.search(/\b(Dispon[ií]vel|Available)\b/i);
+  let sourceCol = header.search(/\b(Origem|Source)\b/i);
+
+  const items: WinGetUpgradeRawEntry[] = [];
+  let inPinnedSection = false;
+
+  for (let i = headerIdx + 1; i < cleanLines.length; i++) {
+    const line = cleanLines[i]!;
+    const trimmed = line.trim();
+    if (!trimmed || /^-+$/.test(trimmed)) continue;
+
+    // Cabeçalho repetido (ex.: tabela da seção de pacotes fixados/pinned)
+    if (
+      /\b(Nome|Name)\b/i.test(line) &&
+      /\bID\b/i.test(line) &&
+      /\b(Vers[aã]o|Version)\b/i.test(line) &&
+      /\b(Dispon[ií]vel|Available)\b/i.test(line)
+    ) {
+      header = line;
+      idCol = header.search(/\bID\b/i);
+      verCol = header.search(/\b(Vers[aã]o|Version)\b/i);
+      availCol = header.search(/\b(Dispon[ií]vel|Available)\b/i);
+      sourceCol = header.search(/\b(Origem|Source)\b/i);
+      continue;
+    }
+
+    // Linhas de resumo ou cabeçalho de seção de pacotes fixados (pinned)
+    if (/^\d+\s+(atualiza|upgrade)/i.test(trimmed)) continue;
+    if (
+      /following packages|seguintes pacotes|require explicit targeting|exigem direcionamento expl[ií]cito|n[ãa]o podem ser atualizados|pinned/i.test(
+        trimmed
+      ) &&
+      trimmed.split(/\s{2,}/).length < 4
+    ) {
+      inPinnedSection = true;
+      continue;
+    }
+
+    // Extrai colunas usando posições do cabeçalho com fallback por múltiplos espaços
+    let name = '';
+    let wingetId = '';
+    let installedVersion = '';
+    let availableVersion = '';
+    let source: string | null = null;
+
+    if (idCol > 0 && verCol > idCol && availCol > verCol && line.length >= availCol) {
+      name = line.slice(0, idCol).trim();
+      wingetId = line.slice(idCol, verCol).trim();
+      installedVersion = line.slice(verCol, availCol).trim();
+      if (sourceCol > availCol) {
+        availableVersion = line.slice(availCol, sourceCol).trim();
+        source = line.slice(sourceCol).trim() || null;
+      } else {
+        const rest = line.slice(availCol).trim().split(/\s+/);
+        availableVersion = rest[0] ?? '';
+        source = rest[1] ?? null;
+      }
+    } else {
+      const cols = trimmed.split(/\s{2,}/);
+      if (cols.length >= 4) {
+        name = cols[0] ?? '';
+        wingetId = cols[1] ?? '';
+        installedVersion = cols[2] ?? '';
+        availableVersion = cols[3] ?? '';
+        source = cols[4] ?? null;
+      }
+    }
+
+    if (!wingetId || !availableVersion || /\s/.test(wingetId)) continue;
+
+    const idTruncated = wingetId.includes('…') || wingetId.endsWith('...');
+    items.push({
+      name: name || wingetId,
+      wingetId,
+      installedVersion: installedVersion || 'Desconhecida',
+      availableVersion,
+      source: source || null,
+      idTruncated,
+      pinned: inPinnedSection
+    });
+  }
+
+  if (items.length === 0) {
+    return exitCode === 0
+      ? { status: 'none', items: [] }
+      : {
+          status: 'inconclusive',
+          items: [],
+          message: `Nenhum item válido identificado na saída do WinGet (código ${exitCode}).`
+        };
+  }
+
+  return { status: 'ok', items };
 }
 
 export function extractWinGetProgressPct(chunk: string): number | null {
@@ -293,6 +461,61 @@ export class SystemWinGetAdapter implements WinGetAdapter {
         windowsHide: false
       });
 
+      let stdout = '';
+      let stderr = '';
+
+      child.stdout?.on('data', (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        stdout += text;
+        if (stdout.length > 256 * 1024) stdout = stdout.slice(-256 * 1024);
+        const pct = extractWinGetProgressPct(text);
+        if (pct !== null) onProgress?.(pct);
+      });
+
+      child.stderr?.on('data', (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        stderr += text;
+        if (stderr.length > 128 * 1024) stderr = stderr.slice(-128 * 1024);
+      });
+
+      child.on('error', (err) => {
+        resolve({ exitCode: -1, stdout, stderr: err.message });
+      });
+
+      child.on('close', (code) => {
+        resolve({ exitCode: code ?? 1, stdout, stderr });
+      });
+    });
+  }
+
+  async listUpgrades(): Promise<WinGetUpgradesListResult> {
+    const res = await execWinGet(
+      ['upgrade', '--include-unknown', '--accept-source-agreements', '--disable-interactivity'],
+      60000
+    );
+    return parseWinGetUpgradeOutput(res.stdout, res.stderr, res.exitCode);
+  }
+
+  async upgradePackage(
+    wingetId: string,
+    source: string | null,
+    onProgress?: (pct: number | null) => void
+  ): Promise<WinGetInstallExecResult> {
+    if (!cachedWinGetExe) {
+      await this.checkAvailability();
+    }
+    const exe = cachedWinGetExe ?? getWinGetCandidates()[0] ?? null;
+    if (!exe) {
+      return { exitCode: -1, stdout: '', stderr: 'WinGet não encontrado neste computador.' };
+    }
+
+    const args = ['upgrade', '--id', wingetId, '--exact'];
+    if (source && /^[a-z0-9._-]+$/i.test(source)) {
+      args.push('--source', source);
+    }
+
+    return new Promise((resolve) => {
+      const child = spawn(exe, args, { windowsHide: false });
       let stdout = '';
       let stderr = '';
 

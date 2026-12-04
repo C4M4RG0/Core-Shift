@@ -15,6 +15,7 @@ import {
   WINGET_OFFICIAL_URL
 } from './essentials-catalog';
 import { SystemWinGetAdapter, type WinGetAdapter, type WinGetInstallCheck } from './winget-adapter';
+import { WinGetQueueLock } from './winget-lock';
 
 export class EssentialsInstallerService {
   private queue: EssentialQueueState = {
@@ -33,7 +34,8 @@ export class EssentialsInstallerService {
     private readonly logger?: AppLogger,
     private readonly adapter: WinGetAdapter = new SystemWinGetAdapter(),
     private readonly onQueueChanged?: (state: EssentialQueueState) => void,
-    private readonly delayScale = 1
+    private readonly delayScale = 1,
+    private readonly queueLock: WinGetQueueLock = new WinGetQueueLock()
   ) {}
 
   getQueueState(): EssentialQueueState {
@@ -140,10 +142,13 @@ export class EssentialsInstallerService {
     if (confirmed !== true) {
       throw new Error('CONFIRMATION_REQUIRED: É obrigatória a confirmação explícita do usuário antes de instalar.');
     }
-    if (this.queue.running) {
-      throw new Error('QUEUE_ALREADY_RUNNING: Já existe uma fila de instalação em andamento.');
+    if (this.queue.running || !this.queueLock.acquire('essentials')) {
+      throw new Error(
+        'QUEUE_ALREADY_RUNNING: Já existe uma fila do WinGet em andamento (Instalar essenciais ou Atualizar aplicativos).'
+      );
     }
     if (!Array.isArray(ids) || ids.length === 0) {
+      this.queueLock.release('essentials');
       throw new Error('EMPTY_SELECTION: Selecione ao menos um aplicativo do catálogo.');
     }
 
@@ -152,6 +157,7 @@ export class EssentialsInstallerService {
     for (const rawId of ids) {
       const def = ESSENTIAL_CATALOG_BY_ID[rawId as EssentialAppId];
       if (!def) {
+        this.queueLock.release('essentials');
         throw new Error(`CATALOG_ID_NOT_ALLOWED: Aplicativo "${rawId}" não faz parte do catálogo autorizado.`);
       }
       if (!uniqueValidIds.includes(def.id)) {
@@ -162,6 +168,7 @@ export class EssentialsInstallerService {
     // Confirma que o WinGet está disponível antes de iniciar a fila
     const avail = await this.adapter.checkAvailability();
     if (!avail.available) {
+      this.queueLock.release('essentials');
       throw new Error(
         `WINGET_UNAVAILABLE: ${avail.error ?? 'Instalador de Aplicativo (WinGet) não encontrado.'}`
       );
@@ -197,6 +204,7 @@ export class EssentialsInstallerService {
 
     this.activeRunPromise = this.processQueue().finally(() => {
       this.activeRunPromise = null;
+      this.queueLock.release('essentials');
     });
 
     return this.getQueueState();

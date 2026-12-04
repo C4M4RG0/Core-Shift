@@ -80,7 +80,16 @@ export const IPC_INVOKE = {
   essentialsStopAfterCurrent: 'essentials:stop-after-current',
   gpuDriversStatus: 'gpu-drivers:status',
   gpuDriversJobState: 'gpu-drivers:job-state',
-  gpuDriversStartOffer: 'gpu-drivers:start-offer'
+  gpuDriversStartOffer: 'gpu-drivers:start-offer',
+  appUpdatesScan: 'app-updates:scan',
+  appUpdatesQueueState: 'app-updates:queue-state',
+  appUpdatesStart: 'app-updates:start',
+  appUpdatesStopAfterCurrent: 'app-updates:stop-after-current',
+  maintenanceEnv: 'maintenance:env',
+  maintenanceQueueState: 'maintenance:queue-state',
+  maintenanceStart: 'maintenance:start',
+  maintenanceStopAfterCurrent: 'maintenance:stop-after-current',
+  maintenanceExportLog: 'maintenance:export-log'
 } as const;
 
 export const IPC_EVENTS = {
@@ -89,7 +98,9 @@ export const IPC_EVENTS = {
   navigate: 'app:navigate',
   alertEvent: 'alerts:event',
   essentialsQueueChanged: 'essentials:queue-changed',
-  gpuDriversJobChanged: 'gpu-drivers:job-changed'
+  gpuDriversJobChanged: 'gpu-drivers:job-changed',
+  appUpdatesQueueChanged: 'app-updates:queue-changed',
+  maintenanceQueueChanged: 'maintenance:queue-changed'
 } as const;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE)[keyof typeof IPC_INVOKE];

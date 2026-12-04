@@ -18,6 +18,7 @@ import type {
 } from '@shared/types/v050';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { UNAVAILABLE } from '@renderer/lib/format';
+import { SystemMaintenanceTab } from '@renderer/components/SystemMaintenanceTab';
 
 const SHORTCUTS: Array<{ label: string; description: string; uri: AllowedToolUri }> = [
   { label: 'Windows Update', description: 'Atualizações do sistema e drivers', uri: 'ms-settings:windowsupdate' },
@@ -32,6 +33,7 @@ const SHORTCUTS: Array<{ label: string; description: string; uri: AllowedToolUri
 
 export function ToolsPage() {
   const systemInfo = useAppStore((s) => s.systemInfo);
+  const [tab, setTab] = useState<'utilities' | 'maintenance'>('utilities');
 
   const [trim, setTrim] = useState<TrimStatusReport | null>(null);
   const [loadingTrim, setLoadingTrim] = useState(false);
@@ -88,9 +90,49 @@ export function ToolsPage() {
           Ferramentas do Sistema &amp; Integridade
         </h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Atalhos administrativos oficiais do Windows, verificação de TRIM/discos, diagnóstico SFC/DISM somente leitura e guia seguro de BIOS.
+          Atalhos administrativos oficiais do Windows, manutenção guiada, verificação de TRIM/discos, diagnóstico SFC/DISM e guia seguro de BIOS.
         </p>
       </div>
+
+      <div
+        role="tablist"
+        aria-label="Seções de Ferramentas"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'utilities'}
+          onClick={() => setTab('utilities')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: tab === 'utilities' ? 'var(--accent-soft)' : 'transparent',
+            color: tab === 'utilities' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: tab === 'utilities' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Utilitários e integridade
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'maintenance'}
+          onClick={() => setTab('maintenance')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: tab === 'maintenance' ? 'var(--accent-soft)' : 'transparent',
+            color: tab === 'maintenance' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: tab === 'maintenance' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Manutenção do sistema
+        </button>
+      </div>
+
+      {tab === 'maintenance' ? (
+        <SystemMaintenanceTab />
+      ) : (
+        <>
 
       {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
 
@@ -286,6 +328,8 @@ export function ToolsPage() {
           </ul>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

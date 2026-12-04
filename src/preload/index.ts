@@ -48,6 +48,12 @@ import type {
   EssentialCatalogReport,
   EssentialQueueState
 } from '@shared/types/essentials';
+import type { AppUpgradeQueueState, AppUpgradesScanReport } from '@shared/types/app-updates';
+import type {
+  MaintenanceEnvironmentInfo,
+  MaintenanceQueueState,
+  MaintenanceRunRequest
+} from '@shared/types/maintenance';
 import type { GpuDriversStatusReport, GpuInstallJobState } from '@shared/types/gpu-drivers';
 import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
 import type {
@@ -294,6 +300,38 @@ const api = {
       const listener = (_event: IpcRendererEvent, state: GpuInstallJobState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.gpuDriversJobChanged, listener);
       return () => ipcRenderer.removeListener(IPC_EVENTS.gpuDriversJobChanged, listener);
+    }
+  },
+  appUpdates: {
+    scan: (): Promise<AppUpgradesScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appUpdatesScan)),
+    queueState: (): Promise<AppUpgradeQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appUpdatesQueueState)),
+    start: (offerTokens: string[]): Promise<AppUpgradeQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appUpdatesStart, { offerTokens, confirmed: true })),
+    stopAfterCurrent: (): Promise<AppUpgradeQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appUpdatesStopAfterCurrent)),
+    onQueueChanged: (handler: (state: AppUpgradeQueueState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: AppUpgradeQueueState) => handler(state);
+      ipcRenderer.on(IPC_EVENTS.appUpdatesQueueChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.appUpdatesQueueChanged, listener);
+    }
+  },
+  maintenance: {
+    env: (): Promise<MaintenanceEnvironmentInfo> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceEnv)),
+    queueState: (): Promise<MaintenanceQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceQueueState)),
+    start: (req: MaintenanceRunRequest): Promise<MaintenanceQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceStart, req)),
+    stopAfterCurrent: (): Promise<MaintenanceQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceStopAfterCurrent)),
+    exportLog: (): Promise<{ saved: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceExportLog)),
+    onQueueChanged: (handler: (state: MaintenanceQueueState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: MaintenanceQueueState) => handler(state);
+      ipcRenderer.on(IPC_EVENTS.maintenanceQueueChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.maintenanceQueueChanged, listener);
     }
   }
 } as const;

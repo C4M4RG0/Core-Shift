@@ -1,4 +1,4 @@
-import { readdir, stat, unlink, rm } from 'node:fs/promises';
+import { lstat, readdir, rm, unlink } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -27,14 +27,23 @@ export class CleanupManager {
   ) {
     const localAppData = process.env.LOCALAPPDATA ?? '';
     const tempDir = process.env.TEMP || (localAppData ? join(localAppData, 'Temp') : '');
+    const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+    const winTempDir = join(sysRoot, 'Temp');
 
     this.categories = [
       {
         id: 'user-temp',
         name: 'Arquivos temporários do usuário (%TEMP%)',
         description: 'Arquivos temporários criados por instaladores e aplicativos do usuário atual.',
-        risk: 'Baixo. Arquivos atualmente em uso são ignorados automaticamente; documentos pessoais nunca são tocados.',
+        risk: 'Baixo. Arquivos atualmente em uso, sem permissão e links simbólicos/junções são ignorados; documentos pessoais nunca são tocados.',
         resolveDir: () => customDirs?.['user-temp'] ?? (tempDir || null)
+      },
+      {
+        id: 'windows-temp',
+        name: 'Temporários do sistema (%SystemRoot%\\Temp)',
+        description: 'Arquivos temporários do Windows e serviços do sistema. Pode exigir execução como Administrador.',
+        risk: 'Baixo. Requer permissão elevada para a maioria dos arquivos; pasta raiz preservada e links simbólicos/junções ignorados.',
+        resolveDir: () => customDirs?.['windows-temp'] ?? winTempDir
       },
       {
         id: 'wer-reports',
@@ -139,19 +148,24 @@ export class CleanupManager {
           if (rel.startsWith('..') || resolve(rootAbs, rel) !== targetAbs) continue;
 
           try {
-            if (entry.isDirectory()) {
+            // Revalida via lstat e ignora pontos de reanálise (links simbólicos e junções)
+            const lst = await lstat(targetAbs);
+            if (lst.isSymbolicLink()) {
+              skippedFiles += 1;
+              continue;
+            }
+            if (lst.isDirectory()) {
               const { fileCount, totalBytes } = await scanDirectorySafe(targetAbs, undefined, 0, 2);
               await rm(targetAbs, { recursive: true, force: false });
               deletedFiles += Math.max(1, fileCount);
               reclaimedBytes += totalBytes;
-            } else if (entry.isFile()) {
-              const st = await stat(targetAbs);
+            } else if (lst.isFile()) {
               await unlink(targetAbs);
               deletedFiles += 1;
-              reclaimedBytes += st.size;
+              reclaimedBytes += lst.size;
             }
           } catch {
-            // Arquivos em uso pelo Windows são pulados silenciosamente
+            // Arquivos em uso ou sem permissão são ignorados com segurança
             skippedFiles += 1;
           }
         }
@@ -186,14 +200,16 @@ async function scanDirectorySafe(
     if (depth === 0 && filter && !filter(entry.name)) continue;
     const full = join(dir, entry.name);
     try {
-      if (entry.isFile()) {
-        const st = await stat(full);
+      const lst = await lstat(full);
+      // Nunca segue links simbólicos ou junções (pontos de reanálise)
+      if (lst.isSymbolicLink()) continue;
+      if (lst.isFile()) {
         fileCount += 1;
-        totalBytes += st.size;
+        totalBytes += lst.size;
         if (samples.length < 15) {
-          samples.push({ name: entry.name, path: full, sizeBytes: st.size });
+          samples.push({ name: entry.name, path: full, sizeBytes: lst.size });
         }
-      } else if (entry.isDirectory() && depth < maxDepth) {
+      } else if (lst.isDirectory() && depth < maxDepth) {
         const sub = await scanDirectorySafe(full, undefined, depth + 1, maxDepth);
         fileCount += sub.fileCount;
         totalBytes += sub.totalBytes;
