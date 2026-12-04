@@ -92,7 +92,14 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
     });
   }, [optimizations, defaultCategories, categoryFilter, riskFilter, search]);
 
+  const isOptimizationSelectable = (id: string) => {
+    const opt = optimizations.find((o) => o.id === id);
+    if (!opt || opt.detectOnly) return false;
+    return detections[id]?.state !== 'applied';
+  };
+
   const toggleSelect = (id: string) => {
+    if (!isOptimizationSelectable(id)) return;
     setActiveProfile('custom');
     setConfirmingApply(false);
     setSelected((prev) => {
@@ -110,21 +117,30 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
     if (profile.id === 'custom') {
       return;
     }
-    const next = new Set(profile.optimizationIds);
+    const eligibleIds = profile.optimizationIds.filter((id) => isOptimizationSelectable(id));
+    const next = new Set(eligibleIds);
     setSelected(next);
-    if (profile.optimizationIds.length > 0) {
+    if (eligibleIds.length > 0) {
       setSimError(null);
       try {
-        await simulateOptimizations(profile.optimizationIds);
+        await simulateOptimizations(eligibleIds);
       } catch (err) {
         setSimError(err instanceof Error ? err.message : String(err));
       }
+    } else {
+      clearSimulation();
     }
   };
 
   const selectAllFiltered = () => {
     setActiveProfile('custom');
-    setSelected(new Set(filtered.filter((o) => !o.detectOnly).map((o) => o.id)));
+    setSelected(
+      new Set(
+        filtered
+          .filter((o) => !o.detectOnly && detections[o.id]?.state !== 'applied')
+          .map((o) => o.id)
+      )
+    );
   };
 
   const handleSimulate = async () => {
@@ -506,16 +522,33 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       <div className="space-y-2.5">
         {filtered.map((opt) => {
           const det = detections[opt.id];
-          const isSelected = selected.has(opt.id);
+          const isApplied = det?.state === 'applied';
+          const isSelectable = !opt.detectOnly && !isApplied;
+          const isSelected = isSelectable && selected.has(opt.id);
           return (
             <div key={opt.id} className="card p-4 space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <button
                     type="button"
+                    disabled={!isSelectable}
+                    aria-disabled={!isSelectable}
+                    aria-label={
+                      isApplied
+                        ? `${opt.name} (já aplicada)`
+                        : opt.detectOnly
+                          ? `${opt.name} (somente detecção)`
+                          : `Selecionar ${opt.name}`
+                    }
                     onClick={() => toggleSelect(opt.id)}
-                    className="mt-0.5 text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0"
-                    title="Selecionar para simulação"
+                    className="mt-0.5 text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:text-[var(--text-secondary)]"
+                    title={
+                      isApplied
+                        ? 'Já aplicada — use Histórico e restauração para reverter'
+                        : opt.detectOnly
+                          ? 'Somente detecção'
+                          : 'Selecionar para simulação'
+                    }
                   >
                     {isSelected ? (
                       <CheckSquare className="w-4 h-4 text-[var(--accent)]" />

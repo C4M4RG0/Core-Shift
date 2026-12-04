@@ -3,6 +3,11 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.0.3] - 2026-12-04
+
+### Melhorado
+- **Otimizações e Privacidade** (`src/renderer/pages/OptimizationsPage.tsx`): otimizações já aplicadas (estado `applied`) deixam de ser selecionáveis (checkbox desabilitado e ignorado na seleção em lote e nos perfis), voltando a ficar selecionáveis automaticamente caso sejam revertidas no *Histórico e restauração*.
+
 ## [1.0.2] - 2026-12-04
 
 ### Melhorado
