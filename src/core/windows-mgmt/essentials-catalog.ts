@@ -98,15 +98,6 @@ export const ESSENTIAL_APPS_CATALOG: readonly EssentialCatalogDefinition[] = [
     description: 'Sistema de controle de versão distribuído para projetos e repositórios.'
   },
   {
-    id: 'office-365',
-    name: 'Microsoft 365 (Office)',
-    category: 'Produtividade',
-    publisher: 'Microsoft Corporation',
-    wingetId: 'Microsoft.Office',
-    source: 'winget',
-    description: 'Pacote Microsoft 365 Apps (Word, Excel, PowerPoint e Outlook).'
-  },
-  {
     id: 'riot-games',
     name: 'Riot Games (Riot Client)',
     category: 'Jogos',
@@ -167,16 +158,8 @@ export const ESSENTIAL_APPS_CATALOG: readonly EssentialCatalogDefinition[] = [
     publisher: 'Adobe Inc.',
     wingetId: 'Adobe.Acrobat.Reader.64-bit',
     source: 'winget',
-    description: 'Leitor oficial de documentos PDF da Adobe.'
-  },
-  {
-    id: 'whatsapp',
-    name: 'WhatsApp',
-    category: 'Comunicação',
-    publisher: 'WhatsApp Inc.',
-    wingetId: '9NKSQGP7F2NH',
-    source: 'msstore',
-    description: 'Aplicativo oficial do WhatsApp para Windows via Microsoft Store.'
+    description: 'Leitor oficial de documentos PDF da Adobe.',
+    postInstallDelayMs: 15000
   }
 ] as const;
 
@@ -187,3 +170,26 @@ export const ESSENTIAL_CATALOG_BY_ID: Readonly<Record<EssentialAppId, EssentialC
   >;
 
 export const ALL_ESSENTIAL_APP_IDS: readonly EssentialAppId[] = ESSENTIAL_APPS_CATALOG.map((i) => i.id);
+
+/**
+ * Padrões oficiais de DisplayName no Registro/Store usados como fallback rápido
+ * quando o `winget list` trunca IDs longos ou atrasa para refletir recém-instalados.
+ */
+export const ESSENTIAL_DETECT_PATTERNS: Readonly<Record<EssentialAppId, readonly RegExp[]>> = {
+  steam: [/^Steam$/i],
+  discord: [/^Discord$/i],
+  lightshot: [/^Lightshot/i],
+  '7zip': [/^7-Zip\b/i],
+  cpuz: [/CPU-Z/i],
+  hydra: [/^Hydra\b/i],
+  'radmin-vpn': [/^Radmin VPN/i],
+  vscode: [/Visual Studio Code/i],
+  git: [/^Git\b/i],
+  'riot-games': [/Riot Client|VALORANT/i],
+  java: [/^Java\s+8\b|^Java\s+Update/i],
+  chatgpt: [/^ChatGPT\b/i],
+  claude: [/^Claude\b/i],
+  'opera-gx': [/Opera GX/i],
+  spotify: [/^Spotify\b/i],
+  'adobe-reader': [/Adobe Acrobat/i]
+};

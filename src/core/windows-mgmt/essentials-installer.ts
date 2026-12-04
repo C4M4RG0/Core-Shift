@@ -11,9 +11,10 @@ import type {
 import {
   ESSENTIAL_APPS_CATALOG,
   ESSENTIAL_CATALOG_BY_ID,
+  ESSENTIAL_DETECT_PATTERNS,
   WINGET_OFFICIAL_URL
 } from './essentials-catalog';
-import { SystemWinGetAdapter, type WinGetAdapter } from './winget-adapter';
+import { SystemWinGetAdapter, type WinGetAdapter, type WinGetInstallCheck } from './winget-adapter';
 
 export class EssentialsInstallerService {
   private queue: EssentialQueueState = {
@@ -31,7 +32,8 @@ export class EssentialsInstallerService {
     private readonly db: CoreDatabase,
     private readonly logger?: AppLogger,
     private readonly adapter: WinGetAdapter = new SystemWinGetAdapter(),
-    private readonly onQueueChanged?: (state: EssentialQueueState) => void
+    private readonly onQueueChanged?: (state: EssentialQueueState) => void,
+    private readonly delayScale = 1
   ) {}
 
   getQueueState(): EssentialQueueState {
@@ -71,7 +73,7 @@ export class EssentialsInstallerService {
 
     const items: EssentialCatalogItem[] = [];
     for (const def of ESSENTIAL_APPS_CATALOG) {
-      const installedCheck = await this.adapter.isPackageInstalled(def.wingetId);
+      const installedCheck = await this.verifyPackageInstalled(def.id, def.wingetId, false);
       if (installedCheck.state === 'installed') {
         items.push({
           ...def,
@@ -234,7 +236,7 @@ export class EssentialsInstallerService {
       this.emitChange();
 
       // 1. Reconfere instalação antes de iniciar o pacote
-      const preCheck = await this.adapter.isPackageInstalled(item.wingetId);
+      const preCheck = await this.verifyPackageInstalled(item.id, item.wingetId, false);
       if (preCheck.state === 'installed') {
         item.status = 'already-installed';
         item.progressPct = null;
@@ -273,10 +275,19 @@ export class EssentialsInstallerService {
         continue;
       }
 
-      // 3. Verificação posterior obrigatória do pacote
-      item.message = 'Confirmando instalação pelo WinGet...';
+      // 2.5. Aguarda instaladores em 2 etapas (ex.: Adobe Reader MSI) para evitar conflito com o próximo item
+      const def = ESSENTIAL_CATALOG_BY_ID[item.id];
+      const postDelay = Math.round((def?.postInstallDelayMs ?? 0) * this.delayScale);
+      if (res.exitCode === 0 && postDelay > 0) {
+        item.message = `Aguardando conclusão do instalador em segundo plano (${Math.ceil(postDelay / 1000)}s)...`;
+        this.emitChange();
+        await new Promise((r) => setTimeout(r, postDelay));
+      }
+
+      // 3. Verificação posterior obrigatória do pacote (com fallback local + retry curto pós-instalação)
+      item.message = 'Confirmando instalação pelo WinGet e inventário do Windows...';
       this.emitChange();
-      const postCheck = await this.adapter.isPackageInstalled(item.wingetId);
+      const postCheck = await this.verifyPackageInstalled(item.id, item.wingetId, res.exitCode === 0);
 
       if (res.exitCode === 0 && postCheck.state === 'installed') {
         item.status = 'installed';
@@ -316,6 +327,35 @@ export class EssentialsInstallerService {
       finishedAt: Date.now()
     };
     this.emitChange();
+  }
+
+  private async verifyPackageInstalled(
+    id: EssentialAppId,
+    wingetId: string,
+    allowPostInstallRetry: boolean
+  ): Promise<WinGetInstallCheck> {
+    const patterns = ESSENTIAL_DETECT_PATTERNS[id] ?? [];
+
+    // 1. Verifica via WinGet
+    const primary = await this.adapter.isPackageInstalled(wingetId);
+    if (primary.state === 'installed') return primary;
+
+    // 2. Fallback rápido no inventário local (Registro Uninstall + Appx)
+    if (this.adapter.findInInstalledInventory && patterns.length > 0) {
+      const local = await this.adapter.findInInstalledInventory(patterns);
+      if (local.state === 'installed') return local;
+    }
+
+    // 3. Após `winget install` retornar 0, alguns instaladores levam 1–2s para gravar a chave Uninstall
+    if (allowPostInstallRetry && this.adapter.findInInstalledInventory) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const retryLocal = await this.adapter.findInInstalledInventory(patterns);
+      if (retryLocal.state === 'installed') return retryLocal;
+      const retryWinget = await this.adapter.isPackageInstalled(wingetId);
+      if (retryWinget.state === 'installed') return retryWinget;
+    }
+
+    return primary;
   }
 
   private recordHistory(

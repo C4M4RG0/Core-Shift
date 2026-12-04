@@ -11,6 +11,7 @@ import {
 import { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
 import {
   extractWinGetProgressPct,
+  parseWinGetListOutput,
   type WinGetAdapter,
   type WinGetAvailability,
   type WinGetInstallCheck,
@@ -31,6 +32,7 @@ class MockWinGetAdapter implements WinGetAdapter {
     wingetId: string,
     onProgress?: (pct: number | null) => void
   ) => Promise<WinGetInstallExecResult>;
+  findInInstalledInventory?: (patterns: readonly RegExp[]) => Promise<WinGetInstallCheck>;
 
   async checkAvailability(): Promise<WinGetAvailability> {
     if (!this.available) {
@@ -87,7 +89,7 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
     return new CoreDatabase(path.join(dir, 'test.sqlite'));
   }
 
-  it('mantém catálogo fechado com os 18 essenciais autorizados e exclui WinRAR, Google Chrome e VLC', () => {
+  it('mantém catálogo fechado com os 16 essenciais autorizados e exclui WinRAR, Google Chrome, VLC, Office e WhatsApp', () => {
     expect(ESSENTIAL_APPS_CATALOG.map((i) => ({ id: i.id, wingetId: i.wingetId, source: i.source }))).toEqual([
       { id: 'steam', wingetId: 'Valve.Steam', source: 'winget' },
       { id: 'discord', wingetId: 'Discord.Discord', source: 'winget' },
@@ -98,19 +100,20 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
       { id: 'radmin-vpn', wingetId: 'Famatech.RadminVPN', source: 'winget' },
       { id: 'vscode', wingetId: 'Microsoft.VisualStudioCode', source: 'winget' },
       { id: 'git', wingetId: 'Git.Git', source: 'winget' },
-      { id: 'office-365', wingetId: 'Microsoft.Office', source: 'winget' },
       { id: 'riot-games', wingetId: 'RiotGames.Valorant.BR', source: 'winget' },
       { id: 'java', wingetId: 'Oracle.JavaRuntimeEnvironment', source: 'winget' },
       { id: 'chatgpt', wingetId: 'OpenAI.ChatGPT', source: 'winget' },
       { id: 'claude', wingetId: 'Anthropic.Claude', source: 'winget' },
       { id: 'opera-gx', wingetId: 'Opera.OperaGX', source: 'winget' },
       { id: 'spotify', wingetId: 'Spotify.Spotify', source: 'winget' },
-      { id: 'adobe-reader', wingetId: 'Adobe.Acrobat.Reader.64-bit', source: 'winget' },
-      { id: 'whatsapp', wingetId: '9NKSQGP7F2NH', source: 'msstore' }
+      { id: 'adobe-reader', wingetId: 'Adobe.Acrobat.Reader.64-bit', source: 'winget' }
     ]);
 
+    const adobe = ESSENTIAL_APPS_CATALOG.find((i) => i.id === 'adobe-reader');
+    expect(adobe?.postInstallDelayMs).toBeGreaterThanOrEqual(10000);
+
     expect(EXCLUDED_AUTOUNATTEND_APPS).toEqual(['WinRAR', 'Google Chrome', 'VLC']);
-    for (const excluded of ['winrar', 'chrome', 'google-chrome', 'vlc', 'RARLab.WinRAR', 'Google.Chrome', 'VideoLAN.VLC']) {
+    for (const excluded of ['winrar', 'chrome', 'google-chrome', 'vlc', 'office-365', 'whatsapp', '9NKSQGP7F2NH', 'Microsoft.Office', 'RARLab.WinRAR', 'Google.Chrome', 'VideoLAN.VLC']) {
       expect(ESSENTIAL_APPS_CATALOG.some((i) => i.id === excluded || i.wingetId === excluded)).toBe(false);
       expect(essentialsStartArgsSchema.safeParse({ ids: [excluded], confirmed: true }).success).toBe(false);
     }
@@ -255,5 +258,36 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
     expect(extractWinGetProgressPct('Baixando... 42%')).toBe(42);
     expect(extractWinGetProgressPct('10% ... 100%')).toBe(100);
     expect(extractWinGetProgressPct('Verificando hash do instalador...')).toBeNull();
+  });
+
+  it('reconhece ID completo ou truncado com reticências na saída do winget list e usa fallback local quando necessário', async () => {
+    const truncatedOut =
+      '   - \r   \\ \rNome                        ID                       Versão Origem\r\n' +
+      '---------------------------------------------------------------------\r\n' +
+      'Microsoft Visual Studio Code Microsoft.VisualStudioCo… 1.149.0 winget\r\n';
+    expect(parseWinGetListOutput(truncatedOut, '', 0, 'Microsoft.VisualStudioCode')).toEqual({
+      state: 'installed',
+      version: '1.149.0'
+    });
+
+    // Simula winget list retornando inconclusive, mas inventário local (Registro Uninstall) confirmando a instalação
+    const db = createDb();
+    const adapter = new MockWinGetAdapter();
+    let installedInRegistry = false;
+    adapter.inconclusiveInstallCheck.add('Valve.Steam');
+    adapter.installHandler = async () => {
+      installedInRegistry = true;
+      return { exitCode: 0, stdout: 'Instalado', stderr: '' };
+    };
+    adapter.findInInstalledInventory = async () =>
+      installedInRegistry
+        ? { state: 'installed', version: '2.10.91.91' }
+        : { state: 'not-installed', version: null };
+
+    const svc = new EssentialsInstallerService(db, undefined, adapter);
+    await svc.startQueue(['steam'], true);
+    await svc.waitForIdle();
+    expect(svc.getQueueState().items[0]?.status).toBe('installed');
+    db.close();
   });
 });

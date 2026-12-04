@@ -13,15 +13,13 @@ export type EssentialAppId =
   | 'radmin-vpn'
   | 'vscode'
   | 'git'
-  | 'office-365'
   | 'riot-games'
   | 'java'
   | 'chatgpt'
   | 'claude'
   | 'opera-gx'
   | 'spotify'
-  | 'adobe-reader'
-  | 'whatsapp';
+  | 'adobe-reader';
 
 export type EssentialPackageSource = 'winget' | 'msstore';
 
@@ -44,6 +42,8 @@ export interface EssentialCatalogDefinition {
   wingetId: string;
   source: EssentialPackageSource;
   description: string;
+  /** Atraso opcional (ms) após o WinGet retornar para instaladores em 2 etapas (ex.: Adobe Reader MSI). */
+  postInstallDelayMs?: number;
 }
 
 export interface EssentialCatalogItem extends EssentialCatalogDefinition {

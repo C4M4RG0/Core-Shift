@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { runScriptJson } from '@core/security/powershell';
 import type { EssentialPackageSource } from '@shared/types/essentials';
 
 export interface WinGetAvailability {
@@ -35,6 +36,7 @@ export interface WinGetAdapter {
     source: EssentialPackageSource,
     onProgress?: (pct: number | null) => void
   ): Promise<WinGetInstallExecResult>;
+  findInInstalledInventory?(patterns: readonly RegExp[]): Promise<WinGetInstallCheck>;
 }
 
 let cachedWinGetExe: string | null = null;
@@ -129,6 +131,61 @@ export function extractWinGetProgressPct(chunk: string): number | null {
   return Number.isFinite(last) && last >= 0 && last <= 100 ? last : null;
 }
 
+export function parseWinGetListOutput(
+  stdout: string,
+  stderr: string,
+  exitCode: number,
+  wingetId: string
+): WinGetInstallCheck {
+  // Remove códigos ANSI e fragmentos de spinner separados por \r
+  const stripAnsi = (s: string) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+  const combined = stripAnsi(`${stdout}\n${stderr}`)
+    .split(/\r?\n/)
+    .map((line) => {
+      const parts = line.split('\r');
+      return parts[parts.length - 1] ?? '';
+    })
+    .join('\n');
+
+  const escaped = wingetId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const idLineRx = new RegExp(`^.*\\b${escaped}\\b.*$`, 'im');
+  let matchedLine = combined.match(idLineRx)?.[0];
+
+  // Suporta IDs longos truncados pelo WinGet com reticências ("Microsoft.VisualStudioCo…")
+  if (!matchedLine && wingetId.length >= 12) {
+    const prefix = wingetId.slice(0, 12).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const truncRx = new RegExp(`^.*${prefix}[^\\s]*….*$`, 'im');
+    matchedLine = combined.match(truncRx)?.[0];
+  }
+
+  if (exitCode === 0 && matchedLine) {
+    const verMatch =
+      matchedLine.match(new RegExp(`${escaped}\\s+([0-9][0-9A-Za-z._-]*)`, 'i')) ??
+      matchedLine.match(/…\s+([0-9][0-9A-Za-z._-]*)/);
+    return {
+      state: 'installed',
+      version: verMatch?.[1] ?? null
+    };
+  }
+
+  if (
+    /nenhum pacote instalado|no installed package found|no package found/i.test(combined) ||
+    exitCode === -1978335212
+  ) {
+    return { state: 'not-installed', version: null };
+  }
+
+  if (exitCode === 0 && !matchedLine) {
+    return { state: 'not-installed', version: null };
+  }
+
+  return {
+    state: 'inconclusive',
+    version: null,
+    detail: `Não foi possível confirmar se ${wingetId} já está instalado (código ${exitCode}).`
+  };
+}
+
 /**
  * Adaptador real do WinGet para o processo principal.
  * Executa sempre sem shell (`execFile`/`spawn` com vetor de argumentos) e
@@ -136,7 +193,7 @@ export function extractWinGetProgressPct(chunk: string): number | null {
  */
 export class SystemWinGetAdapter implements WinGetAdapter {
   async checkAvailability(): Promise<WinGetAvailability> {
-    const res = await execWinGet(['--version'], 10000);
+    const res = await execWinGet(['--version'], 15000);
     if (res.exitCode !== 0) {
       return {
         available: false,
@@ -149,39 +206,28 @@ export class SystemWinGetAdapter implements WinGetAdapter {
   }
 
   async isPackageInstalled(wingetId: string): Promise<WinGetInstallCheck> {
-    const res = await execWinGet(['list', '--id', wingetId, '--exact', '--disable-interactivity'], 25000);
-    const combined = `${res.stdout}\n${res.stderr}`;
+    const res = await execWinGet(
+      ['list', '--id', wingetId, '--exact', '--accept-source-agreements', '--disable-interactivity'],
+      60000
+    );
+    return parseWinGetListOutput(res.stdout, res.stderr, res.exitCode, wingetId);
+  }
 
-    // Verifica linha tabular contendo o ID exato
-    const escaped = wingetId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const idLineRx = new RegExp(`^.*\\b${escaped}\\b.*$`, 'im');
-    const matchedLine = combined.match(idLineRx)?.[0];
-
-    if (res.exitCode === 0 && matchedLine) {
-      const verMatch = matchedLine.match(new RegExp(`${escaped}\\s+([0-9][0-9A-Za-z._-]*)`, 'i'));
-      return {
-        state: 'installed',
-        version: verMatch?.[1] ?? null
-      };
-    }
-
-    // Mensagens padrão de "nenhum pacote instalado encontrado" (pt-BR / en-US)
-    if (
-      /nenhum pacote instalado|no installed package found|no package found/i.test(combined) ||
-      res.exitCode === -1978335212 /* APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND */
-    ) {
+  async findInInstalledInventory(patterns: readonly RegExp[]): Promise<WinGetInstallCheck> {
+    try {
+      const raw = await runScriptJson<{
+        apps: Array<{ name: string; displayName: string; version: string | null }>;
+      }>('apps-list', {}, 25000);
+      for (const app of raw.apps ?? []) {
+        const label = `${app.displayName ?? ''} ${app.name ?? ''}`.trim();
+        if (patterns.some((rx) => rx.test(app.displayName ?? '') || rx.test(app.name ?? '') || rx.test(label))) {
+          return { state: 'installed', version: app.version ?? null };
+        }
+      }
       return { state: 'not-installed', version: null };
+    } catch {
+      return { state: 'inconclusive', version: null };
     }
-
-    if (res.exitCode === 0 && !matchedLine) {
-      return { state: 'not-installed', version: null };
-    }
-
-    return {
-      state: 'inconclusive',
-      version: null,
-      detail: `Não foi possível confirmar se ${wingetId} já está instalado (código ${res.exitCode}).`
-    };
   }
 
   async checkPackageAvailable(
@@ -189,8 +235,17 @@ export class SystemWinGetAdapter implements WinGetAdapter {
     source: EssentialPackageSource
   ): Promise<WinGetPackageAvailability> {
     const res = await execWinGet(
-      ['show', '--id', wingetId, '--exact', '--source', source, '--disable-interactivity'],
-      25000
+      [
+        'show',
+        '--id',
+        wingetId,
+        '--exact',
+        '--source',
+        source,
+        '--accept-source-agreements',
+        '--disable-interactivity'
+      ],
+      60000
     );
     const combined = `${res.stdout}\n${res.stderr}`;
 

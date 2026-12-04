@@ -355,20 +355,18 @@ export const essentialAppIdSchema = z.enum([
   'radmin-vpn',
   'vscode',
   'git',
-  'office-365',
   'riot-games',
   'java',
   'chatgpt',
   'claude',
   'opera-gx',
   'spotify',
-  'adobe-reader',
-  'whatsapp'
+  'adobe-reader'
 ]);
 
 export const essentialsStartArgsSchema = z
   .object({
-    ids: z.array(essentialAppIdSchema).min(1).max(18),
+    ids: z.array(essentialAppIdSchema).min(1).max(16),
     confirmed: z.literal(true)
   })
   .strict();

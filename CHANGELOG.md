@@ -3,6 +3,14 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.3.4] - 2026-12-04
+
+### Corrigido
+- **Scanner pós-instalação de aplicativos essenciais** (`src/core/windows-mgmt/winget-adapter.ts`, `essentials-installer.ts`):
+  - Aumentado o timeout de `winget list`/`show` para 60s com `--accept-source-agreements`, limpeza de códigos ANSI/spinners `\r` e suporte a IDs truncados com reticências (`…`).
+  - Adicionado fallback rápido no inventário local (Registro `Uninstall` + `AppxPackage`) e nova tentativa curta pós-instalação (1,5s), eliminando falsos *"Resultado inconclusivo"* após instalações bem-sucedidas.
+- **Catálogo de essenciais** (`src/core/windows-mgmt/essentials-catalog.ts`): removidos **Microsoft 365 (Office)** (`Microsoft.Office`) e **WhatsApp** (`9NKSQGP7F2NH`) que travavam na fila de instalação (catálogo mantido com 16 pacotes verificados na fonte `winget`), e adicionado atraso de espera de 15s após o **Adobe Acrobat Reader** para concluir o instalador em segundo plano sem conflitar com o próximo item.
+
 ## [1.3.3] - 2026-12-04
 
 ### Adicionado
