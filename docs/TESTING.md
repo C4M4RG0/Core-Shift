@@ -12,6 +12,7 @@ Cobertura atual (v0.1.0):
 - **`tests/storage-and-monitor.test.ts`**: persistência atômica e recuperação de `settings.json`, operações e logs em SQLite nativo (`:memory:`), cálculo de utilização de CPU por núcleo e parser de plano de energia/build do Windows.
 - **`tests/reliability.test.ts`**: deduplicação de eventos repetidos, agrupamento de ocorrências, epistemologia sem causalidade inventada (Kernel-Power 41 / correlação temporal), resiliência a fontes indisponíveis e controle de privacidade na prévia de exportação.
 - **`tests/inventory.test.ts`**: migrações SQLite versionadas (`v2`), separação de `inventory_captures`, detecção de mudanças conhecidas entre duas capturas, exclusão local e proteção contra falsos positivos de remoção em massa durante leitura parcial.
+- **`tests/updates-drivers.test.ts`**: funcionamento offline sem catálogo externo, deduplicação WUA/QFE, validação de URL oficial na allowlist, comparação de versões de drivers e proximidade temporal com falhas sem inferência indevida de causalidade.
 
 ## 2. Verificação de tipos e compilação
 

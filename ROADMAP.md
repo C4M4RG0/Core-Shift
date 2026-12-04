@@ -17,7 +17,7 @@
 
 - [x] **A. Central de confiabilidade do Windows** (linha do tempo, agrupamento, filtros, correlações temporais e exportação com prévia — entregue em *Diagnóstico*)
 - [x] **B. Inventário do PC e detecção de mudanças externas** (migração SQLite v2 separada de snapshots, capturas manuais, diff e proteção contra leitura parcial — entregue em *Diagnóstico*)
-- [ ] **D. Histórico de atualizações e drivers** (KBs, drivers e proximidade temporal com falhas)
+- [x] **D. Histórico de atualizações e drivers** (KBs, drivers, comparação entre capturas e proximidade temporal com falhas — entregue em *Diagnóstico*)
 - [ ] **C. Histórico de bateria e suspensão** (desgaste, ciclos, suspensões/retomadas e tratamento explícito em desktops)
 - [ ] **E. Alertas locais configuráveis** (regras persistentes com duração mínima, cooldown e tratamento de sensor indisponível)
 - [ ] **F. Verificação das proteções do PC** (Secure Boot, TPM, criptografia de disco, firewall e proteção do Windows em modo leitura)

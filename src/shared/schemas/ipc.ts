@@ -137,3 +137,12 @@ export const inventoryDeleteArgsSchema = z
     id: inventoryCaptureIdSchema
   })
   .strict();
+
+export const updatesDriversQueryArgsSchema = z
+  .object({
+    maxUpdates: z.number().int().min(10).max(200).optional(),
+    maxDrivers: z.number().int().min(20).max(500).optional(),
+    failureWindowDays: z.number().int().min(1).max(30).optional()
+  })
+  .strict()
+  .optional();

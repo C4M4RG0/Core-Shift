@@ -1,4 +1,5 @@
 import type { DisplayInfo, GpuInfo, OsInfo, PhysicalDiskInfo, PowerPlanInfo, VolumeInfo } from './system';
+import type { DriverInventoryEntry } from './updates-drivers';
 
 /**
  * Tipos do Inventário do PC e Detecção de Mudanças Externas.
@@ -19,6 +20,8 @@ export interface InventorySnapshotData {
   powerPlan: PowerPlanInfo;
   gpus: Array<Pick<GpuInfo, 'name' | 'vendor' | 'driverVersion' | 'driverDate' | 'vramBytes' | 'pnpDeviceId' | 'status'>>;
   disks: PhysicalDiskInfo[];
+  /** Lista opcional de drivers instalados (presente nas capturas a partir do incremento D). */
+  drivers?: DriverInventoryEntry[];
   /** Indica se cada seção foi lida com sucesso — evita confundir falha de leitura com remoção em massa. */
   sectionHealth: Record<InventorySectionKey, SectionReadHealth>;
   warnings: string[];

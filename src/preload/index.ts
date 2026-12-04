@@ -11,6 +11,10 @@ import type {
   InventoryCaptureSummary,
   InventoryComparisonReport
 } from '@shared/types/inventory';
+import type {
+  DriverVersionDiff,
+  UpdatesDriversReport
+} from '@shared/types/updates-drivers';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
 async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
@@ -99,6 +103,16 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.inventoryCompare, { fromId, toId })),
     remove: (id: string): Promise<{ deleted: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.inventoryDelete, { id }))
+  },
+  updatesDrivers: {
+    query: (opts?: {
+      maxUpdates?: number;
+      maxDrivers?: number;
+      failureWindowDays?: number;
+    }): Promise<UpdatesDriversReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.updatesDriversQuery, opts)),
+    compareCaptures: (fromId: string, toId: string): Promise<DriverVersionDiff[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.updatesDriversCompare, { fromId, toId }))
   }
 } as const;
 

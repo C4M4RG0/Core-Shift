@@ -13,6 +13,7 @@ import type {
   SectionReadHealth
 } from '@shared/types/inventory';
 import type { CpuDetails, SystemInfo } from '@shared/types/system';
+import type { DriverInventoryEntry } from '@shared/types/updates-drivers';
 
 const SECTION_LABELS: Record<InventorySectionKey, string> = {
   os: 'Sistema operacional (Edição e Build)',
@@ -27,16 +28,18 @@ export class InventoryService {
   constructor(
     private readonly db: CoreDatabase,
     private readonly hardware: HardwareCollector,
-    private readonly logger?: AppLogger
+    private readonly logger?: AppLogger,
+    private readonly fetchDrivers?: () => Promise<DriverInventoryEntry[]>
   ) {}
 
   async captureManual(label?: string): Promise<InventoryCaptureSummary> {
-    const [sys, cpuDetails] = await Promise.all([
+    const [sys, cpuDetails, drivers] = await Promise.all([
       this.hardware.getSystemInfo(true),
-      this.hardware.getCpuDetails()
+      this.hardware.getCpuDetails(),
+      this.fetchDrivers ? this.fetchDrivers().catch(() => []) : Promise.resolve([])
     ]);
 
-    const record = buildInventoryCaptureRecord(sys, cpuDetails, label);
+    const record = buildInventoryCaptureRecord(sys, cpuDetails, label, drivers);
     this.db.insertInventoryCapture(record);
     this.logger?.info('inventory', `Captura manual registrada (${record.id})`, {
       label: record.label,
@@ -120,7 +123,8 @@ export function evaluateSectionHealth(
 export function buildInventoryCaptureRecord(
   sys: SystemInfo,
   cpuDetails: CpuDetails,
-  customLabel?: string
+  customLabel?: string,
+  drivers?: DriverInventoryEntry[]
 ): InventoryCaptureRecord {
   const capturedAt = Date.now();
   const sectionHealth = evaluateSectionHealth(sys, cpuDetails);
@@ -150,6 +154,7 @@ export function buildInventoryCaptureRecord(
       status: g.status
     })),
     disks: sys.disks,
+    drivers: drivers && drivers.length > 0 ? drivers : undefined,
     sectionHealth,
     warnings: sys.warnings
   };

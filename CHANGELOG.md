@@ -15,7 +15,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - Migrações SQLite versionadas (`schema_migrations`, versão 2) criando `inventory_captures` separada da tabela `snapshots` do motor de otimização.
   - Capturas manuais reutilizando `HardwareCollector` e `powercfg /getactivescheme`, comparação entre duas capturas com intervalo exato entre observações, atribuição de origem externa vs. CoreShift e exclusão local.
   - Proteção contra falsos positivos de remoção em massa quando ocorre leitura parcial (`sectionHealth` / `unverifiedSections`).
-- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`) e 6 novos testes unitários sintéticos (total: 24 testes).
+- **Histórico de atualizações e drivers** (aba em *Diagnóstico*, modo inventário / somente leitura):
+  - Consulta local via Windows Update Agent COM (`Microsoft.Update.Session`), `Win32_QuickFixEngineering` e `Win32_PnPSignedDriver` em `scripts/powershell/updates-drivers.ps1`.
+  - Lista cronológica de atualizações (KBs e resultados de instalação) com link oficial `support.microsoft.com` validado contra a allowlist externa.
+  - Inventário de drivers (dispositivo, classe, fabricante/provedor, versão, data, INF e assinatura) com comparação de versões entre capturas de inventário salvas.
+  - Cruzamento entre datas de instalação e linha do tempo de falhas rotulado estritamente como *proximidade temporal* (sem afirmar causalidade).
+- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`) e suíte expandida para 28 testes unitários.
 
 ## [0.1.0] - 2026-12-03
 

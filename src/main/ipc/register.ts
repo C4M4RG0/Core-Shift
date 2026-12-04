@@ -17,7 +17,8 @@ import {
   reliabilityExportArgsSchema,
   reliabilityQuerySchema,
   settingsPatchSchema,
-  simulateArgsSchema
+  simulateArgsSchema,
+  updatesDriversQueryArgsSchema
 } from '@shared/schemas/ipc';
 import type { AppInfo, IpcResult, ProcessResourceUsage } from '@shared/types/app';
 import type { SystemContext } from '@shared/types/optimization';
@@ -29,6 +30,7 @@ import type { SettingsStore } from '@core/storage/settings';
 import type { AppLogger } from '@core/storage/logger';
 import { formatReliabilityExport, type ReliabilityService } from '@core/diagnostics/reliability';
 import type { InventoryService } from '@core/diagnostics/inventory';
+import type { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -42,6 +44,7 @@ export interface IpcDeps {
   engine: OptimizationEngine;
   reliability: ReliabilityService;
   inventory: InventoryService;
+  updatesDrivers: UpdatesDriversService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -260,4 +263,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.inventoryDelete, inventoryDeleteArgsSchema, ({ id }) => ({
     deleted: deps.inventory.deleteCapture(id)
   }));
+
+  handle(IPC_INVOKE.updatesDriversQuery, updatesDriversQueryArgsSchema, (args) =>
+    deps.updatesDrivers.query(args)
+  );
+
+  handle(IPC_INVOKE.updatesDriversCompare, inventoryCompareArgsSchema, ({ fromId, toId }) =>
+    deps.updatesDrivers.compareCaptureDrivers(fromId, toId)
+  );
 }

@@ -9,6 +9,7 @@ import {
   GitCompare,
   Info,
   Layers,
+  Package,
   RefreshCw,
   ShieldAlert,
   Trash2
@@ -26,8 +27,9 @@ import type {
 } from '@shared/types/reliability';
 import { MetricCard } from '@renderer/components/MetricCard';
 import { formatDateTime, formatUptime } from '@renderer/lib/format';
+import { UpdatesDriversTab } from '@renderer/pages/UpdatesDriversTab';
 
-type DiagnosticsTab = 'reliability' | 'inventory';
+type DiagnosticsTab = 'reliability' | 'inventory' | 'updates';
 
 export function DiagnosticsPage() {
   const [tab, setTab] = useState<DiagnosticsTab>('reliability');
@@ -63,6 +65,19 @@ export function DiagnosticsPage() {
             <GitCompare className="w-3.5 h-3.5" />
             Inventário e mudanças externas
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('updates')}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: tab === 'updates' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'updates' ? 'var(--accent)' : 'var(--text-secondary)',
+              border: tab === 'updates' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            <Package className="w-3.5 h-3.5" />
+            Atualizações e drivers
+          </button>
         </div>
 
         <span className="text-[11px] text-[var(--text-muted)]">
@@ -70,7 +85,13 @@ export function DiagnosticsPage() {
         </span>
       </div>
 
-      {tab === 'reliability' ? <ReliabilityTab /> : <InventoryTab />}
+      {tab === 'reliability' ? (
+        <ReliabilityTab />
+      ) : tab === 'inventory' ? (
+        <InventoryTab />
+      ) : (
+        <UpdatesDriversTab />
+      )}
     </div>
   );
 }
