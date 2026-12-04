@@ -1,7 +1,7 @@
 {
   "name": "coreshift",
   "productName": "CoreShift",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "CoreShift — central de monitoramento, gerenciamento e otimização segura para Windows.",
   "author": "CoreShift",
   "license": "UNLICENSED",
@@ -21,7 +21,8 @@
     "icons": "node build/make-icon.mjs",
     "dist": "npm run icons && npm run build && electron-builder --win nsis --x64 --publish never",
     "dist:dir": "npm run build && electron-builder --win dir --x64 --publish never",
-    "checksums": "node scripts/checksums.mjs"
+    "checksums": "node scripts/checksums.mjs",
+    "verify:release": "node scripts/verify-release.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

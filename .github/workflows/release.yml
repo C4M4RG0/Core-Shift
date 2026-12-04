@@ -1,0 +1,48 @@
+name: Release — CoreShift
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    name: Build NSIS x64 e Checksums
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Typecheck e Testes
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Empacotar instalador NSIS x64
+        run: npm run dist
+
+      - name: Gerar e verificar SHA256SUMS.txt
+        run: |
+          npm run checksums
+          npm run verify:release
+
+      - name: Publicar rascunho de Release no GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            release/*/CoreShift-Setup-*-x64.exe
+            release/*/SHA256SUMS.txt

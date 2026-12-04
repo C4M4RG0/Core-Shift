@@ -48,10 +48,10 @@
 - [x] Ferramentas do sistema (atalhos oficiais, verificação de TRIM, SFC/DISM somente leitura e orientação segura de BIOS/XMP/EXPO/Resizable BAR)
 - [x] Benchmarks controlados (CPU single/multi-thread, memória RAM e armazenamento sequencial) com histórico SQLite v6 e comparação antes/depois
 
-## Versão 0.6.0 — Infraestrutura e Polimento
-- [ ] Pipeline completo de releases reproduzíveis e atualizações verificadas
-- [ ] Testes E2E de interface e integração
-- [ ] Otimização adicional de consumo de CPU e RAM
+## Versão 0.6.0 — Infraestrutura e Polimento (Concluída)
+- [x] Pipeline completo de CI e releases reproduzíveis (`.github/workflows/ci.yml`, `release.yml`, `scripts/verify-release.mjs` com validação SHA-256)
+- [x] Testes de integração e contratos estruturais (21/21 rotas, cobertura 100% IPC, migrações SQLite v1..v6 e integridade de release)
+- [x] Otimização de bundle, memória e resiliência (`React.lazy` + `<Suspense>`, code-splitting de vendors e `ErrorBoundary` por rota)
 
 ## Versão 1.0.0 — Primeira versão estável
 - [ ] Validação completa em Windows 10, Windows 11 e Windows 11 LTSC

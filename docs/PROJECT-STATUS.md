@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `0.5.0` (Rede e Internet, Ferramentas do Sistema e Benchmarks — todos os 21 módulos ativos)  
+> **Versão atual**: `0.6.0` (Infraestrutura CI/Release, code-splitting/lazy loading, ErrorBoundary e testes de integração)  
 > **Schema SQLite**: versão `6` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -29,7 +29,10 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - Detecção somente leitura nas 7 plataformas (Steam, Epic, Xbox, GOG, EA, Ubisoft, Battle.net), perfis por jogo em SQLite v5 (`game_profiles`), gravação da preferência oficial de GPU em `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, alternância de planos de energia com restauração em 1 clique e análise ao vivo de gargalos sem prometer FPS fictício.
 - **Versão 0.5.0 — Rede, Ferramentas e Benchmarks (21/21 módulos ativos)**:
   - Ativados os 3 módulos finais do menu lateral: **Rede e internet** (`NetworkService` + `network-info.ps1`, ping/jitter/perda, flush DNS, exportação com redação), **Ferramentas** (`ToolsService`, atalhos oficiais, TRIM via `fsutil`, SFC/DISM somente leitura e guia de BIOS) e **Benchmarks** (`BenchmarkService`, CPU ST/MT, RAM e armazenamento com histórico SQLite v6 e comparação antes/depois).
-  - **Testes automatizados**: 65 testes passando em 15 suítes.
+- **Versão 0.6.0 — Infraestrutura e Polimento**:
+  - Workflows GitHub Actions (`ci.yml`, `release.yml`) e verificador de integridade `scripts/verify-release.mjs` (`npm run verify:release`).
+  - Otimização de renderer com `React.lazy`, code-splitting (`vendor-react`, `vendor-charts`, `vendor-icons`) e `ErrorBoundary` por rota.
+  - **Testes automatizados**: 69 testes passando em 16 suítes (incluindo contratos de rotas/IPC e integridade de release em `tests/integration.test.ts`).
 
 ## 2. Limitações conhecidas da v0.1.0
 

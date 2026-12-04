@@ -1,26 +1,73 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AppShell } from '@renderer/layouts/AppShell';
 import { NAV_ITEMS, type RouteId } from '@renderer/lib/navigation';
 import { useAppStore } from '@renderer/stores/useAppStore';
+import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { OverviewPage } from '@renderer/pages/OverviewPage';
-import { OptimizationsPage } from '@renderer/pages/OptimizationsPage';
-import { CpuPage, GpuPage, MemoryPage, StoragePage } from '@renderer/pages/HardwarePages';
-import { HistoryPage } from '@renderer/pages/HistoryPage';
-import { SettingsPage } from '@renderer/pages/SettingsPage';
-import { DiagnosticsPage } from '@renderer/pages/DiagnosticsPage';
-import { PowerPage } from '@renderer/pages/PowerPage';
-import { GamingPage } from '@renderer/pages/GamingPage';
-import { NetworkPage } from '@renderer/pages/NetworkPage';
-import { ToolsPage } from '@renderer/pages/ToolsPage';
-import { BenchmarksPage } from '@renderer/pages/BenchmarksPage';
-import {
-  AppsPage,
-  CleanupPage,
-  ProcessesPage,
-  ServicesPage,
-  StartupPage
-} from '@renderer/pages/ManagementPages';
 import { UnavailablePage } from '@renderer/pages/UnavailablePage';
+
+const OptimizationsPage = lazy(() =>
+  import('@renderer/pages/OptimizationsPage').then((m) => ({ default: m.OptimizationsPage }))
+);
+const GamingPage = lazy(() =>
+  import('@renderer/pages/GamingPage').then((m) => ({ default: m.GamingPage }))
+);
+const CpuPage = lazy(() =>
+  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.CpuPage }))
+);
+const GpuPage = lazy(() =>
+  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.GpuPage }))
+);
+const MemoryPage = lazy(() =>
+  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.MemoryPage }))
+);
+const StoragePage = lazy(() =>
+  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.StoragePage }))
+);
+const NetworkPage = lazy(() =>
+  import('@renderer/pages/NetworkPage').then((m) => ({ default: m.NetworkPage }))
+);
+const ProcessesPage = lazy(() =>
+  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.ProcessesPage }))
+);
+const ServicesPage = lazy(() =>
+  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.ServicesPage }))
+);
+const StartupPage = lazy(() =>
+  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.StartupPage }))
+);
+const AppsPage = lazy(() =>
+  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.AppsPage }))
+);
+const CleanupPage = lazy(() =>
+  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.CleanupPage }))
+);
+const PowerPage = lazy(() =>
+  import('@renderer/pages/PowerPage').then((m) => ({ default: m.PowerPage }))
+);
+const ToolsPage = lazy(() =>
+  import('@renderer/pages/ToolsPage').then((m) => ({ default: m.ToolsPage }))
+);
+const DiagnosticsPage = lazy(() =>
+  import('@renderer/pages/DiagnosticsPage').then((m) => ({ default: m.DiagnosticsPage }))
+);
+const BenchmarksPage = lazy(() =>
+  import('@renderer/pages/BenchmarksPage').then((m) => ({ default: m.BenchmarksPage }))
+);
+const HistoryPage = lazy(() =>
+  import('@renderer/pages/HistoryPage').then((m) => ({ default: m.HistoryPage }))
+);
+const SettingsPage = lazy(() =>
+  import('@renderer/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+function PageLoadingFallback() {
+  return (
+    <div className="max-w-[1440px] mx-auto py-12 text-center text-xs text-[var(--text-muted)]">
+      Carregando módulo...
+    </div>
+  );
+}
 
 export function App() {
   const route = useAppStore((s) => s.route);
@@ -68,7 +115,12 @@ export function App() {
       case 'gaming':
         return <GamingPage />;
       case 'privacy':
-        return <OptimizationsPage defaultCategories={['privacy', 'suggestions', 'search']} titleOverride="Central de Privacidade e Sugestões" />;
+        return (
+          <OptimizationsPage
+            defaultCategories={['privacy', 'suggestions', 'search']}
+            titleOverride="Central de Privacidade e Sugestões"
+          />
+        );
       case 'cpu':
         return <CpuPage />;
       case 'gpu':
@@ -108,5 +160,11 @@ export function App() {
     }
   };
 
-  return <AppShell>{renderPage()}</AppShell>;
+  return (
+    <AppShell>
+      <ErrorBoundary resetKey={route} onGoHome={() => setRoute('overview')}>
+        <Suspense fallback={<PageLoadingFallback />}>{renderPage()}</Suspense>
+      </ErrorBoundary>
+    </AppShell>
+  );
 }

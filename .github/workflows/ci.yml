@@ -6,43 +6,33 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
-    name: Typecheck, Testes e Build (Windows x64)
+    name: Typecheck, Testes e Build (Windows)
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: npm
+          node-version: '24'
+          cache: 'npm'
 
       - name: Instalar dependências
         run: npm ci
 
-      - name: Verificar tipos TypeScript
+      - name: Verificação de tipos
         run: npm run typecheck
 
-      - name: Executar testes automatizados
+      - name: Testes automatizados (Vitest)
         run: npm test
 
-      - name: Gerar ícones e compilar aplicativo
+      - name: Compilar ícones e bundle de produção
         run: |
           npm run icons
           npm run build
-
-      - name: Gerar instalador NSIS
-        run: |
-          npx electron-builder --win nsis --x64 --publish never
-          npm run checksums
-
-      - name: Enviar artefatos de build
-        uses: actions/upload-artifact@v4
-        with:
-          name: coreshift-win-x64
-          path: |
-            release/*/CoreShift-Setup-*-x64.exe
-            release/*/SHA256SUMS.txt

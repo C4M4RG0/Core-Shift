@@ -3,6 +3,20 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.6.0] - 2026-12-04
+
+### Adicionado
+- **Pipelines CI e Release reproduzíveis** (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/verify-release.mjs`):
+  - Validação automatizada em `windows-latest` (`npm ci`, `typecheck`, `test`, `icons`, `build`) a cada push/PR na `main`.
+  - Workflow de release por tag `v*.*.*` com empacotamento NSIS x64, geração de `SHA256SUMS.txt` e verificação automática de integridade via `npm run verify:release`.
+- **Otimização de bundle, carregamento e resiliência da interface**:
+  - `React.lazy` + `<Suspense>` para carregamento sob demanda das páginas secundárias em `src/renderer/App.tsx` (mantendo *Visão geral* instantânea).
+  - Code-splitting no `electron.vite.config.ts` separando `vendor-react`, `vendor-charts` (Recharts) e `vendor-icons` (Lucide) em chunks dedicados.
+  - `ErrorBoundary` (`src/renderer/components/ErrorBoundary.tsx`) isolando falhas inesperadas por rota com recuperação imediata sem fechar o aplicativo.
+- **Testes de integração e contratos estruturais** (`tests/integration.test.ts`):
+  - Garante 21/21 módulos ativos com IDs únicos, 100% dos canais `IPC_INVOKE` cobertos por handlers em `register.ts`, idempotência das migrações SQLite v1..v6 e validação de `SHA256SUMS.txt` contra adulteração.
+  - Suíte expandida para **69 testes automatizados** em 16 arquivos.
+
 ## [0.5.0] - 2026-12-04
 
 ### Adicionado
