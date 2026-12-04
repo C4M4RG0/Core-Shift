@@ -30,13 +30,19 @@ export const IPC_INVOKE = {
   inventoryDelete: 'inventory:delete',
   updatesDriversQuery: 'updates-drivers:query',
   updatesDriversCompare: 'updates-drivers:compare',
-  batterySleepQuery: 'battery-sleep:query'
+  batterySleepQuery: 'battery-sleep:query',
+  alertsList: 'alerts:list',
+  alertsSaveRule: 'alerts:save-rule',
+  alertsToggleRule: 'alerts:toggle-rule',
+  alertsDeleteRule: 'alerts:delete-rule',
+  alertsClearEvents: 'alerts:clear-events'
 } as const;
 
 export const IPC_EVENTS = {
   monitorSample: 'monitor:sample',
   settingsChanged: 'settings:changed',
-  navigate: 'app:navigate'
+  navigate: 'app:navigate',
+  alertEvent: 'alerts:event'
 } as const;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE)[keyof typeof IPC_INVOKE];

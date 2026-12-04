@@ -28,7 +28,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   closeToTray: true,
   startMinimized: false,
-  reducedMotion: false
+  reducedMotion: false,
+  backgroundAlertsEnabled: false
 };
 
 /** Domínios que podem ser abertos no navegador externo (referências técnicas). */

@@ -7,6 +7,7 @@ import type {
   InventorySnapshotData
 } from '@shared/types/inventory';
 import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
+import type { AlertEventRecord, AlertMetricKind, AlertRule } from '@shared/types/alerts';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -105,6 +106,40 @@ const MIGRATIONS: readonly Migration[] = [
           health_pct REAL
         );
         CREATE INDEX IF NOT EXISTS idx_battery_samples_ts ON battery_samples(ts DESC);
+      `);
+    }
+  },
+  {
+    version: 4,
+    name: 'local_alerts_tables',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS alert_rules (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          metric TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 0,
+          threshold REAL NOT NULL,
+          min_duration_sec INTEGER NOT NULL,
+          cooldown_sec INTEGER NOT NULL,
+          target TEXT,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS alert_events (
+          id TEXT PRIMARY KEY,
+          rule_id TEXT NOT NULL,
+          rule_name TEXT NOT NULL,
+          metric TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          ts INTEGER NOT NULL,
+          observed_value REAL NOT NULL,
+          threshold REAL NOT NULL,
+          unit TEXT NOT NULL,
+          duration_sec INTEGER NOT NULL,
+          evidence_summary TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_alert_events_ts ON alert_events(ts DESC);
       `);
     }
   }
@@ -462,6 +497,146 @@ export class CoreDatabase {
       cycleCount: r.cycle_count,
       healthPct: r.health_pct
     }));
+  }
+
+  // ---------------- Alertas Locais (v4) ----------------
+
+  listAlertRules(): AlertRule[] {
+    if (!this.db) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, metric, enabled, threshold, min_duration_sec, cooldown_sec, target, created_at
+         FROM alert_rules
+         ORDER BY created_at ASC`
+      )
+      .all() as Array<{
+      id: string;
+      name: string;
+      metric: AlertMetricKind;
+      enabled: number;
+      threshold: number;
+      min_duration_sec: number;
+      cooldown_sec: number;
+      target: string | null;
+      created_at: number;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      metric: r.metric,
+      enabled: Boolean(r.enabled),
+      threshold: r.threshold,
+      minDurationSec: r.min_duration_sec,
+      cooldownSec: r.cooldown_sec,
+      target: r.target,
+      createdAt: r.created_at
+    }));
+  }
+
+  upsertAlertRule(rule: AlertRule): void {
+    if (!this.db) throw new Error('Banco SQLite indisponível.');
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO alert_rules (
+          id, name, metric, enabled, threshold, min_duration_sec, cooldown_sec, target, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        rule.id,
+        rule.name.slice(0, 120),
+        rule.metric,
+        rule.enabled ? 1 : 0,
+        rule.threshold,
+        rule.minDurationSec,
+        rule.cooldownSec,
+        rule.target,
+        rule.createdAt
+      );
+  }
+
+  deleteAlertRule(id: string): boolean {
+    if (!this.db) return false;
+    const exists = this.db.prepare('SELECT id FROM alert_rules WHERE id = ?').get(id);
+    if (!exists) return false;
+    this.db.prepare('DELETE FROM alert_rules WHERE id = ?').run(id);
+    return true;
+  }
+
+  insertAlertEvent(event: AlertEventRecord): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO alert_events (
+            id, rule_id, rule_name, metric, kind, ts, observed_value, threshold, unit, duration_sec, evidence_summary
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          event.id,
+          event.ruleId,
+          event.ruleName.slice(0, 120),
+          event.metric,
+          event.kind,
+          event.ts,
+          event.observedValue,
+          event.threshold,
+          event.unit,
+          event.durationSec,
+          event.evidenceSummary.slice(0, 1024)
+        );
+      this.db.exec('DELETE FROM alert_events WHERE id NOT IN (SELECT id FROM alert_events ORDER BY ts DESC LIMIT 500)');
+    } catch {
+      // ignore
+    }
+  }
+
+  listAlertEvents(limit = 100): AlertEventRecord[] {
+    if (!this.db) return [];
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 500);
+    const rows = this.db
+      .prepare(
+        `SELECT id, rule_id, rule_name, metric, kind, ts, observed_value, threshold, unit, duration_sec, evidence_summary
+         FROM alert_events
+         ORDER BY ts DESC
+         LIMIT ?`
+      )
+      .all(safeLimit) as Array<{
+      id: string;
+      rule_id: string;
+      rule_name: string;
+      metric: AlertMetricKind;
+      kind: 'triggered' | 'resolved';
+      ts: number;
+      observed_value: number;
+      threshold: number;
+      unit: string;
+      duration_sec: number;
+      evidence_summary: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      ruleId: r.rule_id,
+      ruleName: r.rule_name,
+      metric: r.metric,
+      kind: r.kind,
+      ts: r.ts,
+      observedValue: r.observed_value,
+      threshold: r.threshold,
+      unit: r.unit,
+      durationSec: r.duration_sec,
+      evidenceSummary: r.evidence_summary
+    }));
+  }
+
+  clearAlertEvents(): void {
+    if (!this.db) return;
+    try {
+      this.db.exec('DELETE FROM alert_events');
+    } catch {
+      // ignore
+    }
   }
 
   close(): void {

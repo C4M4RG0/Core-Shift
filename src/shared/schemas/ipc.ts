@@ -38,7 +38,8 @@ export const settingsPatchSchema = z
     sidebarCollapsed: z.boolean(),
     closeToTray: z.boolean(),
     startMinimized: z.boolean(),
-    reducedMotion: z.boolean()
+    reducedMotion: z.boolean(),
+    backgroundAlertsEnabled: z.boolean()
   })
   .partial()
   .strict();
@@ -54,7 +55,8 @@ export const settingsFileSchema = z
     sidebarCollapsed: z.boolean(),
     closeToTray: z.boolean(),
     startMinimized: z.boolean(),
-    reducedMotion: z.boolean()
+    reducedMotion: z.boolean(),
+    backgroundAlertsEnabled: z.boolean()
   })
   .strict();
 
@@ -153,3 +155,40 @@ export const batterySleepQueryArgsSchema = z
   })
   .strict()
   .optional();
+
+export const alertRuleIdSchema = z
+  .string()
+  .min(3)
+  .max(96)
+  .regex(/^rule-[a-zA-Z0-9-]+$/, 'ID de regra inválido');
+
+export const alertRuleInputSchema = z
+  .object({
+    id: alertRuleIdSchema.optional(),
+    name: z.string().min(2).max(120),
+    metric: z.enum(['memory_pct', 'cpu_pct', 'disk_free_gb', 'thermal_c', 'reliability_failures']),
+    enabled: z.boolean(),
+    threshold: z.number().min(0).max(100000),
+    minDurationSec: z.number().int().min(5).max(3600),
+    cooldownSec: z.number().int().min(30).max(86400),
+    target: z
+      .string()
+      .max(16)
+      .regex(/^[A-Za-z]:$/, 'Volume inválido (ex.: C:)')
+      .nullable()
+      .optional()
+  })
+  .strict();
+
+export const alertToggleArgsSchema = z
+  .object({
+    id: alertRuleIdSchema,
+    enabled: z.boolean()
+  })
+  .strict();
+
+export const alertDeleteArgsSchema = z
+  .object({
+    id: alertRuleIdSchema
+  })
+  .strict();

@@ -11,6 +11,7 @@ export interface AppSettings {
   closeToTray: boolean;
   startMinimized: boolean;
   reducedMotion: boolean;
+  backgroundAlertsEnabled: boolean;
 }
 
 export interface AppInfo {

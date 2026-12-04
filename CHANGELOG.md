@@ -25,7 +25,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - Consulta somente leitura via `Win32_Battery`, `root/wmi` (`BatteryStaticData`, `BatteryFullChargedCapacity`, `BatteryCycleCount`, `BatteryStatus`) e eventos `Kernel-Power` (42/107/506/507) / `Power-Troubleshooter` (1) em `scripts/powershell/battery-sleep.ps1`.
   - Tratamento separado para desktops sem bateria, dados ausentes, zero inválido e troca de bateria; percentuais de desgaste exibidos apenas quando todas as leituras necessárias são válidas.
   - Pareamento de sessões de suspensão/retomada (S3 e Modern Standby) com extração de fonte de ativação (`pt-BR` e `en-US`).
-- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`) e suíte expandida para 33 testes unitários.
+- **Alertas locais configuráveis** (aba *Alertas locais* em *Diagnóstico*, integrado à bandeja e *Configurações*):
+  - Migração SQLite v4 (`alert_rules` e `alert_events`, com retenção de 500 eventos).
+  - Motor determinístico (`AlertEvaluator` + `AlertsService`) reaproveitando as amostras do `SystemMonitor` para regras de RAM, CPU, espaço livre em disco, temperatura ACPI e repetição de falhas do Windows em 24h.
+  - Duração mínima contínua (evita disparos por picos isolados), cooldown entre repetições, detecção de recuperação (`resolved`) e estado explícito de `sensor-unavailable` quando não há leitura.
+  - Ativação explícita de notificações em segundo plano (`backgroundAlertsEnabled: false` por padrão), sincronizada entre *Diagnóstico > Alertas locais*, *Configurações* e o menu da bandeja do sistema.
+- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`, `alerts:*`) e suíte expandida para 37 testes unitários.
 
 ## [0.1.0] - 2026-12-03
 

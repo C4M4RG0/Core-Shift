@@ -177,6 +177,13 @@ export function SettingsPage() {
           checked={settings.startMinimized}
           onChange={(v) => void updateSettings({ startMinimized: v })}
         />
+
+        <ToggleRow
+          title="Alertas em segundo plano"
+          description="Exibe notificações do Windows para regras persistentes em Diagnóstico > Alertas locais."
+          checked={settings.backgroundAlertsEnabled}
+          onChange={(v) => void updateSettings({ backgroundAlertsEnabled: v })}
+        />
       </section>
 
       {/* Consumo do próprio CoreShift & Sobre */}

@@ -1,4 +1,4 @@
-﻿# CoreShift - saude da bateria e historico de suspensao/retomada (SOMENTE LEITURA)
+# CoreShift - saude da bateria e historico de suspensao/retomada (SOMENTE LEITURA)
 # Fontes documentadas:
 #  1. Win32_Battery (root/cimv2)
 #  2. BatteryStaticData / BatteryFullChargedCapacity / BatteryCycleCount / BatteryStatus (root/wmi)

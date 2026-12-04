@@ -16,6 +16,7 @@ import type {
   UpdatesDriversReport
 } from '@shared/types/updates-drivers';
 import type { BatterySleepReport } from '@shared/types/battery-sleep';
+import type { AlertEventRecord, AlertRule, AlertRuleInput, AlertsSnapshot } from '@shared/types/alerts';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
 async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
@@ -118,6 +119,22 @@ const api = {
   batterySleep: {
     query: (days?: number): Promise<BatterySleepReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.batterySleepQuery, days ? { days } : undefined))
+  },
+  alerts: {
+    list: (): Promise<AlertsSnapshot> => unwrap(ipcRenderer.invoke(IPC_INVOKE.alertsList)),
+    saveRule: (input: AlertRuleInput): Promise<AlertRule> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.alertsSaveRule, input)),
+    toggleRule: (id: string, enabled: boolean): Promise<AlertRule> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.alertsToggleRule, { id, enabled })),
+    deleteRule: (id: string): Promise<{ deleted: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.alertsDeleteRule, { id })),
+    clearEvents: (): Promise<{ cleared: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.alertsClearEvents)),
+    onEvent: (handler: (ev: AlertEventRecord) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, ev: AlertEventRecord) => handler(ev);
+      ipcRenderer.on(IPC_EVENTS.alertEvent, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.alertEvent, listener);
+    }
   }
 } as const;
 

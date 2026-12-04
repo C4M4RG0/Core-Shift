@@ -8,6 +8,8 @@ export interface TrayOptions {
   onNavigate: (route: string) => void;
   getAutostart: () => boolean;
   onToggleAutostart: (enabled: boolean) => void;
+  getBackgroundAlerts: () => boolean;
+  onToggleBackgroundAlerts: (enabled: boolean) => void;
   onQuit: () => void;
 }
 
@@ -33,9 +35,19 @@ export class AppTray {
       { label: `Abrir ${APP_NAME}`, click: () => this.opts.onShow() },
       { type: 'separator' },
       { label: 'Visão geral', click: () => { this.opts.onShow(); this.opts.onNavigate('overview'); } },
+      { label: 'Diagnóstico e Alertas', click: () => { this.opts.onShow(); this.opts.onNavigate('diagnostics'); } },
       { label: 'Otimizações (Simulação)', click: () => { this.opts.onShow(); this.opts.onNavigate('optimizations'); } },
       { label: 'Configurações', click: () => { this.opts.onShow(); this.opts.onNavigate('settings'); } },
       { type: 'separator' },
+      {
+        label: 'Alertas em segundo plano',
+        type: 'checkbox',
+        checked: this.opts.getBackgroundAlerts(),
+        click: (item) => {
+          this.opts.onToggleBackgroundAlerts(item.checked);
+          this.refreshMenu();
+        }
+      },
       {
         label: 'Iniciar com o Windows',
         type: 'checkbox',

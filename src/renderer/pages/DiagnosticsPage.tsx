@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   Camera,
   Check,
   Clock,
@@ -28,8 +29,9 @@ import type {
 import { MetricCard } from '@renderer/components/MetricCard';
 import { formatDateTime, formatUptime } from '@renderer/lib/format';
 import { UpdatesDriversTab } from '@renderer/pages/UpdatesDriversTab';
+import { AlertsTab } from '@renderer/pages/AlertsTab';
 
-type DiagnosticsTab = 'reliability' | 'inventory' | 'updates';
+type DiagnosticsTab = 'reliability' | 'inventory' | 'updates' | 'alerts';
 
 export function DiagnosticsPage() {
   const [tab, setTab] = useState<DiagnosticsTab>('reliability');
@@ -78,6 +80,19 @@ export function DiagnosticsPage() {
             <Package className="w-3.5 h-3.5" />
             Atualizações e drivers
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('alerts')}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: tab === 'alerts' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'alerts' ? 'var(--accent)' : 'var(--text-secondary)',
+              border: tab === 'alerts' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            Alertas locais
+          </button>
         </div>
 
         <span className="text-[11px] text-[var(--text-muted)]">
@@ -89,8 +104,10 @@ export function DiagnosticsPage() {
         <ReliabilityTab />
       ) : tab === 'inventory' ? (
         <InventoryTab />
-      ) : (
+      ) : tab === 'updates' ? (
         <UpdatesDriversTab />
+      ) : (
+        <AlertsTab />
       )}
     </div>
   );

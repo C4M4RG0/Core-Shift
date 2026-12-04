@@ -4,6 +4,9 @@ import { dirname } from 'node:path';
 import type { z } from 'zod';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
 import {
+  alertDeleteArgsSchema,
+  alertRuleInputSchema,
+  alertToggleArgsSchema,
   autostartArgsSchema,
   batterySleepQueryArgsSchema,
   detectArgsSchema,
@@ -33,6 +36,7 @@ import { formatReliabilityExport, type ReliabilityService } from '@core/diagnost
 import type { InventoryService } from '@core/diagnostics/inventory';
 import type { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import type { BatterySleepService } from '@core/diagnostics/battery-sleep';
+import type { AlertsService } from '@core/diagnostics/alerts-engine';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -48,6 +52,7 @@ export interface IpcDeps {
   inventory: InventoryService;
   updatesDrivers: UpdatesDriversService;
   batterySleep: BatterySleepService;
+  alerts: AlertsService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -278,4 +283,17 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.batterySleepQuery, batterySleepQueryArgsSchema, (args) =>
     deps.batterySleep.query(args?.days ?? 14)
   );
+
+  handle(IPC_INVOKE.alertsList, emptyArgsSchema, () => deps.alerts.getSnapshot());
+  handle(IPC_INVOKE.alertsSaveRule, alertRuleInputSchema, (input) => deps.alerts.saveRule(input));
+  handle(IPC_INVOKE.alertsToggleRule, alertToggleArgsSchema, ({ id, enabled }) =>
+    deps.alerts.toggleRule(id, enabled)
+  );
+  handle(IPC_INVOKE.alertsDeleteRule, alertDeleteArgsSchema, ({ id }) => ({
+    deleted: deps.alerts.deleteRule(id)
+  }));
+  handle(IPC_INVOKE.alertsClearEvents, emptyArgsSchema, () => {
+    deps.alerts.clearEvents();
+    return { cleared: true };
+  });
 }

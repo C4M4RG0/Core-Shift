@@ -1,4 +1,4 @@
-import { app, protocol, screen, session, type BrowserWindow } from 'electron';
+import { app, Notification, protocol, screen, session, type BrowserWindow } from 'electron';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { APP_ID, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
@@ -15,6 +15,7 @@ import { ReliabilityService } from '@core/diagnostics/reliability';
 import { InventoryService } from '@core/diagnostics/inventory';
 import { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import { BatterySleepService } from '@core/diagnostics/battery-sleep';
+import { AlertsService } from '@core/diagnostics/alerts-engine';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -50,6 +51,7 @@ let appTray: AppTray | null = null;
 let isQuitting = false;
 let db: CoreDatabase | null = null;
 let monitor: SystemMonitor | null = null;
+let alertsService: AlertsService | null = null;
 
 function getDisplays(): DisplayInfo[] {
   const primaryId = screen.getPrimaryDisplay().id;
@@ -156,6 +158,32 @@ app.whenReady().then(() => {
   const updatesDrivers = new UpdatesDriversService(undefined, reliability, db, logger);
   const inventory = new InventoryService(db, hardware, logger, () => updatesDrivers.fetchDriversOnly(250));
   const batterySleep = new BatterySleepService(undefined, hardware, db, logger);
+  alertsService = new AlertsService(
+    db,
+    settings,
+    monitor,
+    hardware,
+    reliability,
+    (ev, backgroundAllowed) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.alertEvent, ev);
+      }
+      if (backgroundAllowed && Notification.isSupported()) {
+        try {
+          new Notification({
+            title:
+              ev.kind === 'triggered'
+                ? `${APP_NAME} — Alerta: ${ev.ruleName}`
+                : `${APP_NAME} — Recuperado: ${ev.ruleName}`,
+            body: ev.evidenceSummary
+          }).show();
+        } catch {
+          // ignore
+        }
+      }
+    },
+    logger
+  );
 
   registerIpcHandlers({
     getMainWindow: () => mainWindow,
@@ -170,6 +198,7 @@ app.whenReady().then(() => {
     inventory,
     updatesDrivers,
     batterySleep,
+    alerts: alertsService,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => appTray?.refreshMenu(),
@@ -195,6 +224,7 @@ app.whenReady().then(() => {
     }
   });
   monitor.start();
+  alertsService.start();
 
   // Pré-aquece o inventário de hardware sem bloquear a abertura da janela
   void hardware.getSystemInfo(false);
@@ -209,6 +239,13 @@ app.whenReady().then(() => {
     },
     getAutostart,
     onToggleAutostart: (enabled) => setAutostart(enabled),
+    getBackgroundAlerts: () => settings.get().backgroundAlertsEnabled,
+    onToggleBackgroundAlerts: (enabled) => {
+      const updated = settings.update({ backgroundAlertsEnabled: enabled });
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.settingsChanged, updated);
+      }
+    },
     onQuit: () => {
       isQuitting = true;
       app.quit();
@@ -227,6 +264,7 @@ app.on('before-quit', () => {
 });
 
 app.on('will-quit', () => {
+  alertsService?.stop();
   monitor?.stop();
   appTray?.destroy();
   db?.close();
