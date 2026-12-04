@@ -1,5 +1,4 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface WinGetAvailability {
@@ -37,31 +36,27 @@ export interface WinGetAdapter {
   ): Promise<WinGetInstallExecResult>;
 }
 
-function resolveWinGetExecutable(): string | null {
-  if (process.platform !== 'win32') return null;
+let cachedWinGetExe: string | null = null;
+
+function getWinGetCandidates(): string[] {
+  if (process.platform !== 'win32') return [];
   const candidates: string[] = [];
+  if (cachedWinGetExe) candidates.push(cachedWinGetExe);
   if (process.env.LOCALAPPDATA) {
-    candidates.push(join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe'));
+    const aliasPath = join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe');
+    if (!candidates.includes(aliasPath)) candidates.push(aliasPath);
   }
-  if (process.env.ProgramFiles) {
-    candidates.push(join(process.env.ProgramFiles, 'WindowsApps', 'winget.exe'));
+  if (!candidates.includes('winget.exe')) {
+    candidates.push('winget.exe');
   }
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
-  return null;
+  return candidates;
 }
 
-function execWinGet(args: readonly string[], timeoutMs = 25000): Promise<WinGetInstallExecResult> {
-  const exe = resolveWinGetExecutable();
-  if (!exe) {
-    return Promise.resolve({
-      exitCode: -1,
-      stdout: '',
-      stderr: 'WinGet não encontrado neste computador.'
-    });
-  }
-
+function execSingleWinGet(
+  exe: string,
+  args: readonly string[],
+  timeoutMs: number
+): Promise<WinGetInstallExecResult & { enoent?: boolean }> {
   return new Promise((resolve) => {
     execFile(
       exe,
@@ -76,10 +71,18 @@ function execWinGet(args: readonly string[], timeoutMs = 25000): Promise<WinGetI
         const out = String(stdout ?? '');
         const errText = String(stderr ?? '');
         if (!err) {
+          cachedWinGetExe = exe;
           resolve({ exitCode: 0, stdout: out, stderr: errText });
           return;
         }
-        const code = typeof (err as { code?: unknown }).code === 'number' ? Number((err as { code: number }).code) : 1;
+        const errCode = (err as { code?: unknown }).code;
+        if (errCode === 'ENOENT') {
+          resolve({ exitCode: -1, stdout: out, stderr: errText || err.message, enoent: true });
+          return;
+        }
+        // O executável foi encontrado e executado (mesmo que o comando tenha retornado código != 0)
+        cachedWinGetExe = exe;
+        const code = typeof errCode === 'number' ? errCode : 1;
         resolve({
           exitCode: code,
           stdout: out,
@@ -88,6 +91,33 @@ function execWinGet(args: readonly string[], timeoutMs = 25000): Promise<WinGetI
       }
     );
   });
+}
+
+async function execWinGet(args: readonly string[], timeoutMs = 25000): Promise<WinGetInstallExecResult> {
+  const candidates = getWinGetCandidates();
+  if (candidates.length === 0) {
+    return {
+      exitCode: -1,
+      stdout: '',
+      stderr: 'WinGet disponível apenas no Windows.'
+    };
+  }
+
+  let lastRes: WinGetInstallExecResult = {
+    exitCode: -1,
+    stdout: '',
+    stderr: 'WinGet não encontrado neste computador.'
+  };
+
+  for (const exe of candidates) {
+    const res = await execSingleWinGet(exe, args, timeoutMs);
+    if (!res.enoent) {
+      return { exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr };
+    }
+    lastRes = { exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr };
+  }
+
+  return lastRes;
 }
 
 export function extractWinGetProgressPct(chunk: string): number | null {
@@ -105,14 +135,6 @@ export function extractWinGetProgressPct(chunk: string): number | null {
  */
 export class SystemWinGetAdapter implements WinGetAdapter {
   async checkAvailability(): Promise<WinGetAvailability> {
-    const exe = resolveWinGetExecutable();
-    if (!exe) {
-      return {
-        available: false,
-        version: null,
-        error: 'Instalador de Aplicativo (WinGet) não encontrado.'
-      };
-    }
     const res = await execWinGet(['--version'], 10000);
     if (res.exitCode !== 0) {
       return {
@@ -196,7 +218,10 @@ export class SystemWinGetAdapter implements WinGetAdapter {
     source: 'winget',
     onProgress?: (pct: number | null) => void
   ): Promise<WinGetInstallExecResult> {
-    const exe = resolveWinGetExecutable();
+    if (!cachedWinGetExe) {
+      await this.checkAvailability();
+    }
+    const exe = cachedWinGetExe ?? getWinGetCandidates()[0] ?? null;
     if (!exe) {
       return { exitCode: -1, stdout: '', stderr: 'WinGet não encontrado neste computador.' };
     }

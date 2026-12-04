@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 /** Domínios que podem ser abertos no navegador externo (referências técnicas). */
 export const EXTERNAL_URL_ALLOWLIST = [
+  'apps.microsoft.com',
   'learn.microsoft.com',
   'support.microsoft.com',
   'devblogs.microsoft.com',

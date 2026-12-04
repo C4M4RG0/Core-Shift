@@ -3,6 +3,12 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.1.1] - 2026-12-04
+
+### Corrigido
+- **Detecção do WinGet (App Execution Alias)** (`src/core/windows-mgmt/winget-adapter.ts`): removido o uso de `fs.existsSync()` em `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe` (que retornava `false` no Node.js para reparse points de 0 bytes), passando a validar o executável diretamente via `execFile` sem shell.
+- **Link oficial da Microsoft Store** (`src/shared/constants/app.ts`): adicionado `apps.microsoft.com` à `EXTERNAL_URL_ALLOWLIST` para permitir a abertura do botão *Obter Instalador de Aplicativo (Microsoft)*.
+
 ## [1.1.0] - 2026-12-04
 
 ### Adicionado

@@ -18,6 +18,7 @@ import {
   type WinGetPackageAvailability
 } from '@core/windows-mgmt/winget-adapter';
 import { essentialsStartArgsSchema } from '@shared/schemas/ipc';
+import { isAllowedExternalUrl } from '@main/security/policy';
 
 class MockWinGetAdapter implements WinGetAdapter {
   available = true;
@@ -110,6 +111,7 @@ describe('Instalar aplicativos essenciais via WinGet', () => {
     const rep = await svc.getCatalogStatus();
     expect(rep.wingetAvailable).toBe(false);
     expect(rep.wingetInstallUrl).toBe(WINGET_OFFICIAL_URL);
+    expect(isAllowedExternalUrl(rep.wingetInstallUrl)).toBe(true);
     expect(rep.items.every((i) => i.status === 'unavailable')).toBe(true);
 
     await expect(svc.startQueue(['steam'], true)).rejects.toThrow(/WINGET_UNAVAILABLE/);
