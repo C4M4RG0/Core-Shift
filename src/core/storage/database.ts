@@ -11,6 +11,7 @@ import type { AlertEventRecord, AlertMetricKind, AlertRule } from '@shared/types
 import type { BackupSnapshotPayload } from '@shared/types/backup';
 import type { GamePlatform, GameProfile, GpuPreferenceMode } from '@shared/types/gaming';
 import type { BenchmarkRunRecord } from '@shared/types/v050';
+import type { PendingGpuUpdateRecord } from '@shared/types/gpu-drivers';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -179,6 +180,27 @@ const MIGRATIONS: readonly Migration[] = [
           total_duration_ms INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_benchmark_runs_created_at ON benchmark_runs(created_at DESC);
+      `);
+    }
+  },
+  {
+    version: 7,
+    name: 'gpu_driver_pending',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS gpu_driver_pending (
+          id TEXT PRIMARY KEY,
+          gpu_id TEXT NOT NULL,
+          gpu_name TEXT NOT NULL,
+          vendor TEXT NOT NULL,
+          expected_driver_version TEXT,
+          expected_app_name TEXT,
+          previous_driver_version TEXT,
+          created_at INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          resolved_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_gpu_driver_pending_status ON gpu_driver_pending(status, created_at DESC);
       `);
     }
   }
@@ -874,6 +896,69 @@ export class CoreDatabase {
     if (!exists) return false;
     this.db.prepare('DELETE FROM benchmark_runs WHERE id = ?').run(id);
     return true;
+  }
+
+  // ---------------- Pendências de Driver de Vídeo (v7) ----------------
+
+  listPendingGpuUpdates(limit = 30): PendingGpuUpdateRecord[] {
+    if (!this.db) return [];
+    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    const rows = this.db
+      .prepare(
+        `SELECT id, gpu_id, gpu_name, vendor, expected_driver_version, expected_app_name,
+                previous_driver_version, created_at, status, resolved_at
+         FROM gpu_driver_pending
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(safeLimit) as Array<{
+      id: string;
+      gpu_id: string;
+      gpu_name: string;
+      vendor: PendingGpuUpdateRecord['vendor'];
+      expected_driver_version: string | null;
+      expected_app_name: string | null;
+      previous_driver_version: string | null;
+      created_at: number;
+      status: PendingGpuUpdateRecord['status'];
+      resolved_at: number | null;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      gpuId: r.gpu_id,
+      gpuName: r.gpu_name,
+      vendor: r.vendor,
+      expectedDriverVersion: r.expected_driver_version,
+      expectedAppName: r.expected_app_name,
+      previousDriverVersion: r.previous_driver_version,
+      createdAt: r.created_at,
+      status: r.status,
+      resolvedAt: r.resolved_at
+    }));
+  }
+
+  upsertPendingGpuUpdate(rec: PendingGpuUpdateRecord): void {
+    if (!this.db) return;
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO gpu_driver_pending (
+          id, gpu_id, gpu_name, vendor, expected_driver_version, expected_app_name,
+          previous_driver_version, created_at, status, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        rec.id,
+        rec.gpuId,
+        rec.gpuName.slice(0, 160),
+        rec.vendor,
+        rec.expectedDriverVersion,
+        rec.expectedAppName,
+        rec.previousDriverVersion,
+        rec.createdAt,
+        rec.status,
+        rec.resolvedAt
+      );
   }
 
   close(): void {

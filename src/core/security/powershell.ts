@@ -15,6 +15,8 @@ import startupListScript from '@scripts/powershell/startup-list.ps1?raw';
 import appsListScript from '@scripts/powershell/apps-list.ps1?raw';
 import gamesDetectScript from '@scripts/powershell/games-detect.ps1?raw';
 import networkInfoScript from '@scripts/powershell/network-info.ps1?raw';
+import gpuSoftwareDetectScript from '@scripts/powershell/gpu-software-detect.ps1?raw';
+import verifySignatureScript from '@scripts/powershell/verify-signature.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -40,7 +42,9 @@ export const POWERSHELL_SCRIPTS = {
   'startup-list': startupListScript,
   'apps-list': appsListScript,
   'games-detect': gamesDetectScript,
-  'network-info': networkInfoScript
+  'network-info': networkInfoScript,
+  'gpu-software-detect': gpuSoftwareDetectScript,
+  'verify-signature': verifySignatureScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

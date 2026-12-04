@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.3.0] - 2026-12-04
+
+### Adicionado
+- **Aba Drivers de vídeo** (`src/core/gpu-drivers/compatibility.ts`, `gpu-drivers-service.ts`, `scripts/powershell/gpu-software-detect.ps1`, `verify-signature.ps1`, `src/renderer/components/GpuDriversTab.tsx`, integrada em *Placa de vídeo*):
+  - Identificação separada de cada GPU (integrada e dedicada) usando IDs PCI (`VEN`, `DEV`, `SUBSYS`), versão/build/arquitetura do Windows, driver instalado e presença de **AMD Software: Adrenalin Edition** ou **NVIDIA App**.
+  - Normalização de versões comerciais (ex.: NVIDIA WDDM `32.0.15.6636` → `566.36`), classificação de compatibilidade (AMD Adrenalin, NVIDIA App, GPUs antigas somente driver/legado, driver já atualizado, notebook/híbrido OEM ou ramo profissional, e modelo ambíguo com consulta manual oficial).
+  - Download restrito a hosts oficiais (`drivers.amd.com`, `us.download.nvidia.com`, etc.) com validação de redirecionamentos, verificação de SHA-256 e assinatura Authenticode + publicador esperado antes de abrir qualquer instalador interativo.
+  - Migração **SQLite v7** (`gpu_driver_pending`) preservando atualizações pendentes de reinicialização e reconciliando automaticamente na próxima abertura do CoreShift.
+  - Suíte expandida para **86 testes automatizados** em 19 arquivos (`tests/gpu-drivers.test.ts`).
+
 ## [1.2.0] - 2026-12-04
 
 ### Adicionado

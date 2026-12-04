@@ -362,3 +362,18 @@ export const essentialsStartArgsSchema = z
     confirmed: z.literal(true)
   })
   .strict();
+
+export const gpuDriversStatusArgsSchema = z
+  .object({
+    forceRefresh: z.boolean().optional()
+  })
+  .strict()
+  .optional();
+
+export const gpuDriversStartOfferArgsSchema = z
+  .object({
+    gpuId: z.string().min(2).max(96).regex(/^[A-Za-z0-9_.:-]+$/),
+    offerId: z.string().min(2).max(128).regex(/^[A-Za-z0-9_.:-]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();

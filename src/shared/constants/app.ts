@@ -39,6 +39,9 @@ export const EXTERNAL_URL_ALLOWLIST = [
   'support.microsoft.com',
   'devblogs.microsoft.com',
   'support.xbox.com',
+  'www.amd.com',
+  'drivers.amd.com',
+  'www.nvidia.com',
   'www.electronjs.org',
   'github.com'
 ] as const;

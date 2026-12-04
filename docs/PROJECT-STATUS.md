@@ -1,8 +1,8 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.2.0` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais via WinGet com 8 pacotes)  
-> **Schema SQLite**: versão `6` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`)
+> **Versão atual**: `1.3.0` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais + aba Drivers de vídeo)  
+> **Schema SQLite**: versão `7` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
@@ -35,8 +35,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 1.0.0 — Primeira Versão Estável**:
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
-  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`) e aba **Instalar essenciais** via WinGet em *Aplicativos* (`essentials-catalog.ts`, `winget-adapter.ts`, `essentials-installer.ts`, `EssentialsInstallerTab.tsx`) com catálogo fechado (Steam, Discord, Lightshot, 7-Zip), fila sequencial no processo principal e registro no histórico.
-  - **Testes automatizados**: 81 testes passando em 18 suítes.
+  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (8 pacotes no catálogo fechado) e aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7 `gpu_driver_pending`, validação Authenticode e fluxo AMD/NVIDIA/OEM/legado).
+  - **Testes automatizados**: 86 testes passando em 19 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0
 

@@ -12,6 +12,7 @@ import {
   UNAVAILABLE
 } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
+import { GpuDriversTab } from '@renderer/components/GpuDriversTab';
 
 export function CpuPage() {
   const systemInfo = useAppStore((s) => s.systemInfo);
@@ -99,6 +100,7 @@ export function CpuPage() {
 }
 
 export function GpuPage() {
+  const [tab, setTab] = useState<'overview' | 'drivers'>('overview');
   const systemInfo = useAppStore((s) => s.systemInfo);
   const samples = useAppStore((s) => s.samples);
   const latest = samples[samples.length - 1] ?? null;
@@ -106,6 +108,45 @@ export function GpuPage() {
 
   return (
     <div className="space-y-5 max-w-[1440px] mx-auto">
+      <div
+        role="tablist"
+        aria-label="Seções de Placa de vídeo"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'overview'}
+          onClick={() => setTab('overview')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: tab === 'overview' ? 'var(--accent-soft)' : 'transparent',
+            color: tab === 'overview' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: tab === 'overview' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Visão geral da GPU
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'drivers'}
+          onClick={() => setTab('drivers')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: tab === 'drivers' ? 'var(--accent-soft)' : 'transparent',
+            color: tab === 'drivers' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: tab === 'drivers' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Drivers de vídeo
+        </button>
+      </div>
+
+      {tab === 'drivers' ? (
+        <GpuDriversTab />
+      ) : (
+        <>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricCard
           label="Utilização agregada (WDDM)"
@@ -147,8 +188,10 @@ export function GpuPage() {
 
       <div className="card p-4 text-xs text-[var(--text-secondary)]">
         Sensores proprietários de temperatura, clock de GPU e Resizable BAR exigem APIs específicas de fabricante
-        (NVML/ADL/IGCL) ou agente nativo opcional, planejados para a v0.4.0.
+        (NVML/ADL/IGCL) ou agente nativo opcional.
       </div>
+        </>
+      )}
     </div>
   );
 }

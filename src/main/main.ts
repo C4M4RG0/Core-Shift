@@ -1,4 +1,4 @@
-import { app, Notification, protocol, screen, session, type BrowserWindow } from 'electron';
+import { app, Notification, protocol, screen, session, shell, type BrowserWindow } from 'electron';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { APP_ID, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
@@ -31,6 +31,8 @@ import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
 import { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
+import { createDefaultGpuAdapters, GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
+import { isAllowedExternalUrl } from '@main/security/policy';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -216,6 +218,23 @@ app.whenReady().then(() => {
       mainWindow.webContents.send(IPC_EVENTS.essentialsQueueChanged, state);
     }
   });
+  const gpuDrivers = new GpuDriversService(
+    hardware,
+    db,
+    createDefaultGpuAdapters(async (url) => {
+      if (!isAllowedExternalUrl(url)) {
+        throw new Error(`URL externa não permitida: ${url}`);
+      }
+      await shell.openExternal(url);
+    }),
+    undefined,
+    logger,
+    (jobState) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_EVENTS.gpuDriversJobChanged, jobState);
+      }
+    }
+  );
   const supportBundle = new SupportBundleService(
     () => ({
       name: app.getName(),
@@ -291,6 +310,7 @@ app.whenReady().then(() => {
     tools,
     benchmarks,
     essentials,
+    gpuDrivers,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => {

@@ -22,6 +22,8 @@ import {
   gamingDeleteProfileArgsSchema,
   gamingSaveProfileArgsSchema,
   gamingSetPowerPlanArgsSchema,
+  gpuDriversStartOfferArgsSchema,
+  gpuDriversStatusArgsSchema,
   inventoryCaptureArgsSchema,
   inventoryCompareArgsSchema,
   inventoryDeleteArgsSchema,
@@ -73,6 +75,7 @@ import type { NetworkService } from '@core/network/network-service';
 import type { ToolsService } from '@core/tools/tools-service';
 import type { BenchmarkService } from '@core/benchmarks/benchmark-service';
 import type { EssentialsInstallerService } from '@core/windows-mgmt/essentials-installer';
+import type { GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -104,6 +107,7 @@ export interface IpcDeps {
   tools: ToolsService;
   benchmarks: BenchmarkService;
   essentials: EssentialsInstallerService;
+  gpuDrivers: GpuDriversService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -537,5 +541,14 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   );
   handle(IPC_INVOKE.essentialsStopAfterCurrent, emptyArgsSchema, () =>
     deps.essentials.requestStopAfterCurrent()
+  );
+
+  // ==================== Drivers de Vídeo (AMD / NVIDIA) ====================
+  handle(IPC_INVOKE.gpuDriversStatus, gpuDriversStatusArgsSchema, (args) =>
+    deps.gpuDrivers.getStatus(Boolean(args?.forceRefresh))
+  );
+  handle(IPC_INVOKE.gpuDriversJobState, emptyArgsSchema, () => deps.gpuDrivers.getJobState());
+  handle(IPC_INVOKE.gpuDriversStartOffer, gpuDriversStartOfferArgsSchema, ({ gpuId, offerId, confirmed }) =>
+    deps.gpuDrivers.startOffer(gpuId, offerId, confirmed)
   );
 }

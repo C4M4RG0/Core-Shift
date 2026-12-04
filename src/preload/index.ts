@@ -48,6 +48,7 @@ import type {
   EssentialCatalogReport,
   EssentialQueueState
 } from '@shared/types/essentials';
+import type { GpuDriversStatusReport, GpuInstallJobState } from '@shared/types/gpu-drivers';
 import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
 import type {
   AllowedToolUri,
@@ -280,6 +281,19 @@ const api = {
       const listener = (_event: IpcRendererEvent, state: EssentialQueueState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.essentialsQueueChanged, listener);
       return () => ipcRenderer.removeListener(IPC_EVENTS.essentialsQueueChanged, listener);
+    }
+  },
+  gpuDrivers: {
+    status: (forceRefresh = false): Promise<GpuDriversStatusReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gpuDriversStatus, { forceRefresh })),
+    jobState: (): Promise<GpuInstallJobState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gpuDriversJobState)),
+    startOffer: (gpuId: string, offerId: string): Promise<GpuInstallJobState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.gpuDriversStartOffer, { gpuId, offerId, confirmed: true })),
+    onJobChanged: (handler: (state: GpuInstallJobState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: GpuInstallJobState) => handler(state);
+      ipcRenderer.on(IPC_EVENTS.gpuDriversJobChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.gpuDriversJobChanged, listener);
     }
   }
 } as const;
