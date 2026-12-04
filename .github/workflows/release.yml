@@ -41,7 +41,7 @@ jobs:
       - name: Publicar Release no GitHub
         uses: softprops/action-gh-release@v2
         with:
-          draft: false
+          draft: true
           generate_release_notes: true
           files: |
             release/*/CoreShift-Setup-*-x64.exe
