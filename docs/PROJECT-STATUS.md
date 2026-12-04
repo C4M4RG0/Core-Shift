@@ -16,7 +16,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - **Histórico de atualizações e drivers** (`src/core/diagnostics/updates-drivers.ts`, `scripts/powershell/updates-drivers.ps1`): consulta somente leitura via Windows Update Agent COM, `Win32_QuickFixEngineering` e `Win32_PnPSignedDriver`, link oficial Microsoft validado, comparação de versões de drivers entre capturas e cruzamento de proximidade temporal com falhas (sem afirmar causalidade).
   - **Histórico de bateria e suspensão** (`src/core/diagnostics/battery-sleep.ts`, `scripts/powershell/battery-sleep.ps1`, módulo *Energia*): saúde/desgaste de bateria (tratando desktop sem bateria, zero inválido, dados ausentes e troca de bateria), tendência histórica em SQLite v3 (`battery_samples`) e sessões de suspensão/retomada com fontes de ativação.
   - **Alertas locais configuráveis** (`src/core/diagnostics/alerts-engine.ts`, SQLite v4 `alert_rules`/`alert_events`, aba *Alertas locais* em *Diagnóstico* + bandeja + *Configurações*): regras persistentes com duração mínima, cooldown, recuperação, tratamento de sensor indisponível e ativação explícita em segundo plano.
-  - **Testes automatizados**: 37 testes passando em 8 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`).
+  - **Verificação das proteções do PC** (`src/core/diagnostics/protections.ts`, `scripts/powershell/protections-check.ps1`, aba *Proteções do PC* em *Diagnóstico*): leitura de Secure Boot, TPM, BitLocker, Firewall e Defender distinguindo permissão insuficiente de desabilitado, sem chaves/segredos e com allowlist fechada de URIs do Windows Settings.
+  - **Testes automatizados**: 40 testes passando em 9 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`, `updates-drivers`, `battery-sleep`, `alerts`, `protections`).
 
 ## 2. Limitações conhecidas da v0.1.0
 

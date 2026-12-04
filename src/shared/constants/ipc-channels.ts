@@ -35,7 +35,9 @@ export const IPC_INVOKE = {
   alertsSaveRule: 'alerts:save-rule',
   alertsToggleRule: 'alerts:toggle-rule',
   alertsDeleteRule: 'alerts:delete-rule',
-  alertsClearEvents: 'alerts:clear-events'
+  alertsClearEvents: 'alerts:clear-events',
+  protectionsCheck: 'protections:check',
+  protectionsOpenSettings: 'protections:open-settings'
 } as const;
 
 export const IPC_EVENTS = {

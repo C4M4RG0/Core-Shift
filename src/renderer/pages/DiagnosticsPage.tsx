@@ -13,6 +13,7 @@ import {
   Package,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Trash2
 } from 'lucide-react';
 import type {
@@ -30,8 +31,9 @@ import { MetricCard } from '@renderer/components/MetricCard';
 import { formatDateTime, formatUptime } from '@renderer/lib/format';
 import { UpdatesDriversTab } from '@renderer/pages/UpdatesDriversTab';
 import { AlertsTab } from '@renderer/pages/AlertsTab';
+import { ProtectionsTab } from '@renderer/pages/ProtectionsTab';
 
-type DiagnosticsTab = 'reliability' | 'inventory' | 'updates' | 'alerts';
+type DiagnosticsTab = 'reliability' | 'inventory' | 'updates' | 'alerts' | 'protections';
 
 export function DiagnosticsPage() {
   const [tab, setTab] = useState<DiagnosticsTab>('reliability');
@@ -93,6 +95,19 @@ export function DiagnosticsPage() {
             <Bell className="w-3.5 h-3.5" />
             Alertas locais
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('protections')}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: tab === 'protections' ? 'var(--accent-soft)' : 'transparent',
+              color: tab === 'protections' ? 'var(--accent)' : 'var(--text-secondary)',
+              border: tab === 'protections' ? '1px solid var(--accent-border)' : '1px solid transparent'
+            }}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Proteções do PC
+          </button>
         </div>
 
         <span className="text-[11px] text-[var(--text-muted)]">
@@ -106,8 +121,10 @@ export function DiagnosticsPage() {
         <InventoryTab />
       ) : tab === 'updates' ? (
         <UpdatesDriversTab />
-      ) : (
+      ) : tab === 'alerts' ? (
         <AlertsTab />
+      ) : (
+        <ProtectionsTab />
       )}
     </div>
   );

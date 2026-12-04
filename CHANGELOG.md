@@ -30,7 +30,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - Motor determinístico (`AlertEvaluator` + `AlertsService`) reaproveitando as amostras do `SystemMonitor` para regras de RAM, CPU, espaço livre em disco, temperatura ACPI e repetição de falhas do Windows em 24h.
   - Duração mínima contínua (evita disparos por picos isolados), cooldown entre repetições, detecção de recuperação (`resolved`) e estado explícito de `sensor-unavailable` quando não há leitura.
   - Ativação explícita de notificações em segundo plano (`backgroundAlertsEnabled: false` por padrão), sincronizada entre *Diagnóstico > Alertas locais*, *Configurações* e o menu da bandeja do sistema.
-- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`, `alerts:*`) e suíte expandida para 37 testes unitários.
+- **Verificação das proteções do PC** (aba *Proteções do PC* em *Diagnóstico*, somente leitura):
+  - Consulta estado de Secure Boot, TPM, Criptografia de disco (BitLocker), Firewall do Windows e Proteção do Windows (Microsoft Defender) via `scripts/powershell/protections-check.ps1`.
+  - Distingue `Habilitado`, `Desabilitado`, `Recurso ausente`, `Sem permissão` e `Consulta indisponível` — ausência de permissão nunca aparece como proteção desabilitada.
+  - Exclui chaves de recuperação, credenciais e segredos; oferece acesso seguro às páginas oficiais do Windows Settings por allowlist fechada (`protections:open-settings`).
+- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`, `updates-drivers:*`, `battery-sleep:*`, `alerts:*`, `protections:*`) e suíte expandida para 40 testes unitários.
 
 ## [0.1.0] - 2026-12-03
 

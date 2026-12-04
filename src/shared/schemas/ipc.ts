@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HISTORY_POINTS_OPTIONS, MONITOR_INTERVALS_MS } from '../constants/app';
+import { ALLOWED_WINDOWS_SETTINGS_URIS, HISTORY_POINTS_OPTIONS, MONITOR_INTERVALS_MS } from '../constants/app';
 
 /**
  * Esquemas de validação dos parâmetros recebidos via IPC.
@@ -190,5 +190,11 @@ export const alertToggleArgsSchema = z
 export const alertDeleteArgsSchema = z
   .object({
     id: alertRuleIdSchema
+  })
+  .strict();
+
+export const openWindowsSettingsArgsSchema = z
+  .object({
+    uri: z.enum(ALLOWED_WINDOWS_SETTINGS_URIS)
   })
   .strict();

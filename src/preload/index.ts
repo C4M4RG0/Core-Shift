@@ -17,6 +17,8 @@ import type {
 } from '@shared/types/updates-drivers';
 import type { BatterySleepReport } from '@shared/types/battery-sleep';
 import type { AlertEventRecord, AlertRule, AlertRuleInput, AlertsSnapshot } from '@shared/types/alerts';
+import type { ProtectionsReport } from '@shared/types/protections';
+import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
 async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
@@ -135,6 +137,11 @@ const api = {
       ipcRenderer.on(IPC_EVENTS.alertEvent, listener);
       return () => ipcRenderer.removeListener(IPC_EVENTS.alertEvent, listener);
     }
+  },
+  protections: {
+    check: (): Promise<ProtectionsReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.protectionsCheck)),
+    openSettings: (uri: WindowsSettingsUri): Promise<{ opened: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.protectionsOpenSettings, { uri }))
   }
 } as const;
 

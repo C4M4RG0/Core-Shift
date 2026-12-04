@@ -8,6 +8,7 @@ import memoryDetailsScript from '@scripts/powershell/memory-details.ps1?raw';
 import reliabilityEventsScript from '@scripts/powershell/reliability-events.ps1?raw';
 import updatesDriversScript from '@scripts/powershell/updates-drivers.ps1?raw';
 import batterySleepScript from '@scripts/powershell/battery-sleep.ps1?raw';
+import protectionsCheckScript from '@scripts/powershell/protections-check.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -26,7 +27,8 @@ export const POWERSHELL_SCRIPTS = {
   'memory-details': memoryDetailsScript,
   'reliability-events': reliabilityEventsScript,
   'updates-drivers': updatesDriversScript,
-  'battery-sleep': batterySleepScript
+  'battery-sleep': batterySleepScript,
+  'protections-check': protectionsCheckScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

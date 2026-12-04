@@ -41,3 +41,14 @@ export const EXTERNAL_URL_ALLOWLIST = [
   'www.electronjs.org',
   'github.com'
 ] as const;
+
+/** URIs oficiais de páginas de configuração do Windows permitidas na verificação de proteções. */
+export const ALLOWED_WINDOWS_SETTINGS_URIS = [
+  'windowsdefender://threat',
+  'windowsdefender://network',
+  'ms-settings:windowsdefender',
+  'ms-settings:deviceencryption',
+  'ms-settings:privacy'
+] as const;
+
+export type WindowsSettingsUri = (typeof ALLOWED_WINDOWS_SETTINGS_URIS)[number];

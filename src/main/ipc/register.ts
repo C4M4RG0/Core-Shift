@@ -17,6 +17,7 @@ import {
   inventoryListArgsSchema,
   logsListArgsSchema,
   openExternalArgsSchema,
+  openWindowsSettingsArgsSchema,
   operationsListArgsSchema,
   reliabilityExportArgsSchema,
   reliabilityQuerySchema,
@@ -37,6 +38,7 @@ import type { InventoryService } from '@core/diagnostics/inventory';
 import type { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import type { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import type { AlertsService } from '@core/diagnostics/alerts-engine';
+import type { ProtectionsService } from '@core/diagnostics/protections';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -53,6 +55,7 @@ export interface IpcDeps {
   updatesDrivers: UpdatesDriversService;
   batterySleep: BatterySleepService;
   alerts: AlertsService;
+  protections: ProtectionsService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -295,5 +298,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.alertsClearEvents, emptyArgsSchema, () => {
     deps.alerts.clearEvents();
     return { cleared: true };
+  });
+
+  handle(IPC_INVOKE.protectionsCheck, emptyArgsSchema, () => deps.protections.check());
+
+  handle(IPC_INVOKE.protectionsOpenSettings, openWindowsSettingsArgsSchema, async ({ uri }) => {
+    await shell.openExternal(uri);
+    return { opened: true };
   });
 }

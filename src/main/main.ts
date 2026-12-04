@@ -16,6 +16,7 @@ import { InventoryService } from '@core/diagnostics/inventory';
 import { UpdatesDriversService } from '@core/diagnostics/updates-drivers';
 import { BatterySleepService } from '@core/diagnostics/battery-sleep';
 import { AlertsService } from '@core/diagnostics/alerts-engine';
+import { ProtectionsService } from '@core/diagnostics/protections';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -158,6 +159,7 @@ app.whenReady().then(() => {
   const updatesDrivers = new UpdatesDriversService(undefined, reliability, db, logger);
   const inventory = new InventoryService(db, hardware, logger, () => updatesDrivers.fetchDriversOnly(250));
   const batterySleep = new BatterySleepService(undefined, hardware, db, logger);
+  const protections = new ProtectionsService(undefined, logger);
   alertsService = new AlertsService(
     db,
     settings,
@@ -199,6 +201,7 @@ app.whenReady().then(() => {
     updatesDrivers,
     batterySleep,
     alerts: alertsService,
+    protections,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => appTray?.refreshMenu(),

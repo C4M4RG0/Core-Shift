@@ -20,7 +20,7 @@
 - [x] **D. Histórico de atualizações e drivers** (KBs, drivers, comparação entre capturas e proximidade temporal com falhas — entregue em *Diagnóstico*)
 - [x] **C. Histórico de bateria e suspensão** (desgaste, ciclos, tendências SQLite v3, suspensões/retomadas, fontes de ativação e tratamento explícito em desktops — entregue em *Energia*)
 - [x] **E. Alertas locais configuráveis** (regras persistentes com duração mínima, cooldown, recuperação, sensor indisponível e ativação explícita em segundo plano — entregue em *Diagnóstico > Alertas locais*, *Configurações* e bandeja)
-- [ ] **F. Verificação das proteções do PC** (Secure Boot, TPM, criptografia de disco, firewall e proteção do Windows em modo leitura)
+- [x] **F. Verificação das proteções do PC** (Secure Boot, TPM, criptografia de disco, firewall e proteção do Windows em modo leitura — entregue em *Diagnóstico > Proteções do PC*)
 - [ ] **G. Pacote de suporte com prévia e ocultação de dados**
 - [ ] **H. Perfil de desempenho do próprio CoreShift** (histórico de `app:resource-usage`, suspensão de coletas visuais com janela oculta e retenção)
 
