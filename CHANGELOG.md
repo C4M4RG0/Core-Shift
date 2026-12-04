@@ -3,6 +3,11 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.3.2] - 2026-12-04
+
+### Adicionado
+- **Instalador NSIS anti-conflitos (`build/installer.nsh`)**: detecta qualquer instalação anterior do CoreShift (`HKCU`/`HKLM`) antes de instalar a nova versão, exige a desinstalação da versão antiga (oferecendo abrir o desinstalador oficial automaticamente e reconfirmando a remoção) e preserva configurações, backups e histórico em `%APPDATA%\CoreShift`.
+
 ## [1.3.1] - 2026-12-04
 
 ### Corrigido

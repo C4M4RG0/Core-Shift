@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.3.1` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais + aba Drivers de vídeo + leitura resiliente de bateria WMI)  
+> **Versão atual**: `1.3.2` (21/21 módulos ativos + menu lateral interativo + Instalar essenciais + Drivers de vídeo + instalador anti-conflitos)  
 > **Schema SQLite**: versão `7` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.

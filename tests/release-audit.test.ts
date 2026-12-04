@@ -81,4 +81,12 @@ describe('v1.0.0 — Auditoria final de segurança, Fuses e scripts', () => {
     };
     expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
+
+  it('mantém proteção anti-conflitos (desinstalação obrigatória da versão anterior) em build/installer.nsh', () => {
+    const nsh = fs.readFileSync(path.resolve(process.cwd(), 'build/installer.nsh'), 'utf8');
+    expect(nsh).toMatch(/!macro\s+customInit/);
+    expect(nsh).toMatch(/UninstallString/);
+    expect(nsh).toMatch(/ExecWait/);
+    expect(nsh).toMatch(/Abort/);
+  });
 });
