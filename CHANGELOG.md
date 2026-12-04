@@ -3,6 +3,11 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.3.1] - 2026-12-04
+
+### Corrigido
+- **Leitura resiliente de bateria em notebooks (`scripts/powershell/battery-sleep.ps1`)**: isoladas individualmente as 4 consultas `root/wmi` (`BatteryStaticData`, `BatteryFullChargedCapacity`, `BatteryCycleCount` e `BatteryStatus`) para que a ausência de uma classe no firmware/ACPI (como `BatteryCycleCount`) não derrube a leitura de capacidade de projeto, capacidade atual e saúde/desgaste da bateria.
+
 ## [1.3.0] - 2026-12-04
 
 ### Adicionado

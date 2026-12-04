@@ -20,7 +20,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const collapsed = settings.sidebarCollapsed;
   const activeItem = NAV_BY_ID[route] ?? NAV_BY_ID.overview;
-  const appVersion = appInfo?.version ?? '1.3.0';
+  const appVersion = appInfo?.version ?? '1.3.1';
 
   const toggleTheme = () => {
     const next = settings.theme === 'dark' ? 'light' : 'dark';

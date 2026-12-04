@@ -68,30 +68,82 @@ $wmiSerial = $null
 $wmiAcOnline = $null
 
 if ($hasBattery) {
+  $wmiOkCount = 0
+  $wmiAccessDenied = $false
+  $wmiMissing = New-Object System.Collections.Generic.List[string]
+  $wmiLastErr = $null
+
   try {
     $static = Get-CimInstance -Namespace root/wmi -ClassName BatteryStaticData -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
     if ($static) {
       if ($null -ne $static.DesignedCapacity) { $wmiDesign = [double]$static.DesignedCapacity }
       $wmiMfg = Clean $static.ManufactureName
       $wmiSerial = Clean $static.SerialNumber
+      $wmiOkCount++
     }
-    $full = Get-CimInstance -Namespace root/wmi -ClassName BatteryFullChargedCapacity -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
-    if ($full -and $null -ne $full.FullChargedCapacity) { $wmiFull = [double]$full.FullChargedCapacity }
-    $cyc = Get-CimInstance -Namespace root/wmi -ClassName BatteryCycleCount -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
-    if ($cyc -and $null -ne $cyc.CycleCount) { $wmiCycles = [int]$cyc.CycleCount }
-    $st = Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
-    if ($st -and $null -ne $st.PowerOnline) { $wmiAcOnline = [bool]$st.PowerOnline }
-    $wmiStatus = 'ok'
   } catch {
-    $msg = $_.Exception.Message
-    if ($msg -match 'Access is denied|Acesso negado|UnauthorizedAccess') {
-      $wmiStatus = 'access-denied'
-      $wmiDetail = 'Permissão insuficiente para ler root/wmi (BatteryStaticData).'
+    $m = $_.Exception.Message
+    if ($m -match 'Access is denied|Acesso negado|UnauthorizedAccess') { $wmiAccessDenied = $true }
+    $wmiMissing.Add('BatteryStaticData')
+    $wmiLastErr = $m
+  }
+
+  try {
+    $full = Get-CimInstance -Namespace root/wmi -ClassName BatteryFullChargedCapacity -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
+    if ($full -and $null -ne $full.FullChargedCapacity) {
+      $wmiFull = [double]$full.FullChargedCapacity
+      $wmiOkCount++
+    }
+  } catch {
+    $m = $_.Exception.Message
+    if ($m -match 'Access is denied|Acesso negado|UnauthorizedAccess') { $wmiAccessDenied = $true }
+    $wmiMissing.Add('BatteryFullChargedCapacity')
+    $wmiLastErr = $m
+  }
+
+  try {
+    $cyc = Get-CimInstance -Namespace root/wmi -ClassName BatteryCycleCount -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
+    if ($cyc -and $null -ne $cyc.CycleCount) {
+      $wmiCycles = [int]$cyc.CycleCount
+      $wmiOkCount++
+    }
+  } catch {
+    $m = $_.Exception.Message
+    if ($m -match 'Access is denied|Acesso negado|UnauthorizedAccess') { $wmiAccessDenied = $true }
+    $wmiMissing.Add('BatteryCycleCount')
+    $wmiLastErr = $m
+  }
+
+  try {
+    $st = Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -OperationTimeoutSec 8 -ErrorAction Stop | Select-Object -First 1
+    if ($st -and $null -ne $st.PowerOnline) {
+      $wmiAcOnline = [bool]$st.PowerOnline
+      $wmiOkCount++
+    }
+  } catch {
+    $m = $_.Exception.Message
+    if ($m -match 'Access is denied|Acesso negado|UnauthorizedAccess') { $wmiAccessDenied = $true }
+    $wmiMissing.Add('BatteryStatus')
+    $wmiLastErr = $m
+  }
+
+  if ($wmiOkCount -gt 0) {
+    $wmiStatus = 'ok'
+    if ($wmiMissing.Count -gt 0) {
+      $wmiDetail = "Leitura parcial (não exposto pelo firmware/ACPI: $($wmiMissing -join ', '))"
+    }
+  } elseif ($wmiAccessDenied) {
+    $wmiStatus = 'access-denied'
+    $wmiDetail = 'Permissão insuficiente para ler root/wmi. Tente executar como Administrador.'
+  } else {
+    $wmiStatus = 'unavailable'
+    $wmiDetail = if ($wmiLastErr) {
+      "$(Trunc $wmiLastErr 120) (firmware/driver ACPI não expôs os sensores ou requer execução como Administrador)"
     } else {
-      $wmiStatus = 'unavailable'
-      $wmiDetail = Trunc $msg 160
+      'Classes root/wmi de bateria indisponíveis neste equipamento.'
     }
   }
+
   $sourcesOut.Add([PSCustomObject]@{ name = 'WMI Battery (root/wmi)'; status = $wmiStatus; detail = $wmiDetail })
 }
 
