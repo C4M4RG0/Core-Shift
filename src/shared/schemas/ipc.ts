@@ -76,3 +76,64 @@ export const operationsListArgsSchema = z
   .optional();
 
 export const emptyArgsSchema = z.undefined().or(z.null()).or(z.object({}).strict());
+
+export const reliabilityQuerySchema = z
+  .object({
+    days: z.number().int().min(1).max(30).default(14),
+    category: z.enum(['all', 'app-crash', 'unexpected-shutdown', 'hardware-storage', 'other']).optional(),
+    source: z.string().max(120).optional(),
+    search: z.string().max(120).optional(),
+    page: z.number().int().min(1).max(200).optional(),
+    pageSize: z.number().int().min(5).max(100).optional()
+  })
+  .strict();
+
+export const reliabilityExportOptionsSchema = z
+  .object({
+    includeComputerName: z.boolean(),
+    includeMessages: z.boolean(),
+    includeCorrelations: z.boolean(),
+    includeSourceStatus: z.boolean(),
+    maxGroups: z.number().int().min(1).max(100)
+  })
+  .strict();
+
+export const reliabilityExportArgsSchema = z
+  .object({
+    query: reliabilityQuerySchema,
+    options: reliabilityExportOptionsSchema
+  })
+  .strict();
+
+export const inventoryCaptureIdSchema = z
+  .string()
+  .min(4)
+  .max(96)
+  .regex(/^inv-[a-zA-Z0-9-]+$/, 'ID de captura inválido');
+
+export const inventoryCaptureArgsSchema = z
+  .object({
+    label: z.string().max(120).optional()
+  })
+  .strict()
+  .optional();
+
+export const inventoryListArgsSchema = z
+  .object({
+    limit: z.number().int().min(1).max(200).default(50)
+  })
+  .strict()
+  .optional();
+
+export const inventoryCompareArgsSchema = z
+  .object({
+    fromId: inventoryCaptureIdSchema,
+    toId: inventoryCaptureIdSchema
+  })
+  .strict();
+
+export const inventoryDeleteArgsSchema = z
+  .object({
+    id: inventoryCaptureIdSchema
+  })
+  .strict();

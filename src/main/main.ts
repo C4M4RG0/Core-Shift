@@ -11,6 +11,8 @@ import { HardwareCollector } from '@core/hardware/collector';
 import { SystemMonitor } from '@core/system-monitor/monitor';
 import { WindowsRegistryReader } from '@core/optimization-engine/registry-reader';
 import { OptimizationEngine } from '@core/optimization-engine/engine';
+import { ReliabilityService } from '@core/diagnostics/reliability';
+import { InventoryService } from '@core/diagnostics/inventory';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -148,6 +150,8 @@ app.whenReady().then(() => {
   const engine = new OptimizationEngine(OPTIMIZATION_CATALOG, new WindowsRegistryReader(), {
     allowApply: false
   });
+  const reliability = new ReliabilityService(undefined, logger);
+  const inventory = new InventoryService(db, hardware, logger);
 
   registerIpcHandlers({
     getMainWindow: () => mainWindow,
@@ -158,6 +162,8 @@ app.whenReady().then(() => {
     hardware,
     monitor,
     engine,
+    reliability,
+    inventory,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => appTray?.refreshMenu(),

@@ -162,9 +162,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: 'diagnostics',
     label: 'Diagnóstico',
     icon: Stethoscope,
-    available: false,
-    plannedVersion: '0.5.0',
-    plannedSummary: 'Diagnóstico integrado de gargalos, sensores, TRIM, BIOS/UEFI, XMP/EXPO e Resizable BAR.'
+    available: true
   },
   {
     id: 'benchmarks',

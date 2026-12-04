@@ -9,7 +9,10 @@ import {
   resolveRendererAsset
 } from '@main/security/policy';
 import {
+  inventoryCompareArgsSchema,
+  inventoryDeleteArgsSchema,
   openExternalArgsSchema,
+  reliabilityQuerySchema,
   settingsPatchSchema,
   simulateArgsSchema
 } from '@shared/schemas/ipc';
@@ -66,6 +69,11 @@ describe('Segurança — Execução e Política', () => {
     expect(simulateArgsSchema.safeParse({ ids: ['windows.visual.transparency'] }).success).toBe(true);
     expect(simulateArgsSchema.safeParse({ ids: ['rm -rf /'] }).success).toBe(false);
     expect(openExternalArgsSchema.safeParse({ url: 'not-a-url' }).success).toBe(false);
+    expect(reliabilityQuerySchema.safeParse({ days: 14, category: 'app-crash' }).success).toBe(true);
+    expect(reliabilityQuerySchema.safeParse({ days: 999 }).success).toBe(false);
+    expect(inventoryCompareArgsSchema.safeParse({ fromId: 'inv-123', toId: 'inv-456' }).success).toBe(true);
+    expect(inventoryCompareArgsSchema.safeParse({ fromId: '../bad', toId: 'inv-456' }).success).toBe(false);
+    expect(inventoryDeleteArgsSchema.safeParse({ id: 'inv-abc-123' }).success).toBe(true);
   });
 
   it('garante que todos os scripts PowerShell da v0.1.0 são estritamente somente leitura', () => {

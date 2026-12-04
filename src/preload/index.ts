@@ -2,6 +2,15 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
 import type { AppInfo, AppSettings, IpcResult, LogEntry, LogLevel, OperationRecord, ProcessResourceUsage } from '@shared/types/app';
 import type { DetectionResult, OptimizationDescriptor, SimulationPlan } from '@shared/types/optimization';
+import type {
+  ReliabilityExportOptions,
+  ReliabilityQuery,
+  ReliabilityReport
+} from '@shared/types/reliability';
+import type {
+  InventoryCaptureSummary,
+  InventoryComparisonReport
+} from '@shared/types/inventory';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
 async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
@@ -66,6 +75,30 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.logsList, opts)),
     operations: (limit?: number): Promise<OperationRecord[]> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.operationsList, limit ? { limit } : undefined))
+  },
+  reliability: {
+    query: (params: ReliabilityQuery): Promise<ReliabilityReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.reliabilityQuery, params)),
+    exportPreview: (
+      query: ReliabilityQuery,
+      options: ReliabilityExportOptions
+    ): Promise<{ text: string; totalGroups: number; totalEvents: number }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.reliabilityExportPreview, { query, options })),
+    exportSave: (
+      query: ReliabilityQuery,
+      options: ReliabilityExportOptions
+    ): Promise<{ saved: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.reliabilityExportSave, { query, options }))
+  },
+  inventory: {
+    capture: (label?: string): Promise<InventoryCaptureSummary> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.inventoryCapture, label ? { label } : undefined)),
+    list: (limit?: number): Promise<InventoryCaptureSummary[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.inventoryList, limit ? { limit } : undefined)),
+    compare: (fromId: string, toId: string): Promise<InventoryComparisonReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.inventoryCompare, { fromId, toId })),
+    remove: (id: string): Promise<{ deleted: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.inventoryDelete, { id }))
   }
 } as const;
 

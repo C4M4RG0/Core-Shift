@@ -5,6 +5,7 @@ import { ExecError, runBinary, spawnBinary } from './exec';
 import hardwareInfoScript from '@scripts/powershell/hardware-info.ps1?raw';
 import perfSamplerScript from '@scripts/powershell/perf-sampler.ps1?raw';
 import memoryDetailsScript from '@scripts/powershell/memory-details.ps1?raw';
+import reliabilityEventsScript from '@scripts/powershell/reliability-events.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -20,7 +21,8 @@ import memoryDetailsScript from '@scripts/powershell/memory-details.ps1?raw';
 export const POWERSHELL_SCRIPTS = {
   'hardware-info': hardwareInfoScript,
   'perf-sampler': perfSamplerScript,
-  'memory-details': memoryDetailsScript
+  'memory-details': memoryDetailsScript,
+  'reliability-events': reliabilityEventsScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

@@ -20,7 +20,14 @@ export const IPC_INVOKE = {
   optimizationsSimulate: 'optimizations:simulate',
   optimizationsApply: 'optimizations:apply',
   logsList: 'logs:list',
-  operationsList: 'operations:list'
+  operationsList: 'operations:list',
+  reliabilityQuery: 'reliability:query',
+  reliabilityExportPreview: 'reliability:export-preview',
+  reliabilityExportSave: 'reliability:export-save',
+  inventoryCapture: 'inventory:capture',
+  inventoryList: 'inventory:list',
+  inventoryCompare: 'inventory:compare',
+  inventoryDelete: 'inventory:delete'
 } as const;
 
 export const IPC_EVENTS = {

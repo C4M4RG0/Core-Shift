@@ -7,6 +7,7 @@ import { OptimizationsPage } from '@renderer/pages/OptimizationsPage';
 import { CpuPage, GpuPage, MemoryPage, StoragePage } from '@renderer/pages/HardwarePages';
 import { HistoryPage } from '@renderer/pages/HistoryPage';
 import { SettingsPage } from '@renderer/pages/SettingsPage';
+import { DiagnosticsPage } from '@renderer/pages/DiagnosticsPage';
 import { UnavailablePage } from '@renderer/pages/UnavailablePage';
 
 export function App() {
@@ -62,6 +63,8 @@ export function App() {
         return <StoragePage />;
       case 'history':
         return <HistoryPage />;
+      case 'diagnostics':
+        return <DiagnosticsPage />;
       case 'settings':
         return <SettingsPage />;
       default:

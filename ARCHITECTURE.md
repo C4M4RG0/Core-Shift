@@ -34,3 +34,11 @@ O CoreShift segue uma separação estrita em quatro camadas:
 ### ADR-006 — Referência arquitetural do Virtual Deck
 - **Aproveitado**: `requestSingleInstanceLock`, salvamento atômico de `settings.json` (`.tmp` + `rename`), bandeja do sistema com menu contextual, inicialização opcional com argumento `--startup` e instalador NSIS não-oneClick com escolha de diretório e preservação de dados do usuário.
 - **Evoluído**: Migração completa para TypeScript estrito, `electron-vite`, isolamento rigoroso (`sandbox: true`), validação Zod de IPC, Electron Fuses e SQLite local.
+
+### ADR-007 — Migrações SQLite versionadas e separação entre Inventário e Snapshots
+- **Decisão**: Introduzir tabela `schema_migrations` em `CoreDatabase` (versão atual: `2`) e armazenar capturas de inventário em `inventory_captures`, completamente separada de `snapshots` (reservada para reversão de otimizações na v0.2.0).
+- **Justificativa**: Evita acoplar histórico de diagnóstico/mudanças externas ao ciclo de rollback do motor de otimização e garante evolução segura do banco sem perda de dados entre versões.
+
+### ADR-008 — Fontes somente leitura e epistemologia na Central de Confiabilidade
+- **Decisão**: Consultar o Windows Event Log exclusivamente via `Get-WinEvent -FilterHashtable` em script embutido (`scripts/powershell/reliability-events.ps1`), tratando falhas por fonte individualmente e separando fato observado, status de causalidade e correlação temporal.
+- **Justificativa**: Garante transparência técnica (por exemplo, `Kernel-Power 41` comprova desligamento irregular sem inventar causa) e preserva a interface mesmo quando alguma fonte está indisponível ou exige privilégios adicionais.

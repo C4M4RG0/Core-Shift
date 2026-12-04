@@ -12,6 +12,18 @@
 - [x] SQLite local (`node:sqlite`) para logs e histórico de operações
 - [x] Testes automatizados (Vitest), documentação completa e primeiro instalador NSIS `.exe`
 
+## Incrementos Complementares — Confiabilidade e Diagnóstico Proativo
+*(Executados de forma independente, sem substituir Backup e Restauração da v0.2.0 nem antecipar escritas no Windows)*
+
+- [x] **A. Central de confiabilidade do Windows** (linha do tempo, agrupamento, filtros, correlações temporais e exportação com prévia — entregue em *Diagnóstico*)
+- [x] **B. Inventário do PC e detecção de mudanças externas** (migração SQLite v2 separada de snapshots, capturas manuais, diff e proteção contra leitura parcial — entregue em *Diagnóstico*)
+- [ ] **D. Histórico de atualizações e drivers** (KBs, drivers e proximidade temporal com falhas)
+- [ ] **C. Histórico de bateria e suspensão** (desgaste, ciclos, suspensões/retomadas e tratamento explícito em desktops)
+- [ ] **E. Alertas locais configuráveis** (regras persistentes com duração mínima, cooldown e tratamento de sensor indisponível)
+- [ ] **F. Verificação das proteções do PC** (Secure Boot, TPM, criptografia de disco, firewall e proteção do Windows em modo leitura)
+- [ ] **G. Pacote de suporte com prévia e ocultação de dados**
+- [ ] **H. Perfil de desempenho do próprio CoreShift** (histórico de `app:resource-usage`, suspensão de coletas visuais com janela oculta e retenção)
+
 ## Versão 0.2.0 — Backup, Restauração e Motor de Otimização
 - [ ] Módulo completo de Backup e Restauração (snapshots SQLite com SHA-256, registro completo de estado antes da mudança, reversão individual e em lote, exportação/importação validada, ponto de restauração opcional do Windows)
 - [ ] Liberação da aplicação real de otimizações seguras com verificação pós-aplicação

@@ -1,6 +1,11 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { LogEntry, LogLevel, OperationRecord } from '@shared/types/app';
+import type {
+  InventoryCaptureRecord,
+  InventoryCaptureSummary,
+  InventorySnapshotData
+} from '@shared/types/inventory';
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -14,31 +19,17 @@ interface SqliteDatabase {
   close(): void;
 }
 
-/**
- * Camada SQLite usando `node:sqlite` (embutido no Node.js 24 / Electron 45).
- * Evita compilação de módulos nativos (better-sqlite3/node-gyp) e reduz o peso
- * do instalador. Caso o módulo não esteja disponível em algum ambiente, opera
- * em modo degradado sem travar o aplicativo.
- */
-export class CoreDatabase {
-  private db: SqliteDatabase | null = null;
-  private initError: string | null = null;
+interface Migration {
+  version: number;
+  name: string;
+  up(db: SqliteDatabase): void;
+}
 
-  constructor(public readonly filePath: string) {
-    this.open();
-  }
-
-  private open(): void {
-    try {
-      if (this.filePath !== ':memory:') {
-        mkdirSync(dirname(this.filePath), { recursive: true });
-      }
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const sqlite = require('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase };
-      const db = new sqlite.DatabaseSync(this.filePath);
-      db.exec('PRAGMA journal_mode = WAL;');
-      db.exec('PRAGMA synchronous = NORMAL;');
-      db.exec('PRAGMA foreign_keys = ON;');
+const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'base_logs_operations_snapshots',
+    up(db) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS logs (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,7 +50,7 @@ export class CoreDatabase {
         );
         CREATE INDEX IF NOT EXISTS idx_operations_ts ON operations(ts DESC);
 
-        -- Tabela preparada para snapshots do modulo de backup/restauracao (v0.2.0)
+        -- Tabela reservada para snapshots de reversao do motor de otimizacao (v0.2.0)
         CREATE TABLE IF NOT EXISTS snapshots (
           id TEXT PRIMARY KEY,
           created_at INTEGER NOT NULL,
@@ -68,11 +59,109 @@ export class CoreDatabase {
           sha256 TEXT NOT NULL
         );
       `);
+    }
+  },
+  {
+    version: 2,
+    name: 'inventory_captures_table',
+    up(db) {
+      db.exec(`
+        -- Capturas de inventario do PC para deteccao de mudancas externas.
+        -- Intencionalmente separada da tabela snapshots de reversao.
+        CREATE TABLE IF NOT EXISTS inventory_captures (
+          id TEXT PRIMARY KEY,
+          captured_at INTEGER NOT NULL,
+          label TEXT NOT NULL,
+          trigger TEXT NOT NULL DEFAULT 'manual',
+          os_label TEXT NOT NULL,
+          volume_count INTEGER NOT NULL,
+          display_count INTEGER NOT NULL,
+          gpu_count INTEGER NOT NULL,
+          disk_count INTEGER NOT NULL,
+          power_plan_name TEXT,
+          partial_read INTEGER NOT NULL DEFAULT 0,
+          warning_count INTEGER NOT NULL DEFAULT 0,
+          payload_json TEXT NOT NULL,
+          sha256 TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_inventory_captured_at ON inventory_captures(captured_at DESC);
+      `);
+    }
+  }
+];
+
+export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
+
+/**
+ * Camada SQLite usando `node:sqlite` (embutido no Node.js 24 / Electron 45)
+ * com migrações versionadas idempotentes.
+ */
+export class CoreDatabase {
+  private db: SqliteDatabase | null = null;
+  private initError: string | null = null;
+  private currentSchemaVersion = 0;
+
+  constructor(public readonly filePath: string) {
+    this.open();
+  }
+
+  private open(): void {
+    try {
+      if (this.filePath !== ':memory:') {
+        mkdirSync(dirname(this.filePath), { recursive: true });
+      }
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const sqlite = require('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase };
+      const db = new sqlite.DatabaseSync(this.filePath);
+      db.exec('PRAGMA journal_mode = WAL;');
+      db.exec('PRAGMA synchronous = NORMAL;');
+      db.exec('PRAGMA foreign_keys = ON;');
+
+      this.runMigrations(db);
       this.db = db;
     } catch (err) {
       this.initError = err instanceof Error ? err.message : String(err);
       this.db = null;
     }
+  }
+
+  private runMigrations(db: SqliteDatabase): void {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at INTEGER NOT NULL
+      );
+    `);
+
+    const appliedRows = db
+      .prepare('SELECT version FROM schema_migrations ORDER BY version ASC')
+      .all() as Array<{ version: number }>;
+    const applied = new Set(appliedRows.map((r) => r.version));
+
+    for (const migration of MIGRATIONS) {
+      if (applied.has(migration.version)) continue;
+      db.exec('BEGIN');
+      try {
+        migration.up(db);
+        db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+          migration.version,
+          migration.name,
+          Date.now()
+        );
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw err;
+      }
+    }
+
+    const row = db.prepare('SELECT MAX(version) as v FROM schema_migrations').get() as { v: number | null } | undefined;
+    this.currentSchemaVersion = row?.v ?? 0;
   }
 
   get isAvailable(): boolean {
@@ -83,6 +172,10 @@ export class CoreDatabase {
     return this.initError;
   }
 
+  get schemaVersion(): number {
+    return this.currentSchemaVersion;
+  }
+
   insertLog(level: LogLevel, scope: string, message: string, data?: unknown): void {
     if (!this.db) return;
     try {
@@ -90,7 +183,6 @@ export class CoreDatabase {
       this.db
         .prepare('INSERT INTO logs (ts, level, scope, message, data) VALUES (?, ?, ?, ?, ?)')
         .run(Date.now(), level, scope.slice(0, 64), message.slice(0, 2048), serialized);
-      // Mantém no máximo 5000 registros recentes para não crescer indefinidamente.
       this.db.exec('DELETE FROM logs WHERE id NOT IN (SELECT id FROM logs ORDER BY id DESC LIMIT 5000)');
     } catch {
       // Nunca derrubar o app por falha de log.
@@ -140,6 +232,163 @@ export class CoreDatabase {
       optimizationIds: safeParseIds(r.optimization_ids),
       summary: r.summary
     }));
+  }
+
+  listOperationsInRange(fromTs: number, toTs: number): OperationRecord[] {
+    if (!this.db) return [];
+    const rows = this.db
+      .prepare('SELECT id, ts, kind, optimization_ids, summary FROM operations WHERE ts >= ? AND ts <= ? ORDER BY ts ASC')
+      .all(fromTs, toTs) as Array<{
+      id: string;
+      ts: number;
+      kind: 'simulation' | 'detection';
+      optimization_ids: string;
+      summary: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      ts: r.ts,
+      kind: r.kind,
+      optimizationIds: safeParseIds(r.optimization_ids),
+      summary: r.summary
+    }));
+  }
+
+  // ---------------- Capturas de Inventário (v2) ----------------
+
+  insertInventoryCapture(record: InventoryCaptureRecord): void {
+    if (!this.db) {
+      throw new Error('Banco de dados SQLite indisponível para salvar captura de inventário.');
+    }
+    this.db
+      .prepare(
+        `INSERT INTO inventory_captures (
+          id, captured_at, label, trigger, os_label,
+          volume_count, display_count, gpu_count, disk_count,
+          power_plan_name, partial_read, warning_count, payload_json, sha256
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.id,
+        record.capturedAt,
+        record.label.slice(0, 160),
+        record.trigger,
+        record.osLabel.slice(0, 200),
+        record.volumeCount,
+        record.displayCount,
+        record.gpuCount,
+        record.diskCount,
+        record.powerPlanName,
+        record.partialRead ? 1 : 0,
+        record.warningCount,
+        JSON.stringify(record.data),
+        record.sha256
+      );
+  }
+
+  listInventoryCaptures(limit = 50): InventoryCaptureSummary[] {
+    if (!this.db) return [];
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
+    const rows = this.db
+      .prepare(
+        `SELECT id, captured_at, label, trigger, os_label,
+                volume_count, display_count, gpu_count, disk_count,
+                power_plan_name, partial_read, warning_count
+         FROM inventory_captures
+         ORDER BY captured_at DESC
+         LIMIT ?`
+      )
+      .all(safeLimit) as Array<{
+      id: string;
+      captured_at: number;
+      label: string;
+      trigger: 'manual';
+      os_label: string;
+      volume_count: number;
+      display_count: number;
+      gpu_count: number;
+      disk_count: number;
+      power_plan_name: string | null;
+      partial_read: number;
+      warning_count: number;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      capturedAt: r.captured_at,
+      label: r.label,
+      trigger: r.trigger,
+      osLabel: r.os_label,
+      volumeCount: r.volume_count,
+      displayCount: r.display_count,
+      gpuCount: r.gpu_count,
+      diskCount: r.disk_count,
+      powerPlanName: r.power_plan_name,
+      partialRead: Boolean(r.partial_read),
+      warningCount: r.warning_count
+    }));
+  }
+
+  getInventoryCapture(id: string): InventoryCaptureRecord | null {
+    if (!this.db) return null;
+    const row = this.db
+      .prepare(
+        `SELECT id, captured_at, label, trigger, os_label,
+                volume_count, display_count, gpu_count, disk_count,
+                power_plan_name, partial_read, warning_count, payload_json, sha256
+         FROM inventory_captures
+         WHERE id = ?`
+      )
+      .get(id) as
+      | {
+          id: string;
+          captured_at: number;
+          label: string;
+          trigger: 'manual';
+          os_label: string;
+          volume_count: number;
+          display_count: number;
+          gpu_count: number;
+          disk_count: number;
+          power_plan_name: string | null;
+          partial_read: number;
+          warning_count: number;
+          payload_json: string;
+          sha256: string;
+        }
+      | undefined;
+
+    if (!row) return null;
+    try {
+      const data = JSON.parse(row.payload_json) as InventorySnapshotData;
+      return {
+        id: row.id,
+        capturedAt: row.captured_at,
+        label: row.label,
+        trigger: row.trigger,
+        osLabel: row.os_label,
+        volumeCount: row.volume_count,
+        displayCount: row.display_count,
+        gpuCount: row.gpu_count,
+        diskCount: row.disk_count,
+        powerPlanName: row.power_plan_name,
+        partialRead: Boolean(row.partial_read),
+        warningCount: row.warning_count,
+        data,
+        sha256: row.sha256
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  deleteInventoryCapture(id: string): boolean {
+    if (!this.db) return false;
+    const existing = this.db.prepare('SELECT id FROM inventory_captures WHERE id = ?').get(id);
+    if (!existing) return false;
+    this.db.prepare('DELETE FROM inventory_captures WHERE id = ?').run(id);
+    return true;
   }
 
   close(): void {

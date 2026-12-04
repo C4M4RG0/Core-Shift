@@ -1,4 +1,5 @@
-import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { z } from 'zod';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
@@ -6,9 +7,15 @@ import {
   autostartArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
+  inventoryCaptureArgsSchema,
+  inventoryCompareArgsSchema,
+  inventoryDeleteArgsSchema,
+  inventoryListArgsSchema,
   logsListArgsSchema,
   openExternalArgsSchema,
   operationsListArgsSchema,
+  reliabilityExportArgsSchema,
+  reliabilityQuerySchema,
   settingsPatchSchema,
   simulateArgsSchema
 } from '@shared/schemas/ipc';
@@ -20,6 +27,8 @@ import type { OptimizationEngine } from '@core/optimization-engine/engine';
 import type { CoreDatabase } from '@core/storage/database';
 import type { SettingsStore } from '@core/storage/settings';
 import type { AppLogger } from '@core/storage/logger';
+import { formatReliabilityExport, type ReliabilityService } from '@core/diagnostics/reliability';
+import type { InventoryService } from '@core/diagnostics/inventory';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -31,6 +40,8 @@ export interface IpcDeps {
   hardware: HardwareCollector;
   monitor: SystemMonitor;
   engine: OptimizationEngine;
+  reliability: ReliabilityService;
+  inventory: InventoryService;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -194,4 +205,59 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.operationsList, operationsListArgsSchema, (args) =>
     deps.db.listOperations(args?.limit ?? 100)
   );
+
+  handle(IPC_INVOKE.reliabilityQuery, reliabilityQuerySchema, (args) => deps.reliability.query(args));
+
+  handle(IPC_INVOKE.reliabilityExportPreview, reliabilityExportArgsSchema, async ({ query, options }) => {
+    const [report, sys] = await Promise.all([
+      deps.reliability.query({ ...query, page: 1, pageSize: 100 }),
+      deps.hardware.getSystemInfo(false).catch(() => null)
+    ]);
+    return {
+      text: formatReliabilityExport(report, options, sys?.os.computerName ?? null),
+      totalGroups: report.totalGroups,
+      totalEvents: report.totalEvents
+    };
+  });
+
+  handle(IPC_INVOKE.reliabilityExportSave, reliabilityExportArgsSchema, async ({ query, options }) => {
+    const win = deps.getMainWindow();
+    const [report, sys] = await Promise.all([
+      deps.reliability.query({ ...query, page: 1, pageSize: 100 }),
+      deps.hardware.getSystemInfo(false).catch(() => null)
+    ]);
+    const text = formatReliabilityExport(report, options, sys?.os.computerName ?? null);
+    const defaultName = `coreshift-confiabilidade-${new Date().toISOString().slice(0, 10)}.md`;
+    const dialogOpts = {
+      title: 'Exportar resumo da Central de Confiabilidade',
+      defaultPath: defaultName,
+      filters: [
+        { name: 'Markdown', extensions: ['md'] },
+        { name: 'Texto', extensions: ['txt'] }
+      ]
+    };
+    const res = win ? await dialog.showSaveDialog(win, dialogOpts) : await dialog.showSaveDialog(dialogOpts);
+    if (res.canceled || !res.filePath) {
+      return { saved: false, path: null };
+    }
+    await writeFile(res.filePath, text, 'utf8');
+    deps.logger.info('reliability', 'Resumo de confiabilidade exportado pelo usuário');
+    return { saved: true, path: res.filePath };
+  });
+
+  handle(IPC_INVOKE.inventoryCapture, inventoryCaptureArgsSchema, (args) =>
+    deps.inventory.captureManual(args?.label)
+  );
+
+  handle(IPC_INVOKE.inventoryList, inventoryListArgsSchema, (args) =>
+    deps.inventory.listCaptures(args?.limit ?? 50)
+  );
+
+  handle(IPC_INVOKE.inventoryCompare, inventoryCompareArgsSchema, ({ fromId, toId }) =>
+    deps.inventory.compare(fromId, toId)
+  );
+
+  handle(IPC_INVOKE.inventoryDelete, inventoryDeleteArgsSchema, ({ id }) => ({
+    deleted: deps.inventory.deleteCapture(id)
+  }));
 }

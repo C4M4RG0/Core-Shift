@@ -3,6 +3,20 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
+### Adicionado
+- **Central de Confiabilidade do Windows** (aba em *Diagnóstico*, somente leitura via `Get-WinEvent`):
+  - Consulta normalizada de falhas/travamentos de aplicativos (`Application Error 1000`, `Application Hang 1002`), reinicializações inesperadas (`Kernel-Power 41`, `EventLog 6008`, `BugCheck/WER 1001`) e hardware/armazenamento (`disk`, `Ntfs`, `storahci`, `stornvme`, `WHEA-Logger`).
+  - Agrupamento de ocorrências repetidas, linha do tempo paginada, filtros por período/categoria/origem/busca e status individual das fontes consultadas (preservando operação quando uma fonte falha ou nega acesso).
+  - Separação explícita entre fato observado, status de causalidade (`unknown`, `reported-faulting-component`, `needs-investigation`) e correlação temporal (nunca afirmando causa sem evidência).
+  - Prévia editável e cópia/exportação de resumo (`.md`/`.txt`) com controles de privacidade (nome do computador e mensagens ocultos por padrão).
+- **Inventário do PC e detecção de mudanças externas** (aba em *Diagnóstico*):
+  - Migrações SQLite versionadas (`schema_migrations`, versão 2) criando `inventory_captures` separada da tabela `snapshots` do motor de otimização.
+  - Capturas manuais reutilizando `HardwareCollector` e `powercfg /getactivescheme`, comparação entre duas capturas com intervalo exato entre observações, atribuição de origem externa vs. CoreShift e exclusão local.
+  - Proteção contra falsos positivos de remoção em massa quando ocorre leitura parcial (`sectionHealth` / `unverifiedSections`).
+- Novos canais IPC validados com Zod (`reliability:*`, `inventory:*`) e 6 novos testes unitários sintéticos (total: 24 testes).
+
 ## [0.1.0] - 2026-12-03
 
 ### Adicionado

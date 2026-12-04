@@ -1,37 +1,19 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-03  
-> **Versão atual**: `0.1.0` (Fundação concluída)  
-> **Branch**: `main`
+> **Versão atual**: `0.1.0` + Incremento Complementar 1 (Confiabilidade e Inventário)  
+> **Commit base analisado**: `f1c03eb` (`main`, tag `v0.1.0`)  
+> **Schema SQLite**: versão `2` (`schema_migrations` + `inventory_captures`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
 
-## 1. Concluído na v0.1.0
+## 1. Concluído até o momento
 
-- **Estrutura e build**: repositório Git independente em `f:\Teste\coreshift`, `electron-vite 6`, `Vite 8`, `Electron 45.6.1`, `React 19.3`, `TypeScript 7.0.2`, `Tailwind CSS 4.3`, `Zustand 5`, `Recharts 3`, `Zod 4`, `Vitest 5`.
-- **Segurança**:
-  - `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, `devTools` desativado em produção.
-  - Protocolo customizado `app://coreshift` com proteção contra path traversal.
-  - CSP estrita via `session.defaultSession.webRequest.onHeadersReceived`.
-  - Lista fechada de canais IPC (`src/shared/constants/ipc-channels.ts`) com validação de origem (`validateIpcSender`) e Zod `.strict()`.
-  - Execução de sistema restrita a `powershell.exe`, `reg.exe` e `powercfg.exe` em `%SystemRoot%\System32` com `shell: false`, timeout e scripts PowerShell embutidos no ASAR.
-  - Electron Fuses ativados no `electron-builder.yml` (`runAsNode: false`, `enableEmbeddedAsarIntegrityValidation: true`, `onlyLoadAppFromAsar: true`, `grantFileProtocolExtraPrivileges: false`).
-- **Hardware e monitoramento real**:
-  - Inventário via `scripts/powershell/hardware-info.ps1` + fallback Node `os` + displays via Electron `screen`.
-  - Monitoramento híbrido (`os.cpus`/`os.totalmem`/`os.freemem` + amostrador persistente `scripts/powershell/perf-sampler.ps1`).
-  - Detalhes de memória (`memory-details.ps1`) e plano de energia ativo (`powercfg /getactivescheme`).
-- **Motor de otimização (somente leitura e simulação)**:
-  - 12 definições documentadas em `src/optimizations/catalog.ts`.
-  - `OptimizationEngine` com verificação de compatibilidade, detecção real via `reg.exe query`, simulação antes/depois e bloqueio explícito de `apply()`.
-- **Armazenamento**:
-  - SQLite nativo (`node:sqlite`, SQLite 3.54) em `%APPDATA%\CoreShift\coreshift.sqlite` com tabelas `logs`, `operations` e `snapshots` (preparada para v0.2.0).
-  - `settings.json` com gravação atômica.
-- **Interface**:
-  - Tema escuro padrão, tema claro opcional, cor de destaque configurável, menu lateral recolhível com os 21 módulos.
-  - Telas funcionais: Visão geral, Otimizações (detecção + simulação), Processador, Placa de vídeo, Memória RAM, Armazenamento, Histórico e restauração (logs/operações), Configurações.
-  - Telas não implementadas identificadas com transparência (sem dados fictícios).
-- **Distribuição**:
-  - Ícones gerados (`build/make-icon.mjs`), instalador NSIS `.exe` (`electron-builder.yml`), checksums SHA-256 (`scripts/checksums.mjs`) e workflow CI (`.github/workflows/ci.yml`).
+- **Fundação v0.1.0**: estrutura Electron 45 + React 19 + TypeScript 7 + Vite 8 + Tailwind 4, segurança (Context Isolation, Sandbox, CSP, `app://coreshift`, Fuses, IPC Zod), hardware/monitoramento real, motor declarativo de otimização (somente detecção e simulação, `allowApply: false`), SQLite nativo (`node:sqlite`), bandeja e instalador NSIS.
+- **Incremento Complementar 1 — Diagnóstico proativo (módulo *Diagnóstico* ativado)**:
+  - **Central de Confiabilidade** (`src/core/diagnostics/reliability.ts`, `scripts/powershell/reliability-events.ps1`): consulta somente leitura via `Get-WinEvent` (Application 1000/1002; System Kernel-Power 41, EventLog 6008, BugCheck/WER 1001; Disk/NTFS/storahci/stornvme/WHEA), deduplicação, agrupamento, linha do tempo paginada, filtros, correlações temporais sem inferência indevida de causalidade e exportação com prévia configurável.
+  - **Inventário e mudanças externas** (`src/core/diagnostics/inventory.ts`, migração SQLite v2 `inventory_captures`): capturas manuais reaproveitando `HardwareCollector` + `powercfg`, comparação entre duas capturas com intervalo exato, atribuição externa vs. CoreShift, exclusão local e proteção contra falsos positivos de remoção em massa em leituras parciais.
+  - **Testes automatizados**: 24 testes passando em 5 suítes (`security`, `optimization-engine`, `storage-and-monitor`, `reliability`, `inventory`).
 
 ## 2. Limitações conhecidas da v0.1.0
 
