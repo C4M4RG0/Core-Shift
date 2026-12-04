@@ -31,12 +31,12 @@
 - [x] Perfis predefinidos (Equilibrado, Gaming, Produtividade, Baixo consumo, Personalizado) com revisão obrigatória via simulação
 - [x] Módulo dedicado de Privacidade integrado ao motor de otimizações e backup
 
-## Versão 0.3.0 — Gerenciamento do Windows
-- [ ] Processos (PID, caminho, fabricante, assinatura digital, proteção de processos críticos)
-- [ ] Serviços (inspeção de dependências e alteração segura de serviços opcionais)
-- [ ] Inicialização (aplicativos e tarefas agendadas)
-- [ ] Aplicativos instalados e Debloat seletivo com lista de proteção e guia de reinstalação
-- [ ] Limpeza assistida de arquivos temporários, caches, Lixeira e arquivos grandes
+## Versão 0.3.0 — Gerenciamento do Windows (Concluída)
+- [x] Processos (PID, caminho, fabricante, RAM/CPU e proteção de processos críticos)
+- [x] Serviços (inspeção de dependências, lista de proteção de serviços essenciais e controle seguro via `sc.exe`)
+- [x] Inicialização (aplicativos `HKCU\Run`, `HKLM\Run`, pasta `Startup` e alternância oficial via `StartupApproved\Run`)
+- [x] Aplicativos instalados e Debloat seletivo com lista de proteção e guia oficial de reinstalação
+- [x] Limpeza assistida de temporários e caches seguros do usuário com fluxo de 5 etapas e confirmação prévia
 
 ## Versão 0.4.0 — Hardware e Gaming
 - [ ] Modo Gaming (detecção Steam, Epic, Xbox, GOG, EA App, Ubisoft Connect, Battle.net; perfis por jogo; preferência de GPU)

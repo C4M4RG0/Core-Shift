@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
-> **Última atualização**: 2026-12-03  
-> **Versão atual**: `0.2.0` (Backup, Restauração, Aplicação Segura, Perfis + Confiabilidade/Diagnóstico A–H)  
+> **Última atualização**: 2026-12-04  
+> **Versão atual**: `0.3.0` (Gerenciamento do Windows: Processos, Serviços, Inicialização, Aplicativos, Debloat e Limpeza)  
 > **Schema SQLite**: versão `4` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -22,7 +22,9 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - `BackupService` (`src/core/backup/backup-service.ts`): snapshots SHA-256 obrigatórios antes de aplicar, reversão individual e em lote, comparação com detecção de alterações externas, exportação e importação validada `.json`.
   - `WindowsRegistryWriter` + `OptimizationEngine.apply`/`revertSnapshot`: escrita controlada via `reg.exe`, verificação imediata pós-escrita, rollback automático em falha parcial e confirmação explícita obrigatória.
   - Perfis predefinidos (`Equilibrado`, `Gaming`, `Produtividade`, `Baixo consumo`, `Personalizado`) e módulo **Privacidade** ativado no menu lateral.
-  - **Testes automatizados**: 50 testes passando em 12 suítes (incluindo `backup-and-apply.test.ts` 100% em memória, sem alterar o Windows de desenvolvimento).
+- **Versão 0.3.0 — Gerenciamento do Windows**:
+  - Ativados 6 novos módulos no menu lateral: **Processos**, **Serviços**, **Inicialização**, **Aplicativos**, **Debloat** e **Limpeza** (`src/core/processes/`, `src/core/services/`, `src/core/windows-mgmt/`, `src/renderer/pages/ManagementPages.tsx`), todos com listas de proteção, validação Zod e confirmação explícita.
+  - **Testes automatizados**: 55 testes passando em 13 suítes.
 
 ## 2. Limitações conhecidas da v0.1.0
 

@@ -86,54 +86,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
     plannedVersion: '0.5.0',
     plannedSummary: 'Adaptadores, IP, DNS, latência, jitter, perda de pacotes, limpeza de cache DNS e exportação de configurações.'
   },
-  {
-    id: 'processes',
-    label: 'Processos',
-    icon: ListTree,
-    available: false,
-    plannedVersion: '0.3.0',
-    plannedSummary: 'Gerenciador avançado de processos com PID, caminho, assinatura digital e proteção de processos críticos.'
-  },
-  {
-    id: 'services',
-    label: 'Serviços',
-    icon: ServerCog,
-    available: false,
-    plannedVersion: '0.3.0',
-    plannedSummary: 'Inspeção e controle seguro de serviços opcionais do Windows com verificação de dependências.'
-  },
-  {
-    id: 'startup',
-    label: 'Inicialização',
-    icon: Power,
-    available: false,
-    plannedVersion: '0.3.0',
-    plannedSummary: 'Gerenciamento de aplicativos e tarefas agendadas executadas ao iniciar o Windows.'
-  },
-  {
-    id: 'apps',
-    label: 'Aplicativos',
-    icon: AppWindow,
-    available: false,
-    plannedVersion: '0.3.0',
-    plannedSummary: 'Inventário de aplicativos tradicionais, Microsoft Store, provisionados e recursos opcionais.'
-  },
-  {
-    id: 'debloat',
-    label: 'Debloat',
-    icon: PackageX,
-    available: false,
-    plannedVersion: '0.3.0',
-    plannedSummary: 'Remoção seletiva de aplicativos opcionais com lista de componentes protegidos e guia de reinstalação.'
-  },
-  {
-    id: 'cleanup',
-    label: 'Limpeza',
-    icon: Trash2,
-    available: false,
-    plannedVersion: '0.3.0',
-    plannedSummary: 'Análise e limpeza assistida de temporários, caches, Lixeira e arquivos grandes com confirmação prévia.'
-  },
+  { id: 'processes', label: 'Processos', icon: ListTree, available: true },
+  { id: 'services', label: 'Serviços', icon: ServerCog, available: true },
+  { id: 'startup', label: 'Inicialização', icon: Power, available: true },
+  { id: 'apps', label: 'Aplicativos', icon: AppWindow, available: true },
+  { id: 'debloat', label: 'Debloat', icon: PackageX, available: true },
+  { id: 'cleanup', label: 'Limpeza', icon: Trash2, available: true },
   {
     id: 'privacy',
     label: 'Privacidade',

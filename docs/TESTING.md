@@ -18,6 +18,8 @@ Cobertura atual (v0.1.0):
 - **`tests/protections.test.ts`**: distinção entre habilitado/desabilitado/ausente/sem permissão/indisponível, sanitização de chaves de recuperação, allowlist de URIs do Windows Settings e auditoria estática somente leitura de `protections-check.ps1`.
 - **`tests/support-bundle.test.ts`**: validação sintética garantindo que nomes de usuário, identificadores do dispositivo, caminhos pessoais, IPs/MACs, argumentos e tokens/segredos ficam fora de `report.md`, `bundle.json` e `logs.txt` no pacote padrão.
 - **`tests/self-profile.test.ts`**: separação de processo principal vs. auxiliares, comparação janela aberta vs. oculta com duração e configuração, limites de retenção, detecção de coletas acima do intervalo e suspensão/redução no `SystemMonitor`.
+- **`tests/backup-and-apply.test.ts`**: snapshots SHA-256, aplicação verificada, reversão individual/lote, rollback automático em falha parcial, detecção de alterações externas e importação validada (100% em memória).
+- **`tests/management.test.ts`**: listas de proteção de processos, serviços, inicialização e Debloat, e limpeza assistida em diretório temporário isolado.
 
 ## 2. Verificação de tipos e compilação
 

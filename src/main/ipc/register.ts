@@ -8,10 +8,12 @@ import {
   alertRuleInputSchema,
   alertToggleArgsSchema,
   applyArgsSchema,
+  appRemoveAppxArgsSchema,
   autostartArgsSchema,
   backupGetArgsSchema,
   backupRevertArgsSchema,
   batterySleepQueryArgsSchema,
+  cleanupExecuteArgsSchema,
   detectArgsSchema,
   emptyArgsSchema,
   inventoryCaptureArgsSchema,
@@ -22,10 +24,13 @@ import {
   openExternalArgsSchema,
   openWindowsSettingsArgsSchema,
   operationsListArgsSchema,
+  processTerminateArgsSchema,
   reliabilityExportArgsSchema,
   reliabilityQuerySchema,
+  serviceControlArgsSchema,
   settingsPatchSchema,
   simulateArgsSchema,
+  startupToggleArgsSchema,
   supportBundleOptionsSchema,
   updatesDriversQueryArgsSchema
 } from '@shared/schemas/ipc';
@@ -48,6 +53,11 @@ import type { AlertsService } from '@core/diagnostics/alerts-engine';
 import type { ProtectionsService } from '@core/diagnostics/protections';
 import type { SupportBundleService } from '@core/diagnostics/support-bundle';
 import type { SelfProfiler } from '@core/diagnostics/self-profiler';
+import type { ProcessManager } from '@core/processes/process-manager';
+import type { ServiceManager } from '@core/services/service-manager';
+import type { StartupManager } from '@core/windows-mgmt/startup-manager';
+import type { AppsManager } from '@core/windows-mgmt/apps-manager';
+import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import { isAllowedExternalUrl, validateIpcSender } from '@main/security/policy';
 
 export interface IpcDeps {
@@ -69,6 +79,11 @@ export interface IpcDeps {
   protections: ProtectionsService;
   supportBundle: SupportBundleService;
   selfProfiler: SelfProfiler;
+  processes: ProcessManager;
+  services: ServiceManager;
+  startup: StartupManager;
+  apps: AppsManager;
+  cleanup: CleanupManager;
   getAutostart: () => boolean;
   setAutostart: (enabled: boolean) => boolean;
   onSettingsChanged: () => void;
@@ -413,4 +428,26 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     });
     return { saved: true, directory: targetDir, filesWritten };
   });
+
+  // ---------------- Gerenciamento do Windows (v0.3.0) ----------------
+  handle(IPC_INVOKE.processesList, emptyArgsSchema, () => deps.processes.list(250));
+  handle(IPC_INVOKE.processesTerminate, processTerminateArgsSchema, ({ pid, name }) =>
+    deps.processes.terminate(pid, name)
+  );
+  handle(IPC_INVOKE.servicesList, emptyArgsSchema, () => deps.services.list());
+  handle(IPC_INVOKE.servicesControl, serviceControlArgsSchema, ({ name, action }) =>
+    deps.services.control(name, action)
+  );
+  handle(IPC_INVOKE.startupList, emptyArgsSchema, () => deps.startup.list());
+  handle(IPC_INVOKE.startupToggle, startupToggleArgsSchema, ({ name, origin, enabled }) =>
+    deps.startup.setEnabled(name, origin, enabled)
+  );
+  handle(IPC_INVOKE.appsList, emptyArgsSchema, () => deps.apps.list());
+  handle(IPC_INVOKE.appsRemoveAppx, appRemoveAppxArgsSchema, ({ name, packageFullName }) =>
+    deps.apps.removeAppx(name, packageFullName)
+  );
+  handle(IPC_INVOKE.cleanupScan, emptyArgsSchema, () => deps.cleanup.scan());
+  handle(IPC_INVOKE.cleanupExecute, cleanupExecuteArgsSchema, ({ categories }) =>
+    deps.cleanup.execute(categories)
+  );
 }

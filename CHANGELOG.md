@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.3.0] - 2026-12-04
+
+### Adicionado
+- **Gerenciador de Processos** (`src/core/processes/process-manager.ts`, tela *Processos*): listagem de processos ativos com PID, caminho, fabricante, CPU, RAM e lista de proteção contra encerramento de processos críticos do Windows e do próprio CoreShift.
+- **Gerenciador de Serviços** (`src/core/services/service-manager.ts`, tela *Serviços*): inspeção de serviços do Windows com dependências, estado e inicialização, controle via `sc.exe` com confirmação explícita e lista rigorosa de serviços essenciais protegidos (Defender, Firewall, Windows Update, RPC, EventLog, etc.).
+- **Gerenciador de Inicialização** (`src/core/windows-mgmt/startup-manager.ts`, tela *Inicialização*): listagem de `HKCU\Run`, `HKLM\Run` e pasta `Startup`, com alternância não destrutiva via `StartupApproved\Run` para itens do usuário.
+- **Aplicativos e Debloat** (`src/core/windows-mgmt/apps-manager.ts`, telas *Aplicativos* e *Debloat*): diferencia Win32, Microsoft Store (Appx) e componentes protegidos (Microsoft Store, Defender/SecHealthUI, drivers, runtimes), exibe guia oficial de reinstalação e permite remoção seletiva de pacotes Appx não protegidos com confirmação.
+- **Limpeza assistida segura** (`src/core/windows-mgmt/cleanup-manager.ts`, tela *Limpeza*): fluxo em 5 etapas (varredura, localização exata, espaço recuperável, riscos e confirmação explícita) restrito a temporários/caches seguros do usuário.
+- Suíte expandida para 55 testes automatizados em 13 arquivos.
+
 ## [0.2.0] - 2026-12-03
 
 ### Adicionado

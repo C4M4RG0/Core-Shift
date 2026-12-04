@@ -235,3 +235,43 @@ export const supportBundleOptionsSchema = z
     redactSensitiveData: z.boolean()
   })
   .strict();
+
+export const processTerminateArgsSchema = z
+  .object({
+    pid: z.number().int().min(5).max(4194304),
+    name: z.string().min(1).max(120),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const serviceControlArgsSchema = z
+  .object({
+    name: z.string().min(1).max(120).regex(/^[A-Za-z0-9_.\-$]+$/),
+    action: z.enum(['start', 'stop', 'restart', 'set-manual', 'set-auto', 'set-disabled']),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const startupToggleArgsSchema = z
+  .object({
+    name: z.string().min(1).max(120),
+    origin: z.enum(['hkcu-run', 'hklm-run', 'startup-folder', 'scheduled-task']),
+    enabled: z.boolean(),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const appRemoveAppxArgsSchema = z
+  .object({
+    name: z.string().min(1).max(160),
+    packageFullName: z.string().min(5).max(200).regex(/^[A-Za-z0-9._\-+~]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const cleanupExecuteArgsSchema = z
+  .object({
+    categories: z.array(z.enum(['user-temp', 'wer-reports', 'thumb-cache'])).min(1).max(10),
+    confirmed: z.literal(true)
+  })
+  .strict();

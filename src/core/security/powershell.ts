@@ -9,6 +9,10 @@ import reliabilityEventsScript from '@scripts/powershell/reliability-events.ps1?
 import updatesDriversScript from '@scripts/powershell/updates-drivers.ps1?raw';
 import batterySleepScript from '@scripts/powershell/battery-sleep.ps1?raw';
 import protectionsCheckScript from '@scripts/powershell/protections-check.ps1?raw';
+import processesListScript from '@scripts/powershell/processes-list.ps1?raw';
+import servicesListScript from '@scripts/powershell/services-list.ps1?raw';
+import startupListScript from '@scripts/powershell/startup-list.ps1?raw';
+import appsListScript from '@scripts/powershell/apps-list.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -28,7 +32,11 @@ export const POWERSHELL_SCRIPTS = {
   'reliability-events': reliabilityEventsScript,
   'updates-drivers': updatesDriversScript,
   'battery-sleep': batterySleepScript,
-  'protections-check': protectionsCheckScript
+  'protections-check': protectionsCheckScript,
+  'processes-list': processesListScript,
+  'services-list': servicesListScript,
+  'startup-list': startupListScript,
+  'apps-list': appsListScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

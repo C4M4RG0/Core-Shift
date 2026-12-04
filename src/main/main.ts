@@ -21,6 +21,11 @@ import { AlertsService } from '@core/diagnostics/alerts-engine';
 import { ProtectionsService } from '@core/diagnostics/protections';
 import { SupportBundleService } from '@core/diagnostics/support-bundle';
 import { SelfProfiler } from '@core/diagnostics/self-profiler';
+import { ProcessManager } from '@core/processes/process-manager';
+import { ServiceManager } from '@core/services/service-manager';
+import { StartupManager } from '@core/windows-mgmt/startup-manager';
+import { AppsManager } from '@core/windows-mgmt/apps-manager';
+import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
@@ -192,6 +197,11 @@ app.whenReady().then(() => {
   const inventory = new InventoryService(db, hardware, logger, () => updatesDrivers.fetchDriversOnly(250));
   const batterySleep = new BatterySleepService(undefined, hardware, db, logger);
   const protections = new ProtectionsService(undefined, logger);
+  const processes = new ProcessManager(logger);
+  const services = new ServiceManager(logger);
+  const startup = new StartupManager(logger);
+  const apps = new AppsManager(logger);
+  const cleanup = new CleanupManager(logger);
   const supportBundle = new SupportBundleService(
     () => ({
       name: app.getName(),
@@ -257,6 +267,11 @@ app.whenReady().then(() => {
     protections,
     supportBundle,
     selfProfiler,
+    processes,
+    services,
+    startup,
+    apps,
+    cleanup,
     getAutostart,
     setAutostart,
     onSettingsChanged: () => {

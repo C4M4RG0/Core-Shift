@@ -9,6 +9,13 @@ import { HistoryPage } from '@renderer/pages/HistoryPage';
 import { SettingsPage } from '@renderer/pages/SettingsPage';
 import { DiagnosticsPage } from '@renderer/pages/DiagnosticsPage';
 import { PowerPage } from '@renderer/pages/PowerPage';
+import {
+  AppsPage,
+  CleanupPage,
+  ProcessesPage,
+  ServicesPage,
+  StartupPage
+} from '@renderer/pages/ManagementPages';
 import { UnavailablePage } from '@renderer/pages/UnavailablePage';
 
 export function App() {
@@ -64,6 +71,18 @@ export function App() {
         return <MemoryPage />;
       case 'storage':
         return <StoragePage />;
+      case 'processes':
+        return <ProcessesPage />;
+      case 'services':
+        return <ServicesPage />;
+      case 'startup':
+        return <StartupPage />;
+      case 'apps':
+        return <AppsPage debloatMode={false} />;
+      case 'debloat':
+        return <AppsPage debloatMode={true} />;
+      case 'cleanup':
+        return <CleanupPage />;
       case 'history':
         return <HistoryPage />;
       case 'diagnostics':

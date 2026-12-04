@@ -48,7 +48,17 @@ export const IPC_INVOKE = {
   protectionsCheck: 'protections:check',
   protectionsOpenSettings: 'protections:open-settings',
   supportBundlePreview: 'support-bundle:preview',
-  supportBundleExport: 'support-bundle:export'
+  supportBundleExport: 'support-bundle:export',
+  processesList: 'processes:list',
+  processesTerminate: 'processes:terminate',
+  servicesList: 'services:list',
+  servicesControl: 'services:control',
+  startupList: 'startup:list',
+  startupToggle: 'startup:toggle',
+  appsList: 'apps:list',
+  appsRemoveAppx: 'apps:remove-appx',
+  cleanupScan: 'cleanup:scan',
+  cleanupExecute: 'cleanup:execute'
 } as const;
 
 export const IPC_EVENTS = {

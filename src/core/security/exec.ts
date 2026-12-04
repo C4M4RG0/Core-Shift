@@ -13,7 +13,7 @@ import { join } from 'node:path';
  *  - Argumentos são validados (tipo, tamanho, ausência de NUL).
  */
 
-export type AllowedBinary = 'powershell' | 'reg' | 'powercfg';
+export type AllowedBinary = 'powershell' | 'reg' | 'powercfg' | 'taskkill' | 'sc';
 
 const SYSTEM_ROOT = (): string => {
   const env = process.env.SystemRoot || process.env.windir;
@@ -25,7 +25,9 @@ const SYSTEM_ROOT = (): string => {
 const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   powershell: ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'],
   reg: ['System32', 'reg.exe'],
-  powercfg: ['System32', 'powercfg.exe']
+  powercfg: ['System32', 'powercfg.exe'],
+  taskkill: ['System32', 'taskkill.exe'],
+  sc: ['System32', 'sc.exe']
 };
 
 export function resolveBinary(id: AllowedBinary): string {

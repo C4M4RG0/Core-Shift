@@ -32,6 +32,17 @@ import type {
   SupportBundlePreview
 } from '@shared/types/support-bundle';
 import type { SelfProfileReport } from '@shared/types/self-profile';
+import type {
+  CleanupCategoryId,
+  CleanupExecuteReport,
+  CleanupScanReport,
+  InstalledAppEntry,
+  ProcessEntry,
+  ServiceAction,
+  ServiceEntry,
+  StartupEntry,
+  StartupOrigin
+} from '@shared/types/management';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 
@@ -185,6 +196,26 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.supportBundlePreview, options)),
     exportLocal: (options: SupportBundleOptions): Promise<SupportBundleExportResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.supportBundleExport, options))
+  },
+  management: {
+    listProcesses: (): Promise<ProcessEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.processesList)),
+    terminateProcess: (pid: number, name: string): Promise<{ terminated: boolean; message: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.processesTerminate, { pid, name, confirmed: true })),
+    listServices: (): Promise<ServiceEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.servicesList)),
+    controlService: (name: string, action: ServiceAction): Promise<{ ok: boolean; message: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.servicesControl, { name, action, confirmed: true })),
+    listStartup: (): Promise<StartupEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.startupList)),
+    toggleStartup: (name: string, origin: StartupOrigin, enabled: boolean): Promise<{ ok: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.startupToggle, { name, origin, enabled, confirmed: true })),
+    listApps: (): Promise<InstalledAppEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appsList)),
+    removeAppx: (
+      name: string,
+      packageFullName: string
+    ): Promise<{ removed: boolean; reinstallGuide: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appsRemoveAppx, { name, packageFullName, confirmed: true })),
+    scanCleanup: (): Promise<CleanupScanReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupScan)),
+    executeCleanup: (categories: CleanupCategoryId[]): Promise<CleanupExecuteReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupExecute, { categories, confirmed: true }))
   }
 } as const;
 

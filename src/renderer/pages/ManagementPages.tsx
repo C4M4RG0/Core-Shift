@@ -1,0 +1,840 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckSquare,
+  Play,
+  RefreshCw,
+  Shield,
+  Square,
+  StopCircle,
+  Trash2,
+  XCircle
+} from 'lucide-react';
+import type {
+  AppCategory,
+  CleanupCategoryId,
+  CleanupExecuteReport,
+  CleanupScanReport,
+  InstalledAppEntry,
+  ProcessEntry,
+  ServiceAction,
+  ServiceEntry,
+  StartupEntry
+} from '@shared/types/management';
+import { formatBytes, textOrUnavailable } from '@renderer/lib/format';
+
+/* ============================================================================
+ * 1. PROCESSOS
+ * ============================================================================ */
+export function ProcessesPage() {
+  const [items, setItems] = useState<ProcessEntry[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [confirmPid, setConfirmPid] = useState<ProcessEntry | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setItems(await window.coreshift.management.listProcesses());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter(
+      (p) =>
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        String(p.pid).includes(q) ||
+        (p.company ?? '').toLowerCase().includes(q) ||
+        (p.executablePath ?? '').toLowerCase().includes(q)
+    );
+  }, [items, search]);
+
+  const handleTerminate = async () => {
+    if (!confirmPid) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await window.coreshift.management.terminateProcess(confirmPid.pid, confirmPid.name);
+      setMessage(res.message);
+      setConfirmPid(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-4 max-w-[1440px] mx-auto">
+      <div className="card p-3.5 flex items-center justify-between flex-wrap gap-3 text-xs">
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar processo, PID, fabricante ou caminho…"
+            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)] w-72"
+          />
+          <span className="text-[var(--text-muted)] mono-num">{filtered.length} processos</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Atualizar
+        </button>
+      </div>
+
+      {message && <div className="card p-3 text-xs text-[var(--ok)]">{message}</div>}
+      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+
+      {confirmPid && (
+        <div className="card p-3.5 border-[var(--warn)]/60 flex items-center justify-between flex-wrap gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-[var(--warn)]" />
+            <span>
+              Confirmar encerramento de <strong>{confirmPid.name}</strong> (PID {confirmPid.pid})? Dados não salvos no
+              programa podem ser perdidos.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleTerminate()}
+              className="px-3 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
+            >
+              Confirmar encerramento
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmPid(null)}
+              className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="card p-4 overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
+              <th className="py-2 pr-3 font-medium">Processo</th>
+              <th className="py-2 pr-3 font-medium">PID</th>
+              <th className="py-2 pr-3 font-medium">RAM</th>
+              <th className="py-2 pr-3 font-medium">CPU (s)</th>
+              <th className="py-2 pr-3 font-medium">Fabricante / Caminho</th>
+              <th className="py-2 font-medium text-right">Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((p) => (
+              <tr key={`${p.pid}-${p.name}`} className="border-b border-[var(--border-subtle)] last:border-0">
+                <td className="py-2 pr-3 font-medium">
+                  <div className="flex items-center gap-1.5">
+                    <span>{p.name}</span>
+                    {p.protected && (
+                      <span
+                        title={p.protectedReason ?? 'Processo protegido'}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] text-[var(--accent)]"
+                      >
+                        <Shield className="w-2.5 h-2.5" />
+                        Protegido
+                      </span>
+                    )}
+                  </div>
+                </td>
+                <td className="py-2 pr-3 mono-num text-[var(--text-secondary)]">{p.pid}</td>
+                <td className="py-2 pr-3 mono-num">{formatBytes(p.workingSetBytes)}</td>
+                <td className="py-2 pr-3 mono-num text-[var(--text-secondary)]">
+                  {p.cpuSeconds !== null ? `${p.cpuSeconds}s` : '—'}
+                </td>
+                <td className="py-2 pr-3 text-[11px] text-[var(--text-secondary)] max-w-md truncate" title={p.executablePath ?? ''}>
+                  {p.company ? `${p.company} — ` : ''}
+                  {textOrUnavailable(p.executablePath)}
+                </td>
+                <td className="py-2 text-right">
+                  <button
+                    type="button"
+                    disabled={p.protected}
+                    onClick={() => setConfirmPid(p)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] hover:text-[var(--danger)] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <XCircle className="w-3 h-3" />
+                    Encerrar
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 2. SERVIÇOS
+ * ============================================================================ */
+export function ServicesPage() {
+  const [items, setItems] = useState<ServiceEntry[]>([]);
+  const [search, setSearch] = useState('');
+  const [stateFilter, setStateFilter] = useState('all');
+  const [loading, setLoading] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{ svc: ServiceEntry; action: ServiceAction } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setItems(await window.coreshift.management.listServices());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((s) => {
+      if (stateFilter !== 'all' && s.state.toLowerCase() !== stateFilter) return false;
+      if (q && !`${s.name} ${s.displayName} ${s.description ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [items, search, stateFilter]);
+
+  const executeAction = async () => {
+    if (!pendingAction) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await window.coreshift.management.controlService(pendingAction.svc.name, pendingAction.action);
+      setMessage(res.message);
+      setPendingAction(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-4 max-w-[1440px] mx-auto">
+      <div className="card p-3.5 flex items-center justify-between flex-wrap gap-3 text-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar serviço ou descrição…"
+            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)] w-64"
+          />
+          <select
+            value={stateFilter}
+            onChange={(e) => setStateFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
+          >
+            <option value="all">Todos os estados</option>
+            <option value="running">Em execução (Running)</option>
+            <option value="stopped">Parados (Stopped)</option>
+          </select>
+          <span className="text-[var(--text-muted)] mono-num">{filtered.length} serviços</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Atualizar
+        </button>
+      </div>
+
+      {message && <div className="card p-3 text-xs text-[var(--ok)]">{message}</div>}
+      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+
+      {pendingAction && (
+        <div className="card p-3.5 border-[var(--warn)]/60 flex items-center justify-between flex-wrap gap-3 text-xs">
+          <div>
+            Confirmar ação <strong>{pendingAction.action}</strong> no serviço{' '}
+            <strong>{pendingAction.svc.displayName}</strong> ({pendingAction.svc.name})?
+            {pendingAction.svc.dependencies.length > 0 && (
+              <span className="text-[var(--text-secondary)]">
+                {' '}
+                Dependências: {pendingAction.svc.dependencies.join(', ')}.
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void executeAction()}
+              className="px-3 py-1 rounded-lg font-medium text-[#061210] cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              Confirmar
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingAction(null)}
+              className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="card p-4 overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
+              <th className="py-2 pr-3 font-medium">Serviço</th>
+              <th className="py-2 pr-3 font-medium">Estado</th>
+              <th className="py-2 pr-3 font-medium">Inicialização</th>
+              <th className="py-2 pr-3 font-medium">Dependências</th>
+              <th className="py-2 font-medium text-right">Controle</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.slice(0, 200).map((s) => (
+              <tr key={s.name} className="border-b border-[var(--border-subtle)] last:border-0 align-top">
+                <td className="py-2 pr-3">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-medium">{s.displayName}</span>
+                    <span className="mono-num text-[10px] text-[var(--text-muted)]">({s.name})</span>
+                    {s.protected && (
+                      <span
+                        title={s.protectedReason ?? 'Serviço protegido'}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] text-[var(--accent)]"
+                      >
+                        <Shield className="w-2.5 h-2.5" />
+                        Protegido
+                      </span>
+                    )}
+                  </div>
+                  {s.description && (
+                    <div className="text-[11px] text-[var(--text-muted)] line-clamp-1 max-w-xl" title={s.description}>
+                      {s.description}
+                    </div>
+                  )}
+                </td>
+                <td className="py-2 pr-3 mono-num">{s.state}</td>
+                <td className="py-2 pr-3 mono-num text-[var(--text-secondary)]">{s.startMode}</td>
+                <td className="py-2 pr-3 text-[11px] text-[var(--text-secondary)]">
+                  {s.dependencies.length > 0 ? s.dependencies.join(', ') : '—'}
+                </td>
+                <td className="py-2 text-right whitespace-nowrap space-x-1.5">
+                  {s.state.toLowerCase() !== 'running' ? (
+                    <button
+                      type="button"
+                      onClick={() => setPendingAction({ svc: s, action: 'start' })}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] cursor-pointer"
+                    >
+                      <Play className="w-3 h-3" />
+                      Iniciar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={s.protected}
+                      onClick={() => setPendingAction({ svc: s, action: 'stop' })}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <StopCircle className="w-3 h-3" />
+                      Parar
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 3. INICIALIZAÇÃO
+ * ============================================================================ */
+export function StartupPage() {
+  const [items, setItems] = useState<StartupEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setItems(await window.coreshift.management.listStartup());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const handleToggle = async (item: StartupEntry) => {
+    setError(null);
+    try {
+      await window.coreshift.management.toggleStartup(item.name, item.origin, !item.enabled);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-4 max-w-[1440px] mx-auto">
+      <div className="card p-3.5 flex items-center justify-between gap-3 text-xs">
+        <div>
+          <span className="font-semibold">Itens de inicialização do Windows ({items.length})</span>
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            Itens do usuário (HKCU) são alternados pelo mecanismo oficial StartupApproved\Run sem apagar entradas.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Atualizar
+        </button>
+      </div>
+
+      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+
+      <div className="space-y-2">
+        {items.map((item) => (
+          <div key={item.id} className="card p-3.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+            <div className="min-w-0 space-y-0.5 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-semibold">{item.name}</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] mono-num">{item.origin}</span>
+                {item.protected && (
+                  <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] text-[var(--accent)]">
+                    Protegido
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] mono-num truncate selectable" title={item.command}>
+                {item.command}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={item.enabled}
+              disabled={item.protected || item.origin !== 'hkcu-run'}
+              onClick={() => void handleToggle(item)}
+              title={
+                item.protected
+                  ? item.protectedReason ?? 'Protegido'
+                  : item.origin !== 'hkcu-run'
+                    ? 'Apenas itens HKCU podem ser alternados sem elevação administrativa'
+                    : item.enabled
+                      ? 'Desabilitar na inicialização'
+                      : 'Habilitar na inicialização'
+              }
+              className="w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
+              style={{ backgroundColor: item.enabled ? 'var(--accent)' : 'var(--bg-elevated)' }}
+            >
+              <span
+                className="block w-4 h-4 rounded-full bg-white transition-transform"
+                style={{ transform: item.enabled ? 'translateX(20px)' : 'translateX(0)' }}
+              />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 4 & 5. APLICATIVOS & DEBLOAT
+ * ============================================================================ */
+const APP_CAT_LABEL: Record<AppCategory, string> = {
+  win32: 'Tradicional (Win32)',
+  'store-appx': 'Microsoft Store (Appx)',
+  provisioned: 'Provisionado',
+  'optional-feature': 'Recurso opcional',
+  'system-essential': 'Componente protegido'
+};
+
+export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
+  const [items, setItems] = useState<InstalledAppEntry[]>([]);
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState<string>(debloatMode ? 'store-appx' : 'all');
+  const [loading, setLoading] = useState(false);
+  const [confirmApp, setConfirmApp] = useState<InstalledAppEntry | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setItems(await window.coreshift.management.listApps());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((a) => {
+      if (catFilter !== 'all' && a.category !== catFilter) return false;
+      if (q && !`${a.displayName} ${a.name} ${a.publisher ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [items, search, catFilter]);
+
+  const handleRemove = async () => {
+    if (!confirmApp || !confirmApp.packageFullName) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await window.coreshift.management.removeAppx(confirmApp.name, confirmApp.packageFullName);
+      setMessage(
+        `Aplicativo "${confirmApp.displayName}" removido.${res.reinstallGuide ? ` ${res.reinstallGuide}` : ''}`
+      );
+      setConfirmApp(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-4 max-w-[1440px] mx-auto">
+      <div className="card p-3.5 flex items-center justify-between flex-wrap gap-3 text-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar aplicativo ou fabricante…"
+            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)] w-64"
+          />
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
+          >
+            <option value="all">Todas as categorias</option>
+            <option value="store-appx">Microsoft Store (Removíveis)</option>
+            <option value="win32">Tradicionais (Win32)</option>
+            <option value="system-essential">Componentes protegidos</option>
+          </select>
+          <span className="text-[var(--text-muted)] mono-num">{filtered.length} itens</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Atualizar
+        </button>
+      </div>
+
+      {message && <div className="card p-3 text-xs text-[var(--ok)] selectable">{message}</div>}
+      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+
+      {confirmApp && (
+        <div className="card p-3.5 border-[var(--warn)]/60 space-y-2 text-xs">
+          <div className="font-semibold text-[var(--warn)]">
+            Confirmar remoção do pacote Microsoft Store: {confirmApp.displayName}
+          </div>
+          {confirmApp.reinstallGuide && (
+            <div className="text-[var(--text-secondary)]">Forma oficial de reinstalação: {confirmApp.reinstallGuide}</div>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRemove()}
+              className="px-3 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
+            >
+              Confirmar remoção
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmApp(null)}
+              className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        {filtered.slice(0, 200).map((a) => (
+          <div key={a.id} className="card p-3.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+            <div className="min-w-0 space-y-0.5 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-semibold">{a.displayName}</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px]">
+                  {APP_CAT_LABEL[a.category]}
+                </span>
+                {a.protected && (
+                  <span
+                    title={a.protectedReason ?? 'Componente essencial protegido'}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] text-[var(--accent)]"
+                  >
+                    <Shield className="w-2.5 h-2.5" />
+                    Protegido
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                {textOrUnavailable(a.publisher)} • Versão: {textOrUnavailable(a.version)}
+              </div>
+              {a.reinstallGuide && (
+                <div className="text-[11px] text-[var(--text-muted)]">{a.reinstallGuide}</div>
+              )}
+            </div>
+
+            {a.removable && (
+              <button
+                type="button"
+                onClick={() => setConfirmApp(a)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remover pacote
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 6. LIMPEZA ASSISTIDA (5 ETAPAS OBRIGATÓRIAS)
+ * ============================================================================ */
+export function CleanupPage() {
+  const [scan, setScan] = useState<CleanupScanReport | null>(null);
+  const [selected, setSelected] = useState<Set<CleanupCategoryId>>(new Set());
+  const [scanning, setScanning] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [executing, setExecuting] = useState(false);
+  const [execReport, setExecReport] = useState<CleanupExecuteReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const runScan = async () => {
+    setScanning(true);
+    setError(null);
+    setConfirming(false);
+    try {
+      const rep = await window.coreshift.management.scanCleanup();
+      setScan(rep);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    void runScan();
+  }, []);
+
+  const toggle = (id: CleanupCategoryId) => {
+    setConfirming(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectedBytes = (scan?.categories ?? [])
+    .filter((c) => selected.has(c.id))
+    .reduce((acc, c) => acc + c.reclaimableBytes, 0);
+
+  const handleExecute = async () => {
+    if (selected.size === 0) return;
+    setExecuting(true);
+    setError(null);
+    try {
+      const rep = await window.coreshift.management.executeCleanup(Array.from(selected));
+      setExecReport(rep);
+      setConfirming(false);
+      setSelected(new Set());
+      await runScan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExecuting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 max-w-[1440px] mx-auto">
+      <div className="card p-4 flex items-center justify-between flex-wrap gap-3 text-xs">
+        <div>
+          <div className="font-semibold text-sm">Limpeza assistida segura</div>
+          <p className="text-[var(--text-secondary)]">
+            Apenas temporários e caches seguros do usuário. Documentos pessoais, saves de jogos e credenciais nunca são
+            excluídos.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void runScan()}
+            disabled={scanning}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Analisando…' : 'Analisar novamente'}
+          </button>
+          <button
+            type="button"
+            disabled={selected.size === 0 || executing}
+            onClick={() => setConfirming(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-40"
+            style={{ backgroundColor: 'var(--accent)' }}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Limpar selecionados ({formatBytes(selectedBytes)})
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+      {execReport && (
+        <div className="card p-3.5 text-xs text-[var(--ok)]">
+          Limpeza concluída: {execReport.deletedFiles} item(ns) removidos ({formatBytes(execReport.reclaimedBytes)}{' '}
+          recuperados); {execReport.skippedFiles} em uso/ignorados.
+        </div>
+      )}
+
+      {confirming && (
+        <div className="card p-4 border-[var(--warn)]/60 space-y-2.5 text-xs">
+          <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" />
+            Confirmar exclusão permanente de arquivos temporários ({formatBytes(selectedBytes)})
+          </div>
+          <p className="text-[var(--text-secondary)]">
+            Os arquivos das {selected.size} categoria(s) selecionada(s) serão removidos permanentemente. Arquivos em uso
+            pelo Windows serão ignorados com segurança.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={executing}
+              onClick={() => void handleExecute()}
+              className="px-3.5 py-1.5 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer disabled:opacity-50"
+            >
+              {executing ? 'Limpando…' : 'Confirmar exclusão'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {(scan?.categories ?? []).map((cat) => {
+          const isSel = selected.has(cat.id);
+          return (
+            <div key={cat.id} className="card p-4 space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!cat.accessible || cat.fileCount === 0}
+                    onClick={() => toggle(cat.id)}
+                    className="mt-0.5 cursor-pointer disabled:opacity-35"
+                  >
+                    {isSel ? (
+                      <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
+                    ) : (
+                      <Square className="w-4 h-4 text-[var(--text-secondary)]" />
+                    )}
+                  </button>
+                  <div className="space-y-1">
+                    <div className="font-semibold text-sm">{cat.name}</div>
+                    <div className="text-[var(--text-secondary)]">{cat.description}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] mono-num selectable">
+                      Localização: {cat.location}
+                    </div>
+                    <div className="text-[11px] text-[var(--warn)]">Riscos: {cat.risk}</div>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <div className="mono-num font-semibold text-sm">{formatBytes(cat.reclaimableBytes)}</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mono-num">{cat.fileCount} arquivo(s)</div>
+                </div>
+              </div>
+
+              {cat.sampleFiles.length > 0 && (
+                <div className="pl-6 pt-2 border-t border-[var(--border-subtle)] space-y-1">
+                  <div className="text-[11px] text-[var(--text-muted)]">Amostra de arquivos identificados:</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-1 text-[11px] font-mono text-[var(--text-secondary)]">
+                    {cat.sampleFiles.slice(0, 6).map((f, idx) => (
+                      <div key={idx} className="truncate" title={f.path}>
+                        {f.name} ({formatBytes(f.sizeBytes)})
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
