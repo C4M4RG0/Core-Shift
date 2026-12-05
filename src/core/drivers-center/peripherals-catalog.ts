@@ -13,7 +13,11 @@ export interface PeripheralModelDefinition {
   brand: PeripheralBrand;
   modelName: string;
   vid: string;
+  /** VIDs alternativos usados pelo mesmo modelo em diferentes lotes/modos (ex.: cabo vs 2.4G vs BT). */
+  extraVids?: string[];
   pids: string[];
+  /** Padrões exatos de nome reportado pelo firmware (útil para Bluetooth LE ou dongles multi-VID). */
+  namePatterns?: readonly RegExp[];
   /** Se true, o VID/PID pertence a um receptor compartilhado que admite vários modelos. */
   isSharedReceiver?: boolean;
   sharedReceiverOptions?: AmbiguousModelOption[];
@@ -40,58 +44,148 @@ export interface PeripheralModelDefinition {
   };
 }
 
+const LOGITECH_GHUB_APP: NonNullable<PeripheralModelDefinition['companionApp']> = {
+  appId: 'logitech-ghub',
+  title: 'Logitech G HUB',
+  sourceLabel: 'Logitech G (Oficial)',
+  sourceUrl: 'https://www.logitechg.com/pt-br/innovation/g-hub.html',
+  downloadUrl: 'https://download01.logi.com/web/ftp/pub/techsupport/gaming/lghub_installer.exe',
+  expectedPublisher: 'Logitech',
+  expectedSha256: null,
+  latestVersion: '2025.1.0',
+  installerArgs: []
+};
+
+const LOGITECH_FIRMWARE: NonNullable<PeripheralModelDefinition['firmwarePage']> = {
+  title: 'Firmware oficial via Logitech G HUB / Suporte Logitech',
+  url: 'https://support.logi.com/'
+};
+
 /**
- * Catálogo explícito de periféricos com correspondência verificável por VID/PID.
- * Nenhuma oferta é atribuída por heurística vaga de nome.
+ * Catálogo explícito de periféricos com correspondência verificável por VID/PID
+ * e nome oficial reportado pelo firmware em conexões Bluetooth/2.4 GHz.
  */
 export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
-  // ==================== LOGITECH (VID 046D) ====================
+  // ==================== LOGITECH G (VID 046D) ====================
+  {
+    modelId: 'logitech-g603',
+    brand: 'Logitech',
+    modelName: 'Logitech G603 LIGHTSPEED',
+    vid: '046D',
+    pids: ['C539', '406C', 'B01C'],
+    namePatterns: [/\bg603\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g403-hero',
+    brand: 'Logitech',
+    modelName: 'Logitech G403 HERO',
+    vid: '046D',
+    pids: ['C08F'],
+    namePatterns: [/\bg403\s*hero\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g403-prodigy',
+    brand: 'Logitech',
+    modelName: 'Logitech G403 Prodigy',
+    vid: '046D',
+    pids: ['C083', 'C082'],
+    namePatterns: [/\bg403\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
   {
     modelId: 'logitech-g-pro-x-superlight',
     brand: 'Logitech',
     modelName: 'Logitech G PRO X SUPERLIGHT',
     vid: '046D',
-    pids: ['C094'],
-    companionApp: {
-      appId: 'logitech-ghub',
-      title: 'Logitech G HUB',
-      sourceLabel: 'Logitech G (Oficial)',
-      sourceUrl: 'https://www.logitechg.com/pt-br/innovation/g-hub.html',
-      downloadUrl: 'https://download01.logi.com/web/ftp/pub/techsupport/gaming/lghub_installer.exe',
-      expectedPublisher: 'Logitech',
-      expectedSha256: null,
-      latestVersion: '2025.1.0',
-      installerArgs: []
-    },
-    firmwarePage: {
-      title: 'Firmware oficial via Logitech G HUB / Suporte Logitech',
-      url: 'https://support.logi.com/'
-    }
+    pids: ['C094', 'C09B'],
+    namePatterns: [/pro\s*x\s*superlight/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g-pro-wireless',
+    brand: 'Logitech',
+    modelName: 'Logitech G PRO Wireless',
+    vid: '046D',
+    pids: ['C088'],
+    namePatterns: [/\bg\s*pro\s*wireless\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
   },
   {
     modelId: 'logitech-g502-hero',
     brand: 'Logitech',
-    modelName: 'Logitech G502 HERO',
+    modelName: 'Logitech G502 HERO / G502 X',
     vid: '046D',
-    pids: ['C08B'],
-    companionApp: {
-      appId: 'logitech-ghub',
-      title: 'Logitech G HUB',
-      sourceLabel: 'Logitech G (Oficial)',
-      sourceUrl: 'https://www.logitechg.com/pt-br/innovation/g-hub.html',
-      downloadUrl: 'https://download01.logi.com/web/ftp/pub/techsupport/gaming/lghub_installer.exe',
-      expectedPublisher: 'Logitech',
-      expectedSha256: null,
-      latestVersion: '2025.1.0',
-      installerArgs: []
-    }
+    pids: ['C08B', 'C099'],
+    namePatterns: [/\bg502\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
   },
+  {
+    modelId: 'logitech-g305',
+    brand: 'Logitech',
+    modelName: 'Logitech G305 LIGHTSPEED',
+    vid: '046D',
+    pids: ['C53F', '4074'],
+    namePatterns: [/\bg305\b|\bg304\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g203-g102',
+    brand: 'Logitech',
+    modelName: 'Logitech G203 / G102 LIGHTSYNC',
+    vid: '046D',
+    pids: ['C092', 'C084'],
+    namePatterns: [/\bg203\b|\bg102\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g703',
+    brand: 'Logitech',
+    modelName: 'Logitech G703 LIGHTSPEED',
+    vid: '046D',
+    pids: ['C087', 'C090'],
+    namePatterns: [/\bg703\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g903',
+    brand: 'Logitech',
+    modelName: 'Logitech G903 LIGHTSPEED',
+    vid: '046D',
+    pids: ['C086', 'C091'],
+    namePatterns: [/\bg903\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+  {
+    modelId: 'logitech-g-keyboard',
+    brand: 'Logitech',
+    modelName: 'Teclado Logitech G (PRO / G213 / G512 / G513 / G915)',
+    vid: '046D',
+    pids: ['C339', 'C33C', 'C336', 'C33E', 'C33F'],
+    namePatterns: [/\b(g213|g512|g513|g915|g\s*pro\s*keyboard)\b/i],
+    companionApp: LOGITECH_GHUB_APP,
+    firmwarePage: LOGITECH_FIRMWARE
+  },
+
+  // ==================== LOGITECH PRODUTIVIDADE (OPTIONS+) ====================
   {
     modelId: 'logitech-mx-master-3s',
     brand: 'Logitech',
     modelName: 'Logitech MX Master 3S',
     vid: '046D',
     pids: ['B034'],
+    namePatterns: [/mx\s*master\s*3s/i],
     companionApp: {
       appId: 'logi-options-plus',
       title: 'Logi Options+',
@@ -116,8 +210,13 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     pids: ['C52B', 'C548', 'C547'],
     isSharedReceiver: true,
     sharedReceiverOptions: [
-      { modelId: 'logitech-g-pro-x-superlight', label: 'Logitech G PRO X SUPERLIGHT (Linha G — G HUB)' },
-      { modelId: 'logitech-g502-hero', label: 'Logitech G502 / Linha G Wireless (G HUB)' },
+      { modelId: 'logitech-g603', label: 'Logitech G603 LIGHTSPEED (G HUB)' },
+      { modelId: 'logitech-g403-hero', label: 'Logitech G403 HERO / Prodigy (G HUB)' },
+      { modelId: 'logitech-g-pro-x-superlight', label: 'Logitech G PRO X SUPERLIGHT (G HUB)' },
+      { modelId: 'logitech-g502-hero', label: 'Logitech G502 HERO / X (G HUB)' },
+      { modelId: 'logitech-g305', label: 'Logitech G305 LIGHTSPEED (G HUB)' },
+      { modelId: 'logitech-g703', label: 'Logitech G703 LIGHTSPEED (G HUB)' },
+      { modelId: 'logitech-g903', label: 'Logitech G903 LIGHTSPEED (G HUB)' },
       { modelId: 'logitech-mx-master-3s', label: 'Logitech MX Master 3S / Linha MX (Logi Options+)' }
     ]
   },
@@ -129,6 +228,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     modelName: 'Razer DeathAdder V3 Pro',
     vid: '1532',
     pids: ['00B6', '00B7'],
+    namePatterns: [/deathadder\s*v3\s*pro/i],
     companionApp: {
       appId: 'razer-synapse-4',
       title: 'Razer Synapse 4',
@@ -150,6 +250,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     modelName: 'Razer Viper V2 Pro',
     vid: '1532',
     pids: ['00A5', '00A6'],
+    namePatterns: [/viper\s*v2\s*pro/i],
     companionApp: {
       appId: 'razer-synapse-4',
       title: 'Razer Synapse 4',
@@ -171,6 +272,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     modelName: 'Razer Huntsman Mini',
     vid: '1532',
     pids: ['0257'],
+    namePatterns: [/huntsman\s*mini/i],
     companionApp: {
       appId: 'razer-synapse-3',
       title: 'Razer Synapse 3',
@@ -194,6 +296,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     modelName: 'AKKO 5075B Plus',
     vid: '3151',
     pids: ['4015'],
+    namePatterns: [/\bakko[\s_-]*5075b/i],
     hardwareRevisionHint: 'Beken / 5075B Plus',
     companionApp: {
       appId: 'akko-cloud',
@@ -226,14 +329,16 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     ]
   },
 
-  // ==================== AULA (VID 258A / 3554) ====================
+  // ==================== AULA (VID 258A / 3554 / 0C45 + Bluetooth) ====================
   {
     modelId: 'aula-f75',
     brand: 'AULA',
     modelName: 'AULA F75',
     vid: '258A',
-    pids: ['010C'],
-    hardwareRevisionHint: 'F75 Tri-Mode',
+    extraVids: ['3554', '0C45'],
+    pids: ['010C', '002A', '0016', '1007', 'FA09', 'F58E', 'F58F', '7698'],
+    namePatterns: [/\baula[\s_-]*f75\b/i, /\bf75[\s_-]*(2\.4g|bt|5\.0|3\.0|tri-?mode)\b/i],
+    hardwareRevisionHint: 'F75 Tri-Mode (USB / 2.4 GHz / Bluetooth)',
     companionApp: {
       appId: 'aula-driver',
       title: 'AULA F75 Software Oficial',
@@ -252,7 +357,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
   {
     modelId: 'aula-shared-controller',
     brand: 'AULA',
-    modelName: 'Periférico com controlador compartilhado (VID 258A)',
+    modelName: 'Teclado / Receptor com controlador compartilhado (VID 258A)',
     vid: '258A',
     pids: ['0049'],
     isSharedReceiver: true,
@@ -267,7 +372,9 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     brand: 'Attack Shark',
     modelName: 'Attack Shark X3',
     vid: '1D57',
+    extraVids: ['3554'],
     pids: ['FA60'],
+    namePatterns: [/attack\s*shark[\s_-]*x3/i],
     hardwareRevisionHint: 'X3 PAW3395',
     companionApp: {
       appId: 'attack-shark-driver',
@@ -296,6 +403,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     modelName: 'Redragon Kumara K552',
     vid: '0C45',
     pids: ['5004'],
+    namePatterns: [/redragon.*k552|kumara\s*k552/i],
     hardwareRevisionHint: 'K552 RGB / Rainbow',
     companionApp: {
       appId: 'redragon-software',
@@ -318,6 +426,7 @@ export const PERIPHERALS_CATALOG: readonly PeripheralModelDefinition[] = [
     modelName: 'Redragon Cobra M711',
     vid: '0C45',
     pids: ['652F'],
+    namePatterns: [/redragon.*m711|cobra\s*m711/i],
     companionApp: {
       appId: 'redragon-software',
       title: 'Redragon M711 Software Oficial',
@@ -340,6 +449,7 @@ export const KNOWN_PERIPHERAL_VIDS: Record<string, PeripheralBrand> = {
   '1532': 'Razer',
   '3151': 'AKKO',
   '258A': 'AULA',
+  '3554': 'AULA',
   '1D57': 'Attack Shark',
   '0C45': 'Redragon'
 };
@@ -373,9 +483,45 @@ function isIgnored(
   );
 }
 
+function isGenericHidName(name: string): boolean {
+  return /^(dispositivo de entrada usb|usb input device|dispositivo hid|hid-compliant|teclado hid|hid keyboard|mouse compat[ií]vel com hid|usb composite device|dispositivo composto usb)/i.test(
+    name.trim()
+  );
+}
+
+function findCatalogModel(dev: PnpDeviceRaw): { model: PeripheralModelDefinition; matchSource: 'vid-pid' | 'firmware-name' } | null {
+  // 1. Correspondência prioritária por nome explícito de modelo reportado pelo firmware (ex.: AULA-F75 em Bluetooth ou 2.4G)
+  for (const m of PERIPHERALS_CATALOG) {
+    if (m.isSharedReceiver) continue;
+    if (m.namePatterns?.some((rx) => rx.test(dev.name))) {
+      // Se o dispositivo tem VID conhecido de outra marca incompatível, não força correspondência
+      if (dev.vid) {
+        const allowedVids = [m.vid, ...(m.extraVids ?? [])];
+        if (!allowedVids.includes(dev.vid) && KNOWN_PERIPHERAL_VIDS[dev.vid] && KNOWN_PERIPHERAL_VIDS[dev.vid] !== m.brand) {
+          continue;
+        }
+      }
+      return { model: m, matchSource: 'firmware-name' };
+    }
+  }
+
+  // 2. Correspondência exata por VID + PID
+  if (dev.vid && dev.pid) {
+    for (const m of PERIPHERALS_CATALOG) {
+      const allowedVids = [m.vid, ...(m.extraVids ?? [])];
+      if (allowedVids.includes(dev.vid) && m.pids.includes(dev.pid)) {
+        return { model: m, matchSource: 'vid-pid' };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Resolve periféricos detectados no PnP para ofertas explícitas e auditáveis.
- * Agrupa múltiplas interfaces compostas (MI_00, MI_01...) do mesmo periférico físico.
+ * Agrupa múltiplas interfaces compostas (MI_00, MI_01...) do mesmo periférico físico,
+ * priorizando o registro com nome mais informativo (não genérico).
  */
 export function resolvePeripherals(
   devices: readonly PnpDeviceRaw[],
@@ -384,37 +530,58 @@ export function resolvePeripherals(
   ignoredVersions: readonly IgnoredDriverVersionRecord[]
 ): ResolvedDriverDevice[] {
   const appById = new Map(companionApps.map((a) => [a.appId, a]));
+
+  // Ordena para que registros com nome específico do fabricante/modelo sejam processados antes de interfaces HID genéricas
+  const sortedDevices = [...devices].sort((a, b) => {
+    const aGen = isGenericHidName(a.name) ? 1 : 0;
+    const bGen = isGenericHidName(b.name) ? 1 : 0;
+    return aGen - bGen;
+  });
+
   const result: ResolvedDriverDevice[] = [];
   const seenKeys = new Set<string>();
 
-  for (const dev of devices) {
+  for (const dev of sortedDevices) {
+    const nameMatch = findCatalogModel(dev);
+
     const isPeripheralClass =
       dev.deviceClass === 'HIDClass' ||
       dev.deviceClass === 'Keyboard' ||
       dev.deviceClass === 'Mouse' ||
       (dev.busType === 'USB' && Boolean(dev.vid && KNOWN_PERIPHERAL_VIDS[dev.vid])) ||
-      (dev.isBluetooth && Boolean(dev.vid && KNOWN_PERIPHERAL_VIDS[dev.vid]));
+      (dev.isBluetooth && (Boolean(dev.vid && KNOWN_PERIPHERAL_VIDS[dev.vid]) || Boolean(nameMatch)));
 
     if (!isPeripheralClass) continue;
-    if (!dev.vid || !dev.pid) continue;
+    if (!dev.vid && !nameMatch) continue;
 
-    // Deduplica interfaces compostas do mesmo VID/PID físico
-    const dedupKey = `${dev.vid}:${dev.pid}:${dev.isBluetooth ? 'BT' : 'USB'}`;
+    // Deduplica interfaces compostas do mesmo periférico físico
+    const dedupKey = dev.vid && dev.pid
+      ? `${dev.vid}:${dev.pid}:${dev.isBluetooth ? 'BT' : 'USB'}`
+      : nameMatch
+        ? `model:${nameMatch.model.modelId}:${dev.isBluetooth ? 'BT' : 'USB'}`
+        : `inst:${dev.instanceId.toUpperCase()}`;
+
     if (seenKeys.has(dedupKey)) continue;
     seenKeys.add(dedupKey);
 
-    const deviceId = `periph-${dev.vid}-${dev.pid}-${dev.isBluetooth ? 'bt' : 'usb'}`.toLowerCase();
-    const hwSummary = `VID_${dev.vid}&PID_${dev.pid}${dev.usbInterface ? `&MI_${dev.usbInterface}` : ''}${dev.isBluetooth ? ' (Bluetooth)' : ''}`;
+    const deviceId = (
+      dev.vid && dev.pid
+        ? `periph-${dev.vid}-${dev.pid}-${dev.isBluetooth ? 'bt' : 'usb'}`
+        : `periph-${nameMatch?.model.modelId ?? dev.instanceId.slice(-10)}`
+    )
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '');
 
-    const matchedModel = PERIPHERALS_CATALOG.find(
-      (m) => m.vid === dev.vid && m.pids.includes(dev.pid!)
-    );
+    const hwSummary =
+      dev.vid && dev.pid
+        ? `VID_${dev.vid}&PID_${dev.pid}${dev.usbInterface ? `&MI_${dev.usbInterface}` : ''}${dev.isBluetooth ? ' (Bluetooth)' : ''}`
+        : `${dev.isBluetooth ? 'Bluetooth' : dev.busType} — "${dev.name}"`;
 
     const confirmedModelId = confirmedModels.get(dev.instanceId) ?? null;
     const effectiveModel =
       confirmedModelId && PERIPHERALS_BY_MODEL_ID.has(confirmedModelId)
         ? PERIPHERALS_BY_MODEL_ID.get(confirmedModelId)!
-        : matchedModel ?? null;
+        : nameMatch?.model ?? null;
 
     // Caso 1: Receptor compartilhado / ID ambíguo ainda não confirmado pelo usuário
     if (effectiveModel?.isSharedReceiver && !confirmedModelId) {
@@ -444,7 +611,7 @@ export function resolvePeripherals(
 
     // Caso 2: Dispositivo HID funcional genérico fora do catálogo de marcas cobertas
     if (!effectiveModel) {
-      const knownBrand = KNOWN_PERIPHERAL_VIDS[dev.vid] ?? null;
+      const knownBrand = dev.vid ? KNOWN_PERIPHERAL_VIDS[dev.vid] ?? null : null;
       const isHidWorking = dev.problemCode === 0 && Boolean(dev.driverVersion || dev.driverProvider);
       if (!knownBrand && !isHidWorking && dev.problemCode === 0) continue;
 
@@ -466,7 +633,7 @@ export function resolvePeripherals(
           dev.problemCode !== 0
             ? `Dispositivo reportou código de problema ${dev.problemCode} no Windows.`
             : knownBrand
-              ? `Modelo da marca ${knownBrand} não confirmado no catálogo verificado (VID_${dev.vid}&PID_${dev.pid}). Funcionando com driver HID nativo do Windows.`
+              ? `Modelo da marca ${knownBrand} não confirmado no catálogo verificado (${hwSummary}). Funcionando com driver HID nativo do Windows.`
               : 'Funcionando com driver do Windows (HID nativo). Nenhum pacote adicional necessário.',
         requiresModelConfirmation: Boolean(knownBrand),
         confirmedModelId: null,
@@ -511,13 +678,8 @@ export function resolvePeripherals(
           delivery = 'manual-link';
           selectable = false;
         }
-      } else {
-        // Fabricante sem metadados verificáveis de versão/assinatura -> consulta manual
-        if (installed?.installed) {
-          actionLabel = cmp !== null && cmp >= 0 ? 'Atualizado' : 'Consultar página oficial';
-        } else {
-          actionLabel = 'Consultar página oficial';
-        }
+      } else if (installed?.installed) {
+        actionLabel = cmp !== null && cmp >= 0 ? 'Atualizado' : 'Consultar página oficial';
       }
 
       const offerId = `app-${effectiveModel.modelId}-${appDef.appId}`;

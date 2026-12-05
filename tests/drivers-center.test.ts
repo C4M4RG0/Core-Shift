@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -508,5 +508,67 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
     expect(rep3.motherboard[0]?.offers[0]?.ignored).toBe(false);
     expect(rep3.motherboard[0]?.offers[0]?.selectable).toBe(true);
     db.close();
+  });
+
+  it('reconhece AULA F75 (USB/2.4G e Bluetooth) e Logitech G603 / G403 HERO', async () => {
+    const db = makeDb();
+    const payload: PnpScanRawPayload = {
+      platform: CUSTOM_DESKTOP,
+      devices: [
+        // AULA F75 via Bluetooth sem VID/PID explícito
+        makeDevice({
+          instanceId: 'BTHLE\\DEV_AABBCCDDEEFF\\7&1234',
+          name: 'AULA-F75 5.0',
+          deviceClass: 'Bluetooth',
+          busType: 'BTHENUM',
+          isBluetooth: true,
+          vid: null,
+          pid: null
+        }),
+        // Logitech G603 via Lightspeed receiver
+        makeDevice({
+          instanceId: 'USB\\VID_046D&PID_C539&MI_00\\6&9999',
+          name: 'Logitech USB Input Device',
+          deviceClass: 'HIDClass',
+          busType: 'USB',
+          vid: '046D',
+          pid: 'C539',
+          usbInterface: '00'
+        }),
+        // Logitech G403 HERO via USB
+        makeDevice({
+          instanceId: 'USB\\VID_046D&PID_C08F&MI_00\\6&8888',
+          name: 'G403 HERO Gaming Mouse',
+          deviceClass: 'Mouse',
+          busType: 'USB',
+          vid: '046D',
+          pid: 'C08F',
+          usbInterface: '00'
+        })
+      ],
+      companionApps: []
+    };
+
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const rep = await svc.scan();
+
+    const aula = rep.peripherals.find((p) => p.displayName === 'AULA F75');
+    const g603 = rep.peripherals.find((p) => p.displayName === 'Logitech G603 LIGHTSPEED');
+    const g403 = rep.peripherals.find((p) => p.displayName === 'Logitech G403 HERO');
+
+    expect(aula).toBeDefined();
+    expect(aula?.offers.some((o) => o.title.includes('AULA F75'))).toBe(true);
+
+    expect(g603).toBeDefined();
+    expect(g603?.offers.some((o) => o.title === 'Logitech G HUB')).toBe(true);
+
+    expect(g403).toBeDefined();
+    expect(g403?.offers.some((o) => o.title === 'Logitech G HUB')).toBe(true);
+    db.close();
+  });
+
+  it('garante que pnp-devices.ps1 não sobrescreve a variável somente leitura $PID do PowerShell', () => {
+    const src = readFileSync(join(process.cwd(), 'scripts', 'powershell', 'pnp-devices.ps1'), 'utf8');
+    expect(src).not.toMatch(/\$pid\s*=/i);
   });
 });

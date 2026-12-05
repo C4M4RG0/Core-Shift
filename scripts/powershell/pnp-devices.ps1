@@ -101,9 +101,13 @@ $allowedClasses = @(
 )
 
 $devicesOut = New-Object System.Collections.Generic.List[object]
+$entities = @()
 try {
   $entities = @(Get-CimInstance -ClassName Win32_PnPEntity -OperationTimeoutSec 15 -ErrorAction SilentlyContinue)
-  foreach ($e in $entities) {
+} catch {}
+
+foreach ($e in $entities) {
+  try {
     $instId = Clean $e.PNPDeviceID
     if (-not $instId) { continue }
 
@@ -124,16 +128,32 @@ try {
     elseif ($upperInst.StartsWith('HID\')) { $busType = 'HID' }
     elseif ($upperInst.StartsWith('ACPI\')) { $busType = 'ACPI' }
 
-    $vid = $null; $pid = $null; $usbMi = $null
-    $ven = $null; $dev = $null; $subsys = $null
+    # IMPORTANTE: nunca usar $pid em PowerShell pois $PID e variavel automatica somente leitura!
+    $usbVid = $null
+    $usbPid = $null
+    $usbMi = $null
+    $pciVen = $null
+    $pciDev = $null
+    $pciSubsys = $null
     $allIdText = ($instId + ' ' + ($hwIds -join ' '))
 
-    if ($allIdText -match 'VID_([0-9A-Fa-f]{4})') { $vid = $Matches[1].ToUpperInvariant() }
-    if ($allIdText -match 'PID_([0-9A-Fa-f]{4})') { $pid = $Matches[1].ToUpperInvariant() }
+    # USB padrao (VID_XXXX&PID_YYYY) e Bluetooth HID/HOGP (VID&02XXXX_PID&YYYY ou VID&01XXXX_PID&YYYY)
+    if ($allIdText -match 'VID_([0-9A-Fa-f]{4})') {
+      $usbVid = $Matches[1].ToUpperInvariant()
+    } elseif ($allIdText -match 'VID&[0-9A-Fa-f]{2}([0-9A-Fa-f]{4})') {
+      $usbVid = $Matches[1].ToUpperInvariant()
+    }
+
+    if ($allIdText -match 'PID_([0-9A-Fa-f]{4})') {
+      $usbPid = $Matches[1].ToUpperInvariant()
+    } elseif ($allIdText -match 'PID&([0-9A-Fa-f]{4})') {
+      $usbPid = $Matches[1].ToUpperInvariant()
+    }
+
     if ($allIdText -match 'MI_([0-9A-Fa-f]{2})') { $usbMi = $Matches[1].ToUpperInvariant() }
-    if ($allIdText -match 'VEN_([0-9A-Fa-f]{4})') { $ven = $Matches[1].ToUpperInvariant() }
-    if ($allIdText -match 'DEV_([0-9A-Fa-f]{4})') { $dev = $Matches[1].ToUpperInvariant() }
-    if ($allIdText -match 'SUBSYS_([0-9A-Fa-f]{8})') { $subsys = $Matches[1].ToUpperInvariant() }
+    if ($allIdText -match 'VEN_([0-9A-Fa-f]{4})') { $pciVen = $Matches[1].ToUpperInvariant() }
+    if ($allIdText -match 'DEV_([0-9A-Fa-f]{4})') { $pciDev = $Matches[1].ToUpperInvariant() }
+    if ($allIdText -match 'SUBSYS_([0-9A-Fa-f]{8})') { $pciSubsys = $Matches[1].ToUpperInvariant() }
 
     $drv = $driverMap[$upperInst]
     $drvDate = $null
@@ -141,9 +161,13 @@ try {
       try { $drvDate = ([datetime]$drv.DriverDate).ToUniversalTime().ToString('o') } catch {}
     }
 
+    $devName = Clean $e.Name
+    if (-not $devName) { $devName = Clean $e.Caption }
+    if (-not $devName) { $devName = $instId }
+
     $devicesOut.Add([PSCustomObject]@{
       instanceId     = $instId
-      name           = if (Clean $e.Name) { Clean $e.Name } else { $instId }
+      name           = $devName
       deviceClass    = $cls
       manufacturer   = Clean $e.Manufacturer
       hardwareIds    = $hwIds
@@ -154,17 +178,19 @@ try {
       driverDate     = $drvDate
       problemCode    = $prob
       busType        = $busType
-      vid            = $vid
-      pid            = $pid
+      vid            = $usbVid
+      pid            = $usbPid
       usbInterface   = $usbMi
-      ven            = $ven
-      dev            = $dev
-      subsys         = $subsys
+      ven            = $pciVen
+      dev            = $pciDev
+      subsys         = $pciSubsys
       isComposite    = [bool]($null -ne $usbMi)
-      isBluetooth    = [bool]($busType -eq 'BTHENUM' -or $cls -eq 'Bluetooth')
+      isBluetooth    = [bool]($busType -eq 'BTHENUM' -or $cls -eq 'Bluetooth' -or $upperInst.Contains('BTH'))
     })
+  } catch {
+    # Ignora apenas o dispositivo que falhou, sem interromper o restante do inventario
   }
-} catch {}
+}
 
 # 4. Detecta aplicativos auxiliares de perifericos instalados (somente leitura no Registro)
 $appPatterns = @(

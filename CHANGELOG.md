@@ -3,6 +3,17 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.5.1] - 2026-12-04
+
+### Corrigido
+- **Scanner PnP de periféricos e componentes** (`scripts/powershell/pnp-devices.ps1`): corrigido conflito com a variável automática somente leitura `$PID` do PowerShell (que fazia o loop encerrar com 0 dispositivos), adicionado `try/catch` por item e suporte ao formato Bluetooth HID/HOGP (`VID&02XXXX_PID&YYYY`).
+
+### Adicionado
+- **Cobertura ampliada de periféricos** (`src/core/drivers-center/peripherals-catalog.ts`):
+  - **AULA F75**: reconhecimento em todos os modos (USB, 2.4 GHz multi-VID `258A`/`3554`/`0C45` e Bluetooth pelo nome reportado pelo firmware).
+  - **Linha Logitech G**: adicionados **G603 LIGHTSPEED**, **G403 HERO**, **G403 Prodigy**, **G305**, **G203/G102**, **G502 X**, **G703**, **G903**, **G PRO Wireless / SUPERLIGHT 2** e teclados Logitech G (PRO, G213, G512, G513, G915), além das opções no seletor de receptores compartilhados.
+  - Deduplicação inteligente de interfaces USB compostas priorizando nomes não genéricos e 2 novos testes automatizados (**108/108 testes** em 21 suítes).
+
 ## [1.5.0] - 2026-12-04
 
 ### Adicionado
