@@ -40,8 +40,10 @@ export interface PnpDeviceRaw {
   ven: string | null;
   dev: string | null;
   subsys: string | null;
+  rev?: string | null;
   isComposite: boolean;
   isBluetooth: boolean;
+  isInboxDriver?: boolean;
 }
 
 export interface CompanionAppPresence {
@@ -73,11 +75,67 @@ export type MotherboardComponentCategory =
 export type DriverDeviceStatus =
   | 'update-available'
   | 'up-to-date'
+  | 'no-update-found'
+  | 'windows-native-driver'
+  | 'incompatible-candidate'
   | 'missing-driver'
   | 'working-windows-hid'
   | 'model-unconfirmed'
   | 'inconclusive'
   | 'inventory-only';
+
+export type DriverDiscoverySourceId =
+  | 'oem-catalog'
+  | 'windows-update-agent'
+  | 'microsoft-update-catalog'
+  | 'vendor-catalog';
+
+export type SourceQueryStatus =
+  | 'ok'
+  | 'no-results'
+  | 'policy-blocked'
+  | 'timeout'
+  | 'unavailable'
+  | 'inconclusive'
+  | 'not-consulted'
+  | 'canceled';
+
+export interface SourceQueryResult {
+  source: DriverDiscoverySourceId;
+  label: string;
+  status: SourceQueryStatus;
+  consultedAt: number;
+  candidateCount: number;
+  detail: string;
+  fromCache?: boolean;
+}
+
+export interface RejectedCandidateSummary {
+  source: DriverDiscoverySourceId;
+  title: string;
+  proposedVersion: string | null;
+  reason: string;
+}
+
+export type HardwareMatchKind =
+  | 'exact-subsys'
+  | 'exact-hw-id'
+  | 'compatible-id'
+  | 'name-only-rejected'
+  | 'none';
+
+export interface DriverCompatibilityAnalysis {
+  consultedSources: SourceQueryResult[];
+  matchedHardwareId: string | null;
+  matchKind: HardwareMatchKind;
+  isWindowsNativeDriver: boolean;
+  decisionReason: string;
+  missingEvidence: string | null;
+  recommendedAction: string | null;
+  rejectedCandidates: RejectedCandidateSummary[];
+  /** Avaliação de assinatura/confiança é mantida separada da compatibilidade de hardware. */
+  signatureTrustNote: string;
+}
 
 export type DriverOfferKind = 'device-driver' | 'config-app' | 'web-configurator' | 'firmware';
 
@@ -105,6 +163,10 @@ export interface DriverOffer {
   selectable: boolean;
   ignored: boolean;
   compatibilityReason: string;
+  /** Hardware ID usado na correspondência desta oferta. */
+  matchedHardwareId?: string | null;
+  /** Origem técnica da descoberta. */
+  discoverySource?: DriverDiscoverySourceId;
   /** Quando o pacote INF exige revisão específica da placa-mãe ou hardware. */
   requiredBoardRevision?: string | null;
   supportedHardwareIds?: string[];
@@ -136,6 +198,8 @@ export interface ResolvedDriverDevice {
   confirmedModelId: string | null;
   ambiguousModelOptions: AmbiguousModelOption[];
   offers: DriverOffer[];
+  /** Evidência detalhada de fontes consultadas, correspondência e motivo da decisão. */
+  analysis?: DriverCompatibilityAnalysis;
 }
 
 export interface IgnoredDriverVersionRecord {
@@ -160,6 +224,8 @@ export interface PendingDriverRebootRecord {
 
 export interface DriversCenterScanReport {
   scannedAt: number;
+  onlineDiscoveryExecuted: boolean;
+  discoverySourcesSummary: SourceQueryResult[];
   platform: ComputerPlatformIdentity;
   peripherals: ResolvedDriverDevice[];
   motherboard: ResolvedDriverDevice[];

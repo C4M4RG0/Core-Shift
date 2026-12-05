@@ -32,13 +32,27 @@ import type {
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 const DEVICE_STATUS_META: Record<DriverDeviceStatus, { label: string; color: string }> = {
-  'update-available': { label: 'Atualização disponível', color: 'var(--accent)' },
+  'update-available': { label: 'Atualização compatível encontrada', color: 'var(--accent)' },
   'up-to-date': { label: 'Atualizado', color: 'var(--ok)' },
+  'no-update-found': { label: 'Sem atualização nas fontes consultadas', color: 'var(--ok)' },
+  'windows-native-driver': { label: 'Driver nativo do Windows em uso', color: 'var(--ok)' },
+  'incompatible-candidate': { label: 'Candidato incompatível', color: 'var(--danger)' },
   'missing-driver': { label: 'Driver ausente / com erro', color: 'var(--danger)' },
   'working-windows-hid': { label: 'Funcionando com driver do Windows', color: 'var(--ok)' },
   'model-unconfirmed': { label: 'Modelo não confirmado', color: 'var(--warn)' },
   inconclusive: { label: 'Compatibilidade inconclusiva', color: 'var(--warn)' },
   'inventory-only': { label: 'Somente inventário (boot/armazenamento)', color: 'var(--text-muted)' }
+};
+
+const SOURCE_STATUS_LABEL: Record<string, { label: string; color: string }> = {
+  ok: { label: 'Respondido', color: 'var(--ok)' },
+  'no-results': { label: 'Sem ofertas', color: 'var(--ok)' },
+  'policy-blocked': { label: 'Bloqueado por política', color: 'var(--warn)' },
+  timeout: { label: 'Timeout', color: 'var(--warn)' },
+  unavailable: { label: 'Indisponível', color: 'var(--danger)' },
+  inconclusive: { label: 'Inconclusivo', color: 'var(--warn)' },
+  'not-consulted': { label: 'Não consultado', color: 'var(--text-muted)' },
+  canceled: { label: 'Cancelado', color: 'var(--text-muted)' }
 };
 
 const OFFER_KIND_LABEL: Record<DriverOfferKind, string> = {
@@ -75,6 +89,7 @@ export function DriversPage() {
   const [tab, setTab] = useState<DriverAreaTab>('peripherals');
   const [report, setReport] = useState<DriversCenterScanReport | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [discoveringOnline, setDiscoveringOnline] = useState(false);
   const [onlyActionable, setOnlyActionable] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [createRestorePoint, setCreateRestorePoint] = useState(true);
@@ -85,18 +100,28 @@ export function DriversPage() {
 
   const wasRunningRef = useRef(false);
 
-  const scan = async () => {
+  const scan = async (opts?: { queryOnlineSources?: boolean; forceRefresh?: boolean }) => {
     setScanning(true);
+    if (opts?.queryOnlineSources) setDiscoveringOnline(true);
     setError(null);
     setReviewing(false);
     try {
-      const rep = await window.coreshift.driversCenter.scan();
+      const rep = await window.coreshift.driversCenter.scan(opts);
       setReport(rep);
       setSelectedKeys(new Set());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setScanning(false);
+      setDiscoveringOnline(false);
+    }
+  };
+
+  const handleCancelDiscovery = async () => {
+    try {
+      await window.coreshift.driversCenter.cancelDiscovery();
+    } catch {
+      // ignore
     }
   };
 
@@ -264,13 +289,33 @@ export function DriversPage() {
             <button
               type="button"
               disabled={scanning || isRunning}
-              onClick={() => void scan()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+              onClick={() => void scan({ queryOnlineSources: false })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Analisando dispositivos...' : 'Reescanear dispositivos'}
+              <RefreshCw className={`w-3.5 h-3.5 ${scanning && !discoveringOnline ? 'animate-spin' : ''}`} />
+              Reescanear local
             </button>
+            {discoveringOnline ? (
+              <button
+                type="button"
+                onClick={() => void handleCancelDiscovery()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] bg-[var(--bg-elevated)] cursor-pointer"
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Cancelar busca nas fontes
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={scanning || isRunning}
+                onClick={() => void scan({ queryOnlineSources: true, forceRefresh: false })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
+                style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                Buscar atualizações nas fontes oficiais
+              </button>
+            )}
           </div>
         </div>
 
@@ -563,6 +608,64 @@ export function DriversPage() {
                     {dev.driverInfName ? ` / ${dev.driverInfName}` : ''})
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)]">{dev.statusSummary}</div>
+
+                  {/* Painel explicável de evidências e fontes consultadas */}
+                  {dev.analysis && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5 text-[11px]">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[var(--text-muted)]">Fontes:</span>
+                        {dev.analysis.consultedSources.map((src) => {
+                          const sMeta = SOURCE_STATUS_LABEL[src.status] ?? {
+                            label: src.status,
+                            color: 'var(--text-muted)'
+                          };
+                          return (
+                            <span
+                              key={src.source}
+                              title={`${src.detail} (${new Date(src.consultedAt).toLocaleTimeString('pt-BR')})`}
+                              className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] inline-flex items-center gap-1"
+                            >
+                              <span>{src.label}:</span>
+                              <strong style={{ color: sMeta.color }}>{sMeta.label}</strong>
+                              {src.fromCache && <span className="text-[10px] text-[var(--text-muted)]">(cache)</span>}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      {dev.analysis.matchedHardwareId && (
+                        <div className="text-[var(--text-muted)] mono-num">
+                          ID de correspondência: <span className="text-[var(--text-primary)]">{dev.analysis.matchedHardwareId}</span>
+                        </div>
+                      )}
+
+                      {dev.analysis.missingEvidence && (
+                        <div className="text-[var(--warn)]">
+                          <strong>Evidência ausente:</strong> {dev.analysis.missingEvidence}
+                        </div>
+                      )}
+
+                      {dev.analysis.recommendedAction && (
+                        <div className="text-[var(--text-secondary)]">
+                          <strong>Ação recomendada:</strong> {dev.analysis.recommendedAction}
+                        </div>
+                      )}
+
+                      {dev.analysis.rejectedCandidates.length > 0 && (
+                        <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
+                          <div className="font-medium text-[var(--danger)]">
+                            Candidatos rejeitados ({dev.analysis.rejectedCandidates.length}):
+                          </div>
+                          {dev.analysis.rejectedCandidates.map((rej, idx) => (
+                            <div key={idx} className="text-[10px] text-[var(--text-secondary)]">
+                              • <strong>{rej.title}</strong>
+                              {rej.proposedVersion ? ` (${rej.proposedVersion})` : ''} — {rej.reason}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <span

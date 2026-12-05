@@ -18,6 +18,7 @@ import networkInfoScript from '@scripts/powershell/network-info.ps1?raw';
 import gpuSoftwareDetectScript from '@scripts/powershell/gpu-software-detect.ps1?raw';
 import verifySignatureScript from '@scripts/powershell/verify-signature.ps1?raw';
 import pnpDevicesScript from '@scripts/powershell/pnp-devices.ps1?raw';
+import wuaDriverSearchScript from '@scripts/powershell/wua-driver-search.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -46,7 +47,8 @@ export const POWERSHELL_SCRIPTS = {
   'network-info': networkInfoScript,
   'gpu-software-detect': gpuSoftwareDetectScript,
   'verify-signature': verifySignatureScript,
-  'pnp-devices': pnpDevicesScript
+  'pnp-devices': pnpDevicesScript,
+  'wua-driver-search': wuaDriverSearchScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

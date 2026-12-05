@@ -20,10 +20,22 @@ import type {
 } from '@shared/types/drivers-center';
 import {
   MOTHERBOARD_COMPONENT_CATALOG,
-  resolveMotherboardComponents,
   type MotherboardComponentPackage
 } from './motherboard-catalog';
 import { compareVersions, PERIPHERALS_BY_MODEL_ID, resolvePeripherals } from './peripherals-catalog';
+import {
+  buildOrderedHardwareIds,
+  classifyComponentCategory,
+  evaluateMotherboardDevices
+} from './compatibility-evaluator';
+import {
+  DefaultDriverDiscoveryProvider,
+  toSourceSummary,
+  type CatalogSearchResponse,
+  type DriverDiscoveryProvider,
+  type OemSearchResponse,
+  type WuaSearchResponse
+} from './source-discovery';
 
 export const OFFICIAL_DRIVER_DOWNLOAD_HOSTS = [
   'downloadmirror.intel.com',
@@ -244,6 +256,11 @@ export function createDefaultDriversCenterAdapters(
 export class DriversCenterService {
   private confirmedModels = new Map<string, string>();
   private lastDevicesById = new Map<string, ResolvedDriverDevice>();
+  private activeDiscoveryAbort: AbortController | null = null;
+  private lastWuaResponse: WuaSearchResponse | null = null;
+  private lastCatalogResponses = new Map<string, CatalogSearchResponse>();
+  private lastOemResponses = new Map<string, OemSearchResponse>();
+  private lastOnlineDiscoveryExecuted = false;
   private queue: DriverQueueState = {
     runId: null,
     running: false,
@@ -260,8 +277,18 @@ export class DriversCenterService {
     private readonly adapters: DriversCenterAdapters,
     private readonly logger?: AppLogger,
     private readonly onQueueChanged?: (state: DriverQueueState) => void,
-    private readonly motherboardCatalog: readonly MotherboardComponentPackage[] = MOTHERBOARD_COMPONENT_CATALOG
+    private readonly motherboardCatalog: readonly MotherboardComponentPackage[] = MOTHERBOARD_COMPONENT_CATALOG,
+    private readonly discoveryProvider: DriverDiscoveryProvider = new DefaultDriverDiscoveryProvider()
   ) {}
+
+  cancelDiscovery(): { canceled: boolean } {
+    if (this.activeDiscoveryAbort) {
+      this.activeDiscoveryAbort.abort();
+      this.activeDiscoveryAbort = null;
+      return { canceled: true };
+    }
+    return { canceled: false };
+  }
 
   getQueueState(): DriverQueueState {
     return {
@@ -276,12 +303,45 @@ export class DriversCenterService {
     }
   }
 
-  async scan(): Promise<DriversCenterScanReport> {
+  async scan(opts?: { queryOnlineSources?: boolean; forceRefresh?: boolean }): Promise<DriversCenterScanReport> {
     const raw = await this.adapters.scanPnp();
     const ignored = this.db.listIgnoredDriverVersions();
+    const queryOnline = Boolean(opts?.queryOnlineSources);
+    const forceRefresh = Boolean(opts?.forceRefresh);
 
     // Reconcilia pendências pós-reinicialização comparando com o driver ativo atual
     this.reconcilePendingReboots(raw);
+
+    if (queryOnline) {
+      this.activeDiscoveryAbort?.abort();
+      const abort = new AbortController();
+      this.activeDiscoveryAbort = abort;
+
+      try {
+        // 1. Consulta Windows Update Agent sob demanda (uma vez por varredura)
+        this.lastWuaResponse = await this.discoveryProvider.queryWindowsUpdateAgent(abort.signal, forceRefresh);
+
+        // 2. Consulta OEM e Microsoft Update Catalog por componente não-armazenamento
+        for (const dev of raw.devices) {
+          if (abort.signal.aborted) break;
+          const cat = classifyComponentCategory(dev);
+          if (!cat || cat === 'storage') continue;
+
+          const orderedIds = buildOrderedHardwareIds(dev);
+          const [oemRes, catRes] = await Promise.all([
+            this.discoveryProvider.queryOemSource(raw.platform, dev, abort.signal, forceRefresh),
+            this.discoveryProvider.queryMicrosoftCatalog(orderedIds, abort.signal, forceRefresh)
+          ]);
+          this.lastOemResponses.set(dev.instanceId, oemRes);
+          this.lastCatalogResponses.set(dev.instanceId, catRes);
+        }
+        this.lastOnlineDiscoveryExecuted = true;
+      } finally {
+        if (this.activeDiscoveryAbort === abort) {
+          this.activeDiscoveryAbort = null;
+        }
+      }
+    }
 
     const peripherals = resolvePeripherals(
       raw.devices,
@@ -289,12 +349,17 @@ export class DriversCenterService {
       this.confirmedModels,
       ignored
     );
-    const motherboard = resolveMotherboardComponents(
-      raw.platform,
-      raw.devices,
-      ignored,
-      this.motherboardCatalog
-    );
+
+    const motherboard = evaluateMotherboardDevices({
+      platform: raw.platform,
+      devices: raw.devices,
+      ignoredVersions: ignored,
+      onlineDiscoveryExecuted: this.lastOnlineDiscoveryExecuted,
+      wuaResponse: this.lastWuaResponse,
+      catalogResponsesByInstance: this.lastCatalogResponses,
+      oemResponsesByInstance: this.lastOemResponses,
+      vendorCatalog: this.motherboardCatalog
+    });
 
     this.lastDevicesById.clear();
     for (const d of [...peripherals, ...motherboard]) {
@@ -302,9 +367,46 @@ export class DriversCenterService {
     }
 
     const pendingReboots = this.db.listPendingDriverReboots(false);
+    const now = Date.now();
+    const discoverySourcesSummary = [
+      this.lastWuaResponse
+        ? toSourceSummary(
+            'windows-update-agent',
+            'Windows Update Agent',
+            this.lastWuaResponse.status,
+            this.lastWuaResponse.consultedAt,
+            this.lastWuaResponse.candidates.length,
+            this.lastWuaResponse.detail,
+            this.lastWuaResponse.fromCache
+          )
+        : toSourceSummary(
+            'windows-update-agent',
+            'Windows Update Agent',
+            'not-consulted',
+            now,
+            0,
+            'Consulta sob demanda disponível.'
+          ),
+      toSourceSummary(
+        'microsoft-update-catalog',
+        'Microsoft Update Catalog',
+        this.lastOnlineDiscoveryExecuted
+          ? this.lastCatalogResponses.size > 0
+            ? Array.from(this.lastCatalogResponses.values())[0]!.status
+            : 'no-results'
+          : 'not-consulted',
+        now,
+        Array.from(this.lastCatalogResponses.values()).reduce((a, r) => a + r.candidates.length, 0),
+        this.lastOnlineDiscoveryExecuted
+          ? `Consultado para ${this.lastCatalogResponses.size} componente(s) por Hardware ID.`
+          : 'Consulta complementar sob demanda disponível.'
+      )
+    ];
 
     return {
-      scannedAt: Date.now(),
+      scannedAt: now,
+      onlineDiscoveryExecuted: this.lastOnlineDiscoveryExecuted,
+      discoverySourcesSummary,
       platform: raw.platform,
       peripherals,
       motherboard,

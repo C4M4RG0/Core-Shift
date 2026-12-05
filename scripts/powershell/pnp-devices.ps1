@@ -135,6 +135,7 @@ foreach ($e in $entities) {
     $pciVen = $null
     $pciDev = $null
     $pciSubsys = $null
+    $pciRev = $null
     $allIdText = ($instId + ' ' + ($hwIds -join ' '))
 
     # USB padrao (VID_XXXX&PID_YYYY) e Bluetooth HID/HOGP (VID&02XXXX_PID&YYYY ou VID&01XXXX_PID&YYYY)
@@ -154,12 +155,20 @@ foreach ($e in $entities) {
     if ($allIdText -match 'VEN_([0-9A-Fa-f]{4})') { $pciVen = $Matches[1].ToUpperInvariant() }
     if ($allIdText -match 'DEV_([0-9A-Fa-f]{4})') { $pciDev = $Matches[1].ToUpperInvariant() }
     if ($allIdText -match 'SUBSYS_([0-9A-Fa-f]{8})') { $pciSubsys = $Matches[1].ToUpperInvariant() }
+    if ($allIdText -match 'REV_([0-9A-Fa-f]{2,4})') { $pciRev = $Matches[1].ToUpperInvariant() }
 
     $drv = $driverMap[$upperInst]
     $drvDate = $null
     if ($drv -and $drv.DriverDate) {
       try { $drvDate = ([datetime]$drv.DriverDate).ToUniversalTime().ToString('o') } catch {}
     }
+
+    $drvProvider = if ($drv) { Clean $drv.DriverProviderName } else { $null }
+    $drvInf = if ($drv) { Clean $drv.InfName } else { $null }
+    $isInbox = [bool](
+      $drvProvider -and ($drvProvider -match '^Microsoft') -and
+      $drvInf -and ($drvInf -notmatch '^oem\d+\.inf$')
+    )
 
     $devName = Clean $e.Name
     if (-not $devName) { $devName = Clean $e.Caption }
@@ -173,8 +182,8 @@ foreach ($e in $entities) {
       hardwareIds    = $hwIds
       compatibleIds  = $compIds
       driverVersion  = if ($drv) { Clean $drv.DriverVersion } else { $null }
-      driverProvider = if ($drv) { Clean $drv.DriverProviderName } else { $null }
-      driverInfName  = if ($drv) { Clean $drv.InfName } else { $null }
+      driverProvider = $drvProvider
+      driverInfName  = $drvInf
       driverDate     = $drvDate
       problemCode    = $prob
       busType        = $busType
@@ -184,8 +193,10 @@ foreach ($e in $entities) {
       ven            = $pciVen
       dev            = $pciDev
       subsys         = $pciSubsys
+      rev            = $pciRev
       isComposite    = [bool]($null -ne $usbMi)
       isBluetooth    = [bool]($busType -eq 'BTHENUM' -or $cls -eq 'Bluetooth' -or $upperInst.Contains('BTH'))
+      isInboxDriver  = $isInbox
     })
   } catch {
     # Ignora apenas o dispositivo que falhou, sem interromper o restante do inventario

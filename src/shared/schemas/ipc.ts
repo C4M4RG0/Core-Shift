@@ -419,6 +419,14 @@ export const maintenanceStartArgsSchema = z
 
 const driverIdSchema = z.string().min(2).max(128).regex(/^[A-Za-z0-9_.:-]+$/);
 
+export const driversCenterScanArgsSchema = z
+  .object({
+    queryOnlineSources: z.boolean().optional(),
+    forceRefresh: z.boolean().optional()
+  })
+  .strict()
+  .optional();
+
 export const driversCenterStartArgsSchema = z
   .object({
     selections: z

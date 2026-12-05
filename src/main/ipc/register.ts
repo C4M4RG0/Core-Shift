@@ -20,6 +20,7 @@ import {
   detectArgsSchema,
   driversCenterConfirmModelArgsSchema,
   driversCenterDeviceOfferArgsSchema,
+  driversCenterScanArgsSchema,
   driversCenterStartArgsSchema,
   emptyArgsSchema,
   essentialsStartArgsSchema,
@@ -598,7 +599,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   // ==================== Central de Drivers (Periféricos & Placa-mãe) ====================
-  handle(IPC_INVOKE.driversCenterScan, emptyArgsSchema, () => deps.driversCenter.scan());
+  handle(IPC_INVOKE.driversCenterScan, driversCenterScanArgsSchema, (args) =>
+    deps.driversCenter.scan(args)
+  );
+  handle(IPC_INVOKE.driversCenterCancelDiscovery, emptyArgsSchema, () =>
+    deps.driversCenter.cancelDiscovery()
+  );
   handle(IPC_INVOKE.driversCenterQueueState, emptyArgsSchema, () => deps.driversCenter.getQueueState());
   handle(IPC_INVOKE.driversCenterStart, driversCenterStartArgsSchema, (req) =>
     deps.driversCenter.startQueue(req)

@@ -340,8 +340,10 @@ const api = {
     }
   },
   driversCenter: {
-    scan: (): Promise<DriversCenterScanReport> =>
-      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterScan)),
+    scan: (opts?: { queryOnlineSources?: boolean; forceRefresh?: boolean }): Promise<DriversCenterScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterScan, opts)),
+    cancelDiscovery: (): Promise<{ canceled: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterCancelDiscovery)),
     queueState: (): Promise<DriverQueueState> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterQueueState)),
     start: (req: DriverQueueStartRequest): Promise<DriverQueueState> =>

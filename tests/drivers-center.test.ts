@@ -235,8 +235,8 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
     const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, customCatalog);
     const rep = await svc.scan();
 
-    expect(rep.motherboard[0]?.status).toBe('inconclusive');
-    expect(rep.motherboard[0]?.statusSummary).toMatch(/Revisão da placa-mãe incompatível/i);
+    expect(rep.motherboard[0]?.status).toBe('incompatible-candidate');
+    expect(rep.motherboard[0]?.statusSummary).toMatch(/Revisão da placa-mãe/i);
     expect(rep.motherboard[0]?.offers[0]?.selectable).toBe(false);
     db.close();
   });
@@ -263,7 +263,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
     const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
     const rep = await svc.scan();
 
-    expect(rep.motherboard[0]?.status).toBe('inconclusive');
+    expect(rep.motherboard[0]?.status).toBe('incompatible-candidate');
     expect(rep.motherboard[0]?.offers[0]?.selectable).toBe(false);
     expect(rep.motherboard[0]?.offers[0]?.sourceUrl).toContain('dell.com');
     db.close();

@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.5.2] - 2026-12-04
+
+### Adicionado
+- **Análise explicável de compatibilidade e descoberta multi-fonte em Drivers → Placa-mãe e componentes** (`src/core/drivers-center/source-discovery.ts`, `compatibility-evaluator.ts`, `scripts/powershell/wua-driver-search.ps1`, `src/renderer/pages/DriversPage.tsx`):
+  - Consulta sob demanda com timeout, cancelamento (`Cancelar busca nas fontes`) e cache com prazo para **Windows Update Agent (COM)**, **Microsoft Update Catalog** (enviando apenas o Hardware ID mais específico) e **OEM/Fornecedor**.
+  - Normalização preservando `SUBSYS`, `REV` e `MI`, além de detecção positiva de **Driver nativo do Windows em uso** (`usbxhci.inf`, `spaceport.inf`, etc.).
+  - 6 estados explicáveis por dispositivo: *Atualização compatível encontrada*, *Sem atualização nas fontes consultadas*, *Driver nativo do Windows em uso*, *Candidato incompatível*, *Compatibilidade inconclusiva* (com evidência ausente e ação recomendada) e *Somente inventário* (protegido mesmo quando fontes externas retornam candidatos).
+  - Painel de evidências exibindo status individual de cada fonte consultada, Hardware ID usado na correspondência e candidatos rejeitados (nome-apenas, subsistema divergente, build/arquitetura ou ramo OEM).
+  - 7 novos testes de regressão em `tests/drivers-compatibility.test.ts` cobrindo os 4 casos reais (Qualcomm QCA9565, Realtek PCIe FE `SUBSYS_078C1028`, Intel USB 3.0 `usbxhci.inf` e `ROOT\Spaceport`), elevando a suíte para **115 testes em 22 arquivos**.
+
 ## [1.5.1] - 2026-12-04
 
 ### Corrigido
