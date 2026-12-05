@@ -84,6 +84,139 @@ export interface InstalledAppEntry {
   protected: boolean;
   protectedReason: string | null;
   reinstallGuide: string | null;
+  /** Classificação opcional enriquecida pelo catálogo de Debloat (Etapa 2A). */
+  debloatCategory?: DebloatCategory;
+  debloatRisk?: DebloatRisk;
+  dependenciesNote?: string | null;
+  alternativeAction?: string | null;
+  requiresIndividualAction?: boolean;
+  presetTags?: string[];
+}
+
+// ---------------- Inventário Ampliado de Debloat (Etapa 2A — Somente Leitura) ----------------
+export type DebloatScope =
+  | 'appx-user'
+  | 'appx-provisioned'
+  | 'win32'
+  | 'optional-feature'
+  | 'capability'
+  | 'visibility-policy';
+
+export type DebloatCategory =
+  | 'apps-utilities'
+  | 'games-media'
+  | 'productivity-sync'
+  | 'optional-features'
+  | 'accessibility-tools'
+  | 'system-protected'
+  | 'other';
+
+export type DebloatRisk = 'safe' | 'moderate' | 'high' | 'protected';
+
+export type DebloatItemStatus =
+  | 'present'
+  | 'absent'
+  | 'protected'
+  | 'requires-admin'
+  | 'deprecated';
+
+export interface DebloatInventoryItem {
+  /** ID estável combinando escopo + identificador técnico. */
+  id: string;
+  /** ID da entrada do catálogo quando houver correspondência conhecida. */
+  catalogId: string | null;
+  displayName: string;
+  /** Identificador técnico exato no Windows (PackageName, PackageFullName, FeatureName ou CapabilityName). */
+  systemIdentifier: string;
+  packageFullName: string | null;
+  packageFamilyName: string | null;
+  scope: DebloatScope;
+  category: DebloatCategory;
+  status: DebloatItemStatus;
+  risk: DebloatRisk;
+  publisher: string | null;
+  publisherCertificate: string | null;
+  version: string | null;
+  installOrigin: string;
+  /** Somente true quando elegível à remoção segura do usuário atual na etapa atual. */
+  removableNow: boolean;
+  /** Somente true quando elevado (Admin) e aprovado na allowlist fechada da Etapa 3B (ação individual). */
+  elevatedRemovable?: boolean;
+  requiresAdmin: boolean;
+  requiresIndividualAction: boolean;
+  protected: boolean;
+  protectedReason: string | null;
+  dependenciesNote: string | null;
+  alternativeAction: string | null;
+  reinstallGuide: string | null;
+  statusDetail: string | null;
+  presetTags: string[];
+  /** Referência ao appId do inventário para carregamento de ícone local quando disponível. */
+  iconAppId: string | null;
+  hasIconCandidate: boolean;
+}
+
+export interface DebloatInventoryReport {
+  scannedAt: number;
+  isAdmin: boolean;
+  provisionedAccessible: boolean;
+  optionalFeaturesAccessible: boolean;
+  capabilitiesAccessible: boolean;
+  accessNotes: string[];
+  items: DebloatInventoryItem[];
+  counts: {
+    total: number;
+    present: number;
+    absent: number;
+    protected: number;
+    requiresAdmin: number;
+    deprecated: number;
+    byScope: Record<DebloatScope, number>;
+  };
+}
+
+// ---------------- Fila de Remoção Seletiva Debloat (Etapa 2B — Usuário Atual) ----------------
+export type DebloatBatchItemStatus =
+  | 'queued'
+  | 'removing'
+  | 'removed'
+  | 'blocked-protected'
+  | 'failed'
+  | 'not-started';
+
+export interface DebloatBatchTarget {
+  name: string;
+  packageFullName: string;
+  displayName: string;
+}
+
+export interface DebloatBatchItemState {
+  name: string;
+  packageFullName: string;
+  displayName: string;
+  status: DebloatBatchItemStatus;
+  message: string | null;
+  reinstallGuide: string | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface DebloatQueueState {
+  runId: string | null;
+  running: boolean;
+  stopAfterCurrent: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+  items: DebloatBatchItemState[];
+}
+
+export type DebloatElevatedScope = 'appx-provisioned' | 'optional-feature' | 'capability';
+
+export interface DebloatElevatedRemovalResult {
+  removed: boolean;
+  rebootRequired: boolean;
+  reinstallGuide: string | null;
+  message: string;
 }
 
 // ---------------- Limpeza Assistida ----------------

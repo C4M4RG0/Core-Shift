@@ -14,13 +14,15 @@ const VALID_NAME_PATTERN = /^[A-Za-z0-9 _.\-{}()]+$/;
  */
 export class WindowsRegistryReader implements RegistryReader {
   async read(hive: RegistryHive, key: string, valueName: string): Promise<RegistryReadResult> {
-    if (!VALID_KEY_PATTERN.test(key) || !VALID_NAME_PATTERN.test(valueName)) {
+    const isDefaultValue = valueName === '';
+    if (!VALID_KEY_PATTERN.test(key) || (!isDefaultValue && !VALID_NAME_PATTERN.test(valueName))) {
       return { exists: false, type: null, value: null, error: 'Caminho ou nome de valor inválido' };
     }
 
     const fullPath = `${hive}\\${key}`;
     try {
-      const res = await runBinary('reg', ['query', fullPath, '/v', valueName], { timeoutMs: 5000 });
+      const queryArgs = isDefaultValue ? ['query', fullPath, '/ve'] : ['query', fullPath, '/v', valueName];
+      const res = await runBinary('reg', queryArgs, { timeoutMs: 5000 });
       if (res.exitCode !== 0) {
         // exitCode 1 no reg.exe normalmente indica chave ou valor inexistente
         return { exists: false, type: null, value: null };
@@ -39,8 +41,10 @@ export class WindowsRegistryReader implements RegistryReader {
 
 export function parseRegQueryOutput(stdout: string, expectedName: string): RegistryReadResult {
   const lines = stdout.split(/\r?\n/);
-  const escaped = expectedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`^\\s+${escaped}\\s+(REG_[A-Z_]+)\\s*(.*)$`, 'i');
+  const pattern =
+    expectedName === ''
+      ? /^\s+\((?:Default|Padr[aã]o)\)\s+(REG_[A-Z_]+)\s*(.*)$/i
+      : new RegExp(`^\\s+${expectedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(REG_[A-Z_]+)\\s*(.*)$`, 'i');
 
   for (const line of lines) {
     const match = line.match(pattern);

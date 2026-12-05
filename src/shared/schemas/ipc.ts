@@ -276,6 +276,33 @@ export const appResolveIconArgsSchema = z
   })
   .strict();
 
+export const debloatBatchStartArgsSchema = z
+  .object({
+    targets: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(160),
+            packageFullName: z.string().min(5).max(200).regex(/^[A-Za-z0-9._\-+~]+$/),
+            displayName: z.string().min(1).max(200)
+          })
+          .strict()
+      )
+      .min(1)
+      .max(50),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const debloatRemoveElevatedArgsSchema = z
+  .object({
+    scope: z.enum(['appx-provisioned', 'optional-feature', 'capability']),
+    name: z.string().min(1).max(200),
+    targetId: z.string().min(2).max(220).regex(/^[A-Za-z0-9._\-+~]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
 export const cleanupExecuteArgsSchema = z
   .object({
     categories: z.array(z.enum(['user-temp', 'windows-temp', 'wer-reports', 'thumb-cache'])).min(1).max(10),
@@ -335,6 +362,12 @@ export const toolsOpenUriArgsSchema = z
 export const toolsIntegrityCheckArgsSchema = z
   .object({
     kind: z.enum(['sfc-verify', 'dism-check', 'dism-scan'])
+  })
+  .strict();
+
+export const toolsRestartExplorerArgsSchema = z
+  .object({
+    confirmed: z.literal(true)
   })
   .strict();
 

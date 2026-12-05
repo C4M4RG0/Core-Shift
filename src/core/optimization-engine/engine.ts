@@ -528,7 +528,10 @@ export class OptimizationEngine {
       return valuesMatch(check, ch.before.value);
     }
 
-    const delRes = await writer.deleteValue(ch.change.hive, ch.change.key, ch.change.name);
+    const delRes =
+      ch.change.deleteKeyOnRevert && writer.deleteKey
+        ? await writer.deleteKey(ch.change.hive, ch.change.key)
+        : await writer.deleteValue(ch.change.hive, ch.change.key, ch.change.name);
     if (!delRes.ok) return false;
     const check = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
     return !check.exists;

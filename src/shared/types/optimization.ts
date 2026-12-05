@@ -25,11 +25,14 @@ export interface RegistryChangeSpec {
   kind: 'registry';
   hive: RegistryHive;
   key: string;
+  /** Nome do valor no Registro; string vazia `""` representa o valor padrão `(Default)` (`/ve`). */
   name: string;
   valueType: 'REG_DWORD' | 'REG_SZ';
   target: RegistryData;
   /** Valor padrão do Windows quando a chave não existe (documentação). */
   windowsDefault?: RegistryData | null;
+  /** Quando true e o valor não existia antes, a reversão remove a subchave inteira (ex.: CLSID InprocServer32). */
+  deleteKeyOnRevert?: boolean;
 }
 
 export type ChangeSpec = RegistryChangeSpec;

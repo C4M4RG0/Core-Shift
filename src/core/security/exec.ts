@@ -25,7 +25,8 @@ export type AllowedBinary =
   | 'sfc'
   | 'dism'
   | 'chkdsk'
-  | 'pnputil';
+  | 'pnputil'
+  | 'explorer';
 
 const SYSTEM_ROOT = (): string => {
   const env = process.env.SystemRoot || process.env.windir;
@@ -46,7 +47,8 @@ const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   sfc: ['System32', 'sfc.exe'],
   dism: ['System32', 'dism.exe'],
   chkdsk: ['System32', 'chkdsk.exe'],
-  pnputil: ['System32', 'pnputil.exe']
+  pnputil: ['System32', 'pnputil.exe'],
+  explorer: ['explorer.exe']
 };
 
 export function resolveBinary(id: AllowedBinary): string {
@@ -143,4 +145,13 @@ export function spawnBinary(id: AllowedBinary, args: readonly string[]): ChildPr
   const file = resolveBinary(id);
   if (!existsSync(file)) throw new ExecError('BINARY_MISSING', `Binário não encontrado: ${file}`);
   return spawn(file, validateArgs(args), { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+/** Inicia um binário da allowlist desacoplado (ex.: reiniciar explorer.exe sem shell). */
+export function spawnDetachedBinary(id: AllowedBinary, args: readonly string[]): void {
+  if (process.platform !== 'win32') throw new ExecError('UNSUPPORTED_PLATFORM', 'Disponível apenas no Windows');
+  const file = resolveBinary(id);
+  if (!existsSync(file)) throw new ExecError('BINARY_MISSING', `Binário não encontrado: ${file}`);
+  const child = spawn(file, validateArgs(args), { detached: true, shell: false, stdio: 'ignore' });
+  child.unref();
 }

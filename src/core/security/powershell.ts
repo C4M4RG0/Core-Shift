@@ -19,6 +19,7 @@ import gpuSoftwareDetectScript from '@scripts/powershell/gpu-software-detect.ps1
 import verifySignatureScript from '@scripts/powershell/verify-signature.ps1?raw';
 import pnpDevicesScript from '@scripts/powershell/pnp-devices.ps1?raw';
 import wuaDriverSearchScript from '@scripts/powershell/wua-driver-search.ps1?raw';
+import debloatInventoryScript from '@scripts/powershell/debloat-inventory.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -48,7 +49,8 @@ export const POWERSHELL_SCRIPTS = {
   'gpu-software-detect': gpuSoftwareDetectScript,
   'verify-signature': verifySignatureScript,
   'pnp-devices': pnpDevicesScript,
-  'wua-driver-search': wuaDriverSearchScript
+  'wua-driver-search': wuaDriverSearchScript,
+  'debloat-inventory': debloatInventoryScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

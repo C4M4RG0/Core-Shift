@@ -61,6 +61,8 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
   const [confirmingApply, setConfirmingApply] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyReport, setApplyReport] = useState<ApplyExecutionReport | null>(null);
+  const [restartingExplorer, setRestartingExplorer] = useState(false);
+  const [explorerMsg, setExplorerMsg] = useState<string | null>(null);
 
   useEffect(() => {
     void window.coreshift.optimizations.profiles().then(setProfiles).catch(() => {});
@@ -266,16 +268,45 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
               Execução concluída: {applyReport.summary.applied} aplicada(s), {applyReport.summary.skipped} ignorada(s),{' '}
               {applyReport.summary.rolledBack} revertida(s) por falha, {applyReport.summary.failed} erro(s)
             </div>
-            {applyReport.snapshotId && (
-              <button
-                type="button"
-                onClick={() => setRoute('history')}
-                className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer"
-              >
-                Ver snapshot e restauração →
-              </button>
-            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              {applyReport.items.some((item) => {
+                if (item.status !== 'applied') return false;
+                const def = optimizations.find((o) => o.id === item.optimizationId);
+                return def?.restart === 'explorer';
+              }) && (
+                <button
+                  type="button"
+                  disabled={restartingExplorer}
+                  onClick={async () => {
+                    setRestartingExplorer(true);
+                    setExplorerMsg(null);
+                    try {
+                      const res = await window.coreshift.tools.restartExplorer();
+                      setExplorerMsg(res.message);
+                    } catch (err) {
+                      setExplorerMsg(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setRestartingExplorer(false);
+                    }
+                  }}
+                  className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--warn)]/60 bg-[var(--bg-elevated)] text-[var(--warn)] cursor-pointer disabled:opacity-50"
+                  title="Ação explícita opcional: reinicia explorer.exe para aplicar alterações de interface imediatamente"
+                >
+                  {restartingExplorer ? 'Reiniciando Explorer…' : 'Reiniciar Windows Explorer (opcional)'}
+                </button>
+              )}
+              {applyReport.snapshotId && (
+                <button
+                  type="button"
+                  onClick={() => setRoute('history')}
+                  className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer"
+                >
+                  Ver snapshot e restauração →
+                </button>
+              )}
+            </div>
           </div>
+          {explorerMsg && <div className="text-[11px] text-[var(--text-secondary)]">{explorerMsg}</div>}
           {applyReport.items.some((i) => i.status === 'failed' || i.status === 'rolled-back') && (
             <div className="space-y-1 text-[var(--warn)]">
               {applyReport.items

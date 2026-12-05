@@ -58,6 +58,11 @@ export const IPC_INVOKE = {
   appsList: 'apps:list',
   appsResolveIcon: 'apps:resolve-icon',
   appsRemoveAppx: 'apps:remove-appx',
+  debloatInventory: 'debloat:inventory',
+  debloatQueueState: 'debloat:queue-state',
+  debloatBatchStart: 'debloat:batch-start',
+  debloatBatchStopAfterCurrent: 'debloat:batch-stop-after-current',
+  debloatRemoveElevated: 'debloat:remove-elevated',
   cleanupScan: 'cleanup:scan',
   cleanupExecute: 'cleanup:execute',
   gamingStatus: 'gaming:status',
@@ -72,6 +77,7 @@ export const IPC_INVOKE = {
   toolsOpenUri: 'tools:open-uri',
   toolsCheckTrim: 'tools:check-trim',
   toolsIntegrityCheck: 'tools:integrity-check',
+  toolsRestartExplorer: 'tools:restart-explorer',
   benchmarksList: 'benchmarks:list',
   benchmarksRun: 'benchmarks:run',
   benchmarksDelete: 'benchmarks:delete',
@@ -113,7 +119,8 @@ export const IPC_EVENTS = {
   gpuDriversJobChanged: 'gpu-drivers:job-changed',
   appUpdatesQueueChanged: 'app-updates:queue-changed',
   maintenanceQueueChanged: 'maintenance:queue-changed',
-  driversCenterQueueChanged: 'drivers-center:queue-changed'
+  driversCenterQueueChanged: 'drivers-center:queue-changed',
+  debloatQueueChanged: 'debloat:queue-changed'
 } as const;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE)[keyof typeof IPC_INVOKE];

@@ -36,6 +36,11 @@ import type {
   CleanupCategoryId,
   CleanupExecuteReport,
   CleanupScanReport,
+  DebloatBatchTarget,
+  DebloatElevatedRemovalResult,
+  DebloatElevatedScope,
+  DebloatInventoryReport,
+  DebloatQueueState,
   InstalledAppEntry,
   ProcessEntry,
   ServiceAction,
@@ -244,6 +249,25 @@ const api = {
       packageFullName: string
     ): Promise<{ removed: boolean; reinstallGuide: string | null }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.appsRemoveAppx, { name, packageFullName, confirmed: true })),
+    getDebloatInventory: (): Promise<DebloatInventoryReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatInventory)),
+    getDebloatQueueState: (): Promise<DebloatQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatQueueState)),
+    startDebloatBatch: (targets: DebloatBatchTarget[]): Promise<DebloatQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatBatchStart, { targets, confirmed: true })),
+    stopDebloatBatchAfterCurrent: (): Promise<DebloatQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatBatchStopAfterCurrent)),
+    removeElevatedDebloatItem: (
+      scope: DebloatElevatedScope,
+      name: string,
+      targetId: string
+    ): Promise<DebloatElevatedRemovalResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatRemoveElevated, { scope, name, targetId, confirmed: true })),
+    onDebloatQueueChanged: (handler: (state: DebloatQueueState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: DebloatQueueState) => handler(state);
+      ipcRenderer.on(IPC_EVENTS.debloatQueueChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.debloatQueueChanged, listener);
+    },
     scanCleanup: (): Promise<CleanupScanReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupScan)),
     executeCleanup: (categories: CleanupCategoryId[]): Promise<CleanupExecuteReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupExecute, { categories, confirmed: true }))
@@ -272,7 +296,9 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsOpenUri, { uri })),
     checkTrim: (): Promise<TrimStatusReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsCheckTrim)),
     runIntegrityCheck: (kind: IntegrityCheckKind): Promise<IntegrityCheckResult> =>
-      unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsIntegrityCheck, { kind }))
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsIntegrityCheck, { kind })),
+    restartExplorer: (): Promise<{ restarted: boolean; message: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.toolsRestartExplorer, { confirmed: true }))
   },
   benchmarks: {
     list: (): Promise<BenchmarkRunRecord[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.benchmarksList)),

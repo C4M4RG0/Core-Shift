@@ -18,6 +18,8 @@ import {
   benchmarksDeleteArgsSchema,
   benchmarksRunArgsSchema,
   cleanupExecuteArgsSchema,
+  debloatBatchStartArgsSchema,
+  debloatRemoveElevatedArgsSchema,
   detectArgsSchema,
   driversCenterConfirmBoardRevisionArgsSchema,
   driversCenterConfirmModelArgsSchema,
@@ -52,6 +54,7 @@ import {
   supportBundleOptionsSchema,
   toolsIntegrityCheckArgsSchema,
   toolsOpenUriArgsSchema,
+  toolsRestartExplorerArgsSchema,
   updatesDriversQueryArgsSchema
 } from '@shared/schemas/ipc';
 import type { AppInfo, IpcResult, ProcessResourceUsage } from '@shared/types/app';
@@ -487,6 +490,44 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.appsRemoveAppx, appRemoveAppxArgsSchema, ({ name, packageFullName }) =>
     deps.apps.removeAppx(name, packageFullName)
   );
+  handle(IPC_INVOKE.debloatInventory, emptyArgsSchema, () => deps.apps.getDebloatInventory());
+  handle(IPC_INVOKE.debloatQueueState, emptyArgsSchema, () => deps.apps.getDebloatQueueState());
+  handle(IPC_INVOKE.debloatBatchStopAfterCurrent, emptyArgsSchema, () =>
+    deps.apps.stopDebloatBatchAfterCurrent()
+  );
+  handle(IPC_INVOKE.debloatRemoveElevated, debloatRemoveElevatedArgsSchema, async ({ scope, name, targetId }) => {
+    const res = await deps.apps.removeElevatedDebloatItem(scope, name, targetId);
+    deps.db.recordOperation({
+      id: `debloat-elev-${Date.now()}`,
+      ts: Date.now(),
+      kind: 'apply',
+      optimizationIds: [`debloat:${scope}:${targetId}`],
+      summary: `Debloat elevado (${scope}): ${name} (${targetId})${res.rebootRequired ? ' — reinicialização pendente' : ''}`
+    });
+    return res;
+  });
+  handle(IPC_INVOKE.debloatBatchStart, debloatBatchStartArgsSchema, ({ targets }) =>
+    deps.apps.startDebloatBatch(targets, (finalState) => {
+      const removed = finalState.items.filter((i) => i.status === 'removed');
+      const failed = finalState.items.filter((i) => i.status === 'failed');
+      const blocked = finalState.items.filter((i) => i.status === 'blocked-protected');
+      const skipped = finalState.items.filter((i) => i.status === 'not-started');
+      deps.db.recordOperation({
+        id: finalState.runId ?? `debloat-${Date.now()}`,
+        ts: finalState.finishedAt ?? Date.now(),
+        kind: 'apply',
+        optimizationIds: removed.map((i) => `debloat:${i.name}`),
+        summary: `Debloat seletivo (usuário atual): ${removed.length} removido(s), ${failed.length} falha(s), ${blocked.length} protegido(s), ${skipped.length} não iniciado(s)`
+      });
+    })
+  );
+
+  deps.apps.subscribeDebloatQueue((state) => {
+    const win = deps.getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_EVENTS.debloatQueueChanged, state);
+    }
+  });
   handle(IPC_INVOKE.cleanupScan, emptyArgsSchema, () => deps.cleanup.scan());
   handle(IPC_INVOKE.cleanupExecute, cleanupExecuteArgsSchema, ({ categories }) =>
     deps.cleanup.execute(categories)
@@ -539,6 +580,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.toolsCheckTrim, emptyArgsSchema, () => deps.tools.checkTrim());
   handle(IPC_INVOKE.toolsIntegrityCheck, toolsIntegrityCheckArgsSchema, ({ kind }) =>
     deps.tools.runIntegrityCheck(kind)
+  );
+  handle(IPC_INVOKE.toolsRestartExplorer, toolsRestartExplorerArgsSchema, () =>
+    deps.tools.restartExplorer()
   );
 
   // ==================== Benchmarks (v0.5.0) ====================

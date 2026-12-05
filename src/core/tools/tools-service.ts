@@ -1,4 +1,4 @@
-import { runBinary } from '@core/security/exec';
+import { runBinary, spawnDetachedBinary } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   IntegrityCheckKind,
@@ -62,6 +62,20 @@ export class ToolsService {
       output: output.slice(0, 12000),
       durationMs,
       checkedAt: Date.now()
+    };
+  }
+
+  /**
+   * Reinicia o Windows Explorer de forma explícita e controlada (sem shell)
+   * após ajustes de preferências do Explorador ou da Barra de Tarefas.
+   */
+  async restartExplorer(): Promise<{ restarted: boolean; message: string }> {
+    await runBinary('taskkill', ['/F', '/IM', 'explorer.exe'], { timeoutMs: 8000 });
+    spawnDetachedBinary('explorer', []);
+    this.logger?.info('tools', 'Windows Explorer reiniciado a pedido explícito do usuário.');
+    return {
+      restarted: true,
+      message: 'Windows Explorer reiniciado. As alterações de interface devem estar visíveis.'
     };
   }
 }

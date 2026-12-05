@@ -25,6 +25,7 @@ import { formatBytes, textOrUnavailable } from '@renderer/lib/format';
 import { EssentialsInstallerTab } from '@renderer/components/EssentialsInstallerTab';
 import { AppsUpdaterTab } from '@renderer/components/AppsUpdaterTab';
 import { AppListItemCard } from '@renderer/components/AppListItemCard';
+import { DebloatInventoryView } from '@renderer/components/DebloatInventoryView';
 
 /* ============================================================================
  * 1. PROCESSOS
@@ -497,10 +498,17 @@ const APP_CAT_LABEL: Record<AppCategory, string> = {
 };
 
 export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
+  if (debloatMode) {
+    return <DebloatInventoryView />;
+  }
+  return <AppsInventoryPage />;
+}
+
+function AppsInventoryPage() {
   const [tab, setTab] = useState<'inventory' | 'essentials' | 'updates'>('inventory');
   const [items, setItems] = useState<InstalledAppEntry[]>([]);
   const [search, setSearch] = useState('');
-  const [catFilter, setCatFilter] = useState<string>(debloatMode ? 'store-appx' : 'all');
+  const [catFilter, setCatFilter] = useState<string>('all');
   const [loading, setLoading] = useState(false);
   const [confirmApp, setConfirmApp] = useState<InstalledAppEntry | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -556,12 +564,11 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
 
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto">
-      {!debloatMode && (
-        <div
-          role="tablist"
-          aria-label="Seções de Aplicativos"
-          className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
-        >
+      <div
+        role="tablist"
+        aria-label="Seções de Aplicativos"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+      >
           <button
             type="button"
             role="tab"
@@ -590,26 +597,25 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
           >
             Instalar essenciais
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'updates'}
-            onClick={() => setTab('updates')}
-            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor: tab === 'updates' ? 'var(--accent-soft)' : 'transparent',
-              color: tab === 'updates' ? 'var(--accent-text)' : 'var(--text-secondary)',
-              border: tab === 'updates' ? '1px solid var(--accent-border)' : '1px solid transparent'
-            }}
-          >
-            Atualizar aplicativos
-          </button>
-        </div>
-      )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'updates'}
+          onClick={() => setTab('updates')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: tab === 'updates' ? 'var(--accent-soft)' : 'transparent',
+            color: tab === 'updates' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: tab === 'updates' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Atualizar aplicativos
+        </button>
+      </div>
 
-      {!debloatMode && tab === 'essentials' ? (
+      {tab === 'essentials' ? (
         <EssentialsInstallerTab onQueueFinished={() => void load()} />
-      ) : !debloatMode && tab === 'updates' ? (
+      ) : tab === 'updates' ? (
         <AppsUpdaterTab onQueueFinished={() => void load()} />
       ) : (
         <>

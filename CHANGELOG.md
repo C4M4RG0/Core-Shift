@@ -3,6 +3,36 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.7.0] - 2026-12-05
+
+### Adicionado
+- **Etapa 4 — Validação integrada** (`tests/debloat-e2e-validation.test.ts`, `docs/DEBLOAT-COVERAGE.md`):
+  - Suíte integrada cobrindo Windows 10, Windows 11 24H2 e edição LTSC (`EnterpriseS`), validando preservação de Microsoft Store e WinGet (`Microsoft.DesktopAppInstaller`) pós-lote Debloat, idempotência na reexecução (`ALREADY_APPLIED`), integridade SHA-256 de snapshots e reversão completa (**151 testes em 30 suítes**).
+- **Etapa 3B — Recursos avançados (Personalização, ajustes de sistema e remoção elevada via DISM)** (`catalog.ts`, `apps-manager.ts`, `DebloatInventoryView.tsx`, `ipc-channels.ts`, `schemas/ipc.ts`, `register.ts`, `preload/index.ts`, `tests/debloat-advanced-3b.test.ts`):
+  - Adicionadas 11 preferências reversíveis ao catálogo de otimizações: Modo Escuro (`SystemUsesLightTheme`/`AppsUseLightTheme`), cor de destaque na barra/Iniciar e barras de título, ícones *Arquivos do Usuário* e *Painel de Controle*, Caminhos Longos (`LongPathsEnabled`), desativar Inicialização Rápida (`HiberbootEnabled`), políticas oficiais do Edge (`StartupBoostEnabled`/`BackgroundModeEnabled`, `HideFirstRunExperience`), dados de diagnóstico no nível Obrigatório (`AllowTelemetry = 1`) e Num Lock inicial (somente desktop).
+  - Habilitada remoção elevada individual via `dism.exe` sem shell (`debloat:remove-elevated`) para pacotes provisionados não protegidos, Optional Features permitidas (`PowerShell 2.0`, `Recall`) e Capabilities seguras (`StepsRecorder`, `WordPad`, `MathRecognizer`, `PowerShell ISE`, `WMP clássico`), preservando autenticação (`Hello.Face`), acessibilidade (`Speech`/`Handwriting`), `MediaPlayback`, Microsoft Store, WinGet e runtimes, com detecção de reinicialização pendente (`3010`) e registro no histórico.
+  - 3 novos testes em `tests/debloat-advanced-3b.test.ts`, elevando a suíte para **149 testes em 29 arquivos**.
+- **Etapa 3A — Preferências reversíveis do Explorador e Barra de Tarefas** (`catalog.ts`, `registry-reader.ts`, `registry-writer.ts`, `engine.ts`, `tools-service.ts`, `OptimizationsPage.tsx`, `tests/explorer-taskbar-prefs.test.ts`):
+  - Estendido o motor de Registro para suportar valor padrão `(Default)` (`/ve`) e exclusão segura da subchave na reversão (`deleteKeyOnRevert`), permitindo aplicar e reverter o menu de contexto clássico do Windows 11 com snapshot SHA-256.
+  - Adicionadas 17 preferências reversíveis (HKCU, sem exigir Admin) ao catálogo de otimizações com validação estrita por OS/build: arquivos ocultos, extensões, arquivos protegidos, abrir em Este Computador, descrições pop-up, menu de contexto clássico (Win11 22000+), *Finalizar tarefa* na barra (Win11 22621+), alinhamento à esquerda (Win11), ocultar Widgets (Win11), ocultar Visão de tarefas, busca como ícone, sempre mostrar ícones na bandeja (Win10), ícone *Este Computador* na área de trabalho, aceleração do mouse (3 chaves `REG_SZ`), animações da barra, Aero Peek e contorno ao arrastar.
+  - Adicionada ação explícita opcional para reiniciar o Windows Explorer (`tools:restart-explorer` com `confirmed: true`, sem shell) no relatório de aplicação quando uma alteração requer `restart: 'explorer'`.
+  - 4 novos testes em `tests/explorer-taskbar-prefs.test.ts`, elevando a suíte para **146 testes em 28 arquivos**.
+- **Etapa 2B — Remoção seletiva de apps opcionais do usuário atual** (`apps-manager.ts`, `DebloatInventoryView.tsx`, `ipc-channels.ts`, `schemas/ipc.ts`, `register.ts`, `preload/index.ts`, `tests/debloat-batch.test.ts`):
+  - Fluxo de seleção múltipla (todos os itens abrem desmarcados) com preset revisável **Apps promocionais** (apenas seleciona candidatos opcionais sem ação individual, nunca executa automaticamente), painel obrigatório de prévia com identificador exato (`name` + `PackageFullName`), dependências, efeito esperado e método oficial de reinstalação.
+  - Fila sequencial no backend (`debloat:batch-start`, `debloat:batch-stop-after-current`, `debloat:queue-state`, evento `debloat:queue-changed`) com revalidação imediata de proteção antes de cada item, isolamento de falhas parciais, opção **Parar após o item atual** e gravação no histórico de operações (`db.recordOperation`).
+  - 4 novos testes em `tests/debloat-batch.test.ts`, elevando a suíte para **142 testes em 27 arquivos**.
+- **Etapa 2A — Inventário ampliado e classificação de Debloat (somente leitura)** (`debloat-catalog.ts`, `debloat-inventory.ps1`, `apps-manager.ts`, `DebloatInventoryView.tsx`, `tests/debloat-inventory.test.ts`):
+  - Catálogo declarativo com 57 entradas cobrindo apps/utilitários, jogos/mídia, produtividade/sincronização, recursos opcionais, acessibilidade/ferramentas e componentes protegidos.
+  - Novo script somente leitura `scripts/powershell/debloat-inventory.ps1` (registrado na allowlist `POWERSHELL_SCRIPTS`) para consultar pacotes provisionados (`Get-AppxProvisionedPackage`), Optional Features (`Get-WindowsOptionalFeature`) e Capabilities (`Get-WindowsCapability`), degradando com segurança para `requires-admin` sem falhar quando executado como usuário comum.
+  - Proteção reforçada em `PROTECTED_APP_PATTERNS` para incluir `Microsoft.WindowsAppRuntime*`, `Microsoft.Winget.Source*`, `Microsoft.Windows.Search*`, `Microsoft.DirectX*` e `OneCoreUAP.OneSync`, além de marcação explícita de ação individual e dependências para `Microsoft.XboxIdentityProvider`, OneDrive e Office suíte Win32.
+  - Novo canal IPC `debloat:inventory` e visão dedicada na tela **Debloat** com filtros por estado, escopo e categoria, preservando a remoção apenas em `appx-user` elegíveis.
+  - 6 novos testes em leitura (`tests/debloat-inventory.test.ts`), elevando a suíte para **138 testes em 26 arquivos**.
+
+### Documentação
+- **Etapa 1 — Auditoria de cobertura Debloat (referência Unattend Generator `c112aa8`)** (`docs/DEBLOAT-COVERAGE.md`):
+  - Criada a matriz completa cobrindo todas as 15 áreas funcionais do formulário do Windows Unattend Generator e todos os 57+ itens de aplicativos/recursos da Etapa 2, com equivalências verificadas no CoreShift `v1.6.0` (`97a8f58`), classificações (*Já existe*, *Implementar*, *Somente inventário*, *Somente Windows Setup*, *Fora do escopo*), compatibilidade por Windows/edição/build, escopo, risco, dependências, evidência, recuperação e plano de testes.
+  - Mapeadas as lacunas arquiteturais para as rodadas 2A, 2B, 3A e 3B (inventário de provisionados/capabilities/optional features, suporte a `(Default)`/`REG_BINARY` no motor de registro e reinício opcional do Explorer).
+
 ## [1.6.0] - 2026-12-04
 
 ### Melhorado
