@@ -26,6 +26,8 @@ import { EssentialsInstallerTab } from '@renderer/components/EssentialsInstaller
 import { AppsUpdaterTab } from '@renderer/components/AppsUpdaterTab';
 import { AppListItemCard } from '@renderer/components/AppListItemCard';
 import { DebloatInventoryView } from '@renderer/components/DebloatInventoryView';
+import { DeepCleanPreviewTab } from '@renderer/components/DeepCleanPreviewTab';
+import { StorageAnalyzerTab } from '@renderer/components/StorageAnalyzerTab';
 
 /* ============================================================================
  * 1. PROCESSOS
@@ -750,6 +752,7 @@ function AppsInventoryPage() {
  * 6. LIMPEZA ASSISTIDA (5 ETAPAS OBRIGATÓRIAS)
  * ============================================================================ */
 export function CleanupPage() {
+  const [cleanupTab, setCleanupTab] = useState<'assisted' | 'deep-preview' | 'storage-analysis'>('assisted');
   const [scan, setScan] = useState<CleanupScanReport | null>(null);
   const [selected, setSelected] = useState<Set<CleanupCategoryId>>(new Set());
   const [scanning, setScanning] = useState(false);
@@ -809,6 +812,61 @@ export function CleanupPage() {
 
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto">
+      <div
+        role="tablist"
+        aria-label="Modos de Limpeza"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={cleanupTab === 'assisted'}
+          onClick={() => setCleanupTab('assisted')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: cleanupTab === 'assisted' ? 'var(--accent-soft)' : 'transparent',
+            color: cleanupTab === 'assisted' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: cleanupTab === 'assisted' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Limpeza assistida
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={cleanupTab === 'deep-preview'}
+          onClick={() => setCleanupTab('deep-preview')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: cleanupTab === 'deep-preview' ? 'var(--accent-soft)' : 'transparent',
+            color: cleanupTab === 'deep-preview' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: cleanupTab === 'deep-preview' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Deep Clean (Rápida / Profunda / Personalizada)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={cleanupTab === 'storage-analysis'}
+          onClick={() => setCleanupTab('storage-analysis')}
+          className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+          style={{
+            backgroundColor: cleanupTab === 'storage-analysis' ? 'var(--accent-soft)' : 'transparent',
+            color: cleanupTab === 'storage-analysis' ? 'var(--accent-text)' : 'var(--text-secondary)',
+            border: cleanupTab === 'storage-analysis' ? '1px solid var(--accent-border)' : '1px solid transparent'
+          }}
+        >
+          Análise de armazenamento
+        </button>
+      </div>
+
+      {cleanupTab === 'deep-preview' ? (
+        <DeepCleanPreviewTab />
+      ) : cleanupTab === 'storage-analysis' ? (
+        <StorageAnalyzerTab />
+      ) : (
+        <>
       <div className="card p-4 flex items-center justify-between flex-wrap gap-3 text-xs">
         <div>
           <div className="font-semibold text-sm">Limpeza assistida segura</div>
@@ -929,6 +987,8 @@ export function CleanupPage() {
           );
         })}
       </div>
+        </>
+      )}
     </div>
   );
 }

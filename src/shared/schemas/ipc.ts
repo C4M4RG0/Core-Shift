@@ -310,6 +310,109 @@ export const cleanupExecuteArgsSchema = z
   })
   .strict();
 
+export const deepCleanScanStartArgsSchema = z
+  .object({
+    mode: z.enum(['quick', 'deep', 'custom']).default('quick'),
+    ruleIds: z.array(z.string().min(2).max(120)).max(200).optional()
+  })
+  .strict()
+  .optional();
+
+export const deepCleanSessionIdArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)
+  })
+  .strict();
+
+export const deepCleanScanPageArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    category: z
+      .enum([
+        'windows-temp',
+        'windows-diagnostics',
+        'windows-caches',
+        'windows-update',
+        'browsers',
+        'gpu-shaders',
+        'games',
+        'apps-dev',
+        'external-catalog'
+      ])
+      .optional(),
+    ruleId: z.string().min(2).max(120).optional(),
+    risk: z.enum(['safe', 'moderate', 'advanced', 'protected']).optional(),
+    search: z.string().max(120).optional(),
+    offset: z.number().int().min(0).max(500000).optional(),
+    limit: z.number().int().min(1).max(200).optional()
+  })
+  .strict();
+
+export const deepCleanPlanCreateArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    candidateIds: z.array(z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)).min(1).max(5000)
+  })
+  .strict();
+
+export const deepCleanPlanExecuteArgsSchema = z
+  .object({
+    planId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    useQuarantine: z.boolean(),
+    confirmedIrreversible: z.boolean().default(false),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const deepCleanPlanIdArgsSchema = z
+  .object({
+    planId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)
+  })
+  .strict();
+
+export const deepCleanQuarantineRestoreArgsSchema = z
+  .object({
+    id: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    overwrite: z.boolean().default(false)
+  })
+  .strict();
+
+export const deepCleanQuarantinePurgeArgsSchema = z
+  .object({
+    id: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const deepCleanWindowsOfficialRunArgsSchema = z
+  .object({
+    actionId: z.enum(['dism-component-cleanup', 'recycle-bin-empty']),
+    confirmedIrreversible: z.literal(true),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const deepCleanExternalToggleArgsSchema = z
+  .object({
+    enabled: z.boolean()
+  })
+  .strict();
+
+export const storageAnalysisStartArgsSchema = z
+  .object({
+    rootPath: z.string().min(3).max(400).regex(/^[A-Za-z]:\\/),
+    olderThanDays: z.number().int().min(0).max(3650).optional(),
+    maxDepth: z.number().int().min(1).max(32).optional(),
+    includeDuplicates: z.boolean().default(true)
+  })
+  .strict();
+
+export const storageAnalysisIdArgsSchema = z
+  .object({
+    analysisId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)
+  })
+  .strict();
+
 const uuidSchema = z
   .string()
   .regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, 'GUID inválido');

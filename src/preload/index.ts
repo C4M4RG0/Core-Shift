@@ -79,6 +79,23 @@ import type {
 } from '@shared/types/v050';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
+import type {
+  DeepCleanExecutionPlan,
+  DeepCleanExecutionReport,
+  DeepCleanExportResult,
+  DeepCleanQuarantineSummary,
+  DeepCleanRestoreResult,
+  DeepCleanRule,
+  DeepCleanScanMode,
+  DeepCleanScanPageRequest,
+  DeepCleanScanPageResult,
+  DeepCleanScanSession,
+  ExternalCatalogStatus,
+  StorageAnalysisReport,
+  WindowsOfficialActionId,
+  WindowsOfficialActionResult,
+  WindowsOfficialDiagnostics
+} from '@shared/types/deep-clean';
 
 async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const res = await promise;
@@ -271,6 +288,80 @@ const api = {
     scanCleanup: (): Promise<CleanupScanReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupScan)),
     executeCleanup: (categories: CleanupCategoryId[]): Promise<CleanupExecuteReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupExecute, { categories, confirmed: true }))
+  },
+  deepClean: {
+    getCatalog: (): Promise<{ version: string; rules: DeepCleanRule[] }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanCatalog)),
+    startScan: (opts?: { mode?: DeepCleanScanMode; ruleIds?: string[] }): Promise<DeepCleanScanSession> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanStart, opts)),
+    cancelScan: (sessionId: string): Promise<DeepCleanScanSession | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanCancel, { sessionId })),
+    getStatus: (sessionId: string): Promise<DeepCleanScanSession | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanStatus, { sessionId })),
+    getPage: (req: DeepCleanScanPageRequest): Promise<DeepCleanScanPageResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanPage, req)),
+    exportPreview: (sessionId: string): Promise<DeepCleanExportResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExportPreview, { sessionId })),
+    onScanProgress: (handler: (session: DeepCleanScanSession) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, session: DeepCleanScanSession) => handler(session);
+      ipcRenderer.on(IPC_EVENTS.deepCleanScanProgress, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.deepCleanScanProgress, listener);
+    },
+    createPlan: (sessionId: string, candidateIds: string[]): Promise<DeepCleanExecutionPlan> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanCreate, { sessionId, candidateIds })),
+    executePlan: (
+      planId: string,
+      opts: { useQuarantine: boolean; confirmedIrreversible: boolean }
+    ): Promise<DeepCleanExecutionReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanExecute, { planId, ...opts, confirmed: true })),
+    stopPlanAfterCurrent: (planId: string): Promise<DeepCleanExecutionReport | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanStopAfterCurrent, { planId })),
+    listQuarantine: (): Promise<DeepCleanQuarantineSummary> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineList)),
+    restoreQuarantineItem: (id: string, overwrite = false): Promise<DeepCleanRestoreResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineRestore, { id, overwrite })),
+    purgeQuarantineItem: (id: string): Promise<{ purged: boolean; freedBytes: number }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantinePurge, { id, confirmed: true })),
+    getWindowsOfficialStatus: (): Promise<WindowsOfficialDiagnostics> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanWindowsOfficialStatus)),
+    runWindowsOfficialAction: (actionId: WindowsOfficialActionId): Promise<WindowsOfficialActionResult> =>
+      unwrap(
+        ipcRenderer.invoke(IPC_INVOKE.deepCleanWindowsOfficialRun, {
+          actionId,
+          confirmedIrreversible: true,
+          confirmed: true
+        })
+      ),
+    getExternalCatalogStatus: (): Promise<ExternalCatalogStatus> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExternalStatus)),
+    importExternalCatalog: (): Promise<{ imported: boolean; status: ExternalCatalogStatus }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExternalImport)),
+    toggleExternalCatalog: (enabled: boolean): Promise<ExternalCatalogStatus> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExternalToggle, { enabled })),
+    pickStorageRoot: (): Promise<{ selected: boolean; rootPath: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisPickRoot)),
+    startStorageAnalysis: (opts: {
+      rootPath: string;
+      olderThanDays?: number;
+      maxDepth?: number;
+      includeDuplicates?: boolean;
+    }): Promise<StorageAnalysisReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisStart, opts)),
+    cancelStorageAnalysis: (analysisId: string): Promise<StorageAnalysisReport | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisCancel, { analysisId })),
+    getStorageAnalysisStatus: (analysisId: string): Promise<StorageAnalysisReport | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisStatus, { analysisId })),
+    exportStorageAnalysis: (analysisId: string): Promise<{ saved: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisExport, { analysisId })),
+    onStorageAnalysisProgress: (handler: (report: StorageAnalysisReport) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, report: StorageAnalysisReport) => handler(report);
+      ipcRenderer.on(IPC_EVENTS.storageAnalysisProgress, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.storageAnalysisProgress, listener);
+    },
+    onExecProgress: (handler: (report: DeepCleanExecutionReport) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, report: DeepCleanExecutionReport) => handler(report);
+      ipcRenderer.on(IPC_EVENTS.deepCleanExecProgress, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.deepCleanExecProgress, listener);
+    }
   },
   gaming: {
     status: (): Promise<GamingStatusReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingStatus)),

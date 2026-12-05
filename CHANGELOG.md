@@ -3,6 +3,54 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.8.0] - 2026-12-05
+
+### Adicionado
+- **Deep Clean — Etapa 6 (Validação final integrada e fronteira com Drivers)** (`docs/DEEP-CLEAN-DRIVERS-BOUNDARY.md`, `tests/deep-clean-final-validation.test.ts`):
+  - Documentada a fronteira estrita entre **Deep Clean** e a área independente **Drivers** com auditoria das 5 referências (Driver Store Explorer, Snappy Driver Installer Origin, OpenDriverUpdater, VOF-Drivers e MichDrivers), mantendo `DriverStore` bloqueado no Deep Clean.
+  - Benchmark reproduzível em fixture conhecida (300 arquivos, 40 duplicados) validando varredura, plano imutável, quarentena, restauração SHA-256, análise de armazenamento e integridade das 62 regras do catálogo `v1.4.0` (**179 testes em 39 suítes**).
+- **Deep Clean — Etapa 5 (Análise de Armazenamento e Interface Completa)** (`storage-analyzer.ts`, `StorageAnalyzerTab.tsx`, `DeepCleanPreviewTab.tsx`, `ManagementPages.tsx`, `tests/storage-analyzer.test.ts`):
+  - Novo serviço somente leitura `StorageAnalyzerService` com pipeline de duplicados em 3 estágios (tamanho → pré-hash parcial 4 KB início/fim → hash completo SHA-256) ignorando hard links (`dev:ino`) para não contabilizar cópias ligadas como duplicados, além de diretórios mais pesados, arquivos grandes, compactados/instaladores, pastas vazias, distribuição por extensão/categoria, filtro por data (`olderThanDays`), cancelamento cooperativo e exportação JSON sanitizada.
+  - 4 modos unificados na tela **Limpeza**: **Limpeza rápida**, **Limpeza profunda**, **Personalizada** (com seleção de categorias e controle de importação/ativação do catálogo externo Winapp2) e **Análise de armazenamento**.
+  - 3 novos testes em `tests/storage-analyzer.test.ts`, elevando a suíte para **177 testes em 38 arquivos**.
+- **Deep Clean — Etapa 4 / Rodada 4.5 (Catálogo Externo Winapp2 opcional)** (`winapp2-parser.ts`, `session-controller.ts`, `ipc-channels.ts`, `register.ts`, `preload/index.ts`, `tests/deep-clean-winapp2-45.test.ts`):
+  - Novo parser declarativo estrito `parseWinapp2Subset` (sem embutir `Winapp2.ini` no bundle, preservando compliance CC-BY-SA-4.0): aceita apenas `DetectFile`, `FileKey` (`RECURSE`/`REMOVESELF`), `ExcludeKey` (`FILE`/`PATH`) e `Warning`, bloqueando `RegKey`, `ScriptKey`, `SpecialKey`, variáveis desconhecidas, path traversal, raízes proibidas e raízes amplas demais.
+  - Separação entre importação (entra desativado por padrão com hash SHA-256 e procedência verificáveis) e ativação explícita (`deep-clean:external-import`, `deep-clean:external-toggle`, `deep-clean:external-status`), exigindo prévia obrigatória antes de qualquer ação.
+  - 2 novos testes em `tests/deep-clean-winapp2-45.test.ts`, elevando a suíte para **174 testes em 37 arquivos** (Etapa 4 completa).
+- **Deep Clean — Etapa 4 / Rodada 4.4 (Aplicativos, Desenvolvimento e Diagnóstico)** (`catalog-apps-dev.ts`, `leftovers-diagnostics.ts`, `catalog.ts` v1.4.0, `tests/deep-clean-apps-dev-44.test.ts`):
+  - Catálogo ampliado para v1.4.0 (62 regras): 12 aplicativos (**Discord**, **Spotify**, **Teams**, **Zoom**, **Adobe**, **OBS Studio**, **DaVinci Resolve**, **Visual Studio**, **VS Code**, **Microsoft Office**, **Telegram** e **WhatsApp**) e 9 caches de ferramentas de desenvolvimento (**npm**, **Yarn**, **pnpm**, **pip**, **Cargo**, **NuGet**, **Gradle**, **Maven** e **JetBrains IDEs**, todos classificados como `moderate`/`advanced` fora da limpeza rápida automática).
+  - Novo módulo `leftovers-diagnostics.ts` para diagnóstico estritamente somente leitura de entradas de inicialização órfãs (`actionPolicy: 'diagnostic-only'`).
+  - 3 novos testes em `tests/deep-clean-apps-dev-44.test.ts`, elevando a suíte para **172 testes em 36 arquivos**.
+- **Deep Clean — Etapa 4 / Rodada 4.3 (GPU e Jogos)** (`catalog-gpu-games.ts`, `catalog.ts` v1.3.0, `tests/deep-clean-gpu-games-43.test.ts`):
+  - Catálogo ampliado para v1.3.0 (41 regras): 5 regras de GPU (**DirectX** `D3DSCache`, **NVIDIA** `DXCache`/`GLCache`/instaladores >72h, **AMD** `DxCache`/`GLCache`/`VkCache`, **Intel** `ShaderCache`, todas com aviso explícito sobre recompilação de shaders) e 9 regras de launchers (**Steam**, **Epic Games**, **Ubisoft Connect**, **EA App**, **Battle.net**, **Riot**, **Xbox**, **GOG Galaxy** e **Rockstar**).
+  - Exclusões rígidas preservando 100% de jogos, mods, saves, configurações, capturas e dados de autenticação (`steamapps`, `userdata`, `savegames`, `Mods`, `Screenshots`, `Profiles`, `RiotGamesPrivateSettings*`, `LocalState`, `storage`).
+  - 2 novos testes em `tests/deep-clean-gpu-games-43.test.ts`, elevando a suíte para **169 testes em 35 arquivos**.
+- **Deep Clean — Etapa 4 / Rodada 4.2 (Navegadores)** (`catalog-browsers.ts`, `catalog.ts` v1.2.0, `tests/deep-clean-browsers-42.test.ts`):
+  - Catálogo ampliado para v1.2.0 (27 regras): 14 regras verificadas cobrindo **Chrome**, **Edge**, **Firefox**, **Brave**, **Opera**, **Opera GX** e **Vivaldi** (caches multi-perfil de mídia/GPU/código e relatórios de falha `Crashpad`/`Crash Reports`).
+  - Proteção estrita preservando 100% de senhas, autofill, cookies, sessões ativas, favoritos, histórico e extensões (`Login Data`, `Cookies`, `Web Data`, `Bookmarks`, `History`, `Preferences`, `Local State`, `logins.json`, `key4.db`, `cookies.sqlite`, `places.sqlite`, `sessionstore*`).
+  - 2 novos testes em `tests/deep-clean-browsers-42.test.ts`, elevando a suíte para **167 testes em 34 arquivos**.
+- **Deep Clean — Etapa 4 / Rodada 4.1 (Resíduos do Windows e Ações Oficiais)** (`catalog.ts` v1.1.0, `windows-official-actions.ts`, `DeepCleanPreviewTab.tsx`, `tests/deep-clean-windows-41.test.ts`):
+  - Catálogo ampliado para v1.1.0 (13 regras): logs arquivados do CBS (preservando `CBS.log` ativo), logs arquivados do DISM, Minidumps antigos (>7 dias, com suporte a quarentena), cache de Delivery Optimization (>24h) e cache de downloads do Windows Update (`SoftwareDistribution\Download`, >48h), mantendo `WinSxS` e `Windows\Installer` estritamente bloqueados.
+  - Novo serviço `WindowsOfficialCleanupService` (`deep-clean:windows-official-status` e `deep-clean:windows-official-run`) com detecção de `Windows.old` + aviso de perda definitiva de rollback, diferenciação explícita entre DISM/Storage Sense e CompactOS (compressão), e execução confirmada irreversível de `DISM /Online /Cleanup-Image /StartComponentCleanup` e `Clear-RecycleBin`.
+  - 3 novos testes em `tests/deep-clean-windows-41.test.ts`, elevando a suíte para **165 testes em 33 arquivos**.
+- **Deep Clean — Etapa 3 (Execução confirmada, anti-TOCTOU e Quarentena)** (`plan-executor.ts`, `quarantine-manager.ts`, `session-controller.ts`, `database.ts` v9, `DeepCleanPreviewTab.tsx`, `tests/deep-clean-execution.test.ts`):
+  - Plano imutável congelado por IDs de sessão/candidatos (`deep-clean:plan-create`), impedindo envio de caminhos crus pelo renderer.
+  - Revalidação anti-TOCTOU da cadeia completa de diretórios (rejeitando qualquer symlink/reparse point) e da identidade do arquivo (`dev`, `ino`, `size`, `mtimeMs`) antes de cada operação (`skipped-changed`, `skipped-reparse`, `skipped-in-use`).
+  - Nova migração SQLite **v9** (`deep_clean_quarantine`) + `QuarantineManager` com SHA-256, cálculo separado de espaço ainda ocupado pela quarentena, restauração sem sobrescrever conflitos por padrão e expurgo sob confirmação.
+  - Execução controlada com confirmação separada obrigatória para exclusão permanente (`confirmedIrreversible: true`), botão **Parar após o item atual** e gravação no histórico (`db.recordOperation`).
+  - 5 novos testes em `tests/deep-clean-execution.test.ts`, elevando a suíte para **162 testes em 32 arquivos**.
+- **Deep Clean — Etapa 2 (Motor de varredura real em leitura)** (`src/core/deep-clean/`, `src/shared/types/deep-clean.ts`, `DeepCleanPreviewTab.tsx`, `tests/deep-clean-scanner.test.ts`):
+  - Novo motor somente leitura em TypeScript: controlador de sessão cancelável (`DeepCleanSessionController`), catálogo versionado `v1.0.0` com 8 regras iniciais de temporários, diagnósticos e caches, expansor de caminhos com raízes fechadas e suporte a caminhos longos (`\\?\`), enumerador assíncrono com throttling cooperativo (`setImmediate`), deduplicação de regras sobrepostas, detecção de hard links (`dev:ino`) separando tamanho lógico de estimativa recuperável e rejeição de reparse points/symlinks.
+  - Novos canais IPC somente leitura (`deep-clean:catalog`, `deep-clean:scan-start`, `deep-clean:scan-cancel`, `deep-clean:scan-status`, `deep-clean:scan-page`, `deep-clean:export-preview` e evento `deep-clean:scan-progress`) com validação Zod.
+  - Nova aba **Deep Clean (Prévia em leitura)** integrada à tela **Limpeza** com progresso em tempo real, distinção entre relatório completo/parcial/cancelado, filtros por categoria/risco/busca, paginação e exportação JSON sanitizada.
+  - 6 novos testes em `tests/deep-clean-scanner.test.ts`, elevando a suíte para **157 testes em 31 arquivos**.
+
+### Documentação
+- **Deep Clean — Etapa 1 (Auditoria e projeto técnico)** (`docs/DEEP-CLEAN-AUDIT.md`, `docs/DEEP-CLEAN-PLAN.md`):
+  - Rastreamento completo UI → preload → IPC → serviço → sistema de arquivos dos fluxos de Limpeza, Manutenção, Armazenamento, Inicialização e Drivers no CoreShift `v1.7.0` (`64fbbf8`), documentando redundâncias e riscos reais do `CleanupManager` atual.
+  - Auditoria comparativa das 7 referências (Kleaner, Winapp2, BitBroom, Czkawka, FluentCleaner, BleachBit e Deltempo) com separação de licenças (bloqueio explícito de cópia de código/CleanerML GPLv3+ do BleachBit e isolamento CC-BY-SA-4.0 do Winapp2 como catálogo externo opcional).
+  - Projeto arquitetural em Electron/TypeScript, contratos de dados e IPC, catálogo inicial da Etapa 2, modelo de ameaças, quarentena/recuperação, métricas e critérios de aceite por etapa.
+
 ## [1.7.0] - 2026-12-05
 
 ### Adicionado

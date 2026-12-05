@@ -26,6 +26,10 @@ import { ServiceManager } from '@core/services/service-manager';
 import { StartupManager } from '@core/windows-mgmt/startup-manager';
 import { AppsManager } from '@core/windows-mgmt/apps-manager';
 import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
+import { DeepCleanSessionController } from '@core/deep-clean/session-controller';
+import { QuarantineManager } from '@core/deep-clean/quarantine-manager';
+import { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
+import { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
 import { GamingService } from '@core/gaming/gaming-service';
 import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
@@ -224,6 +228,10 @@ app.whenReady().then(() => {
     }
   });
   const cleanup = new CleanupManager(logger);
+  const quarantineManager = new QuarantineManager(db, join(userData, 'quarantine'), logger);
+  const deepClean = new DeepCleanSessionController(logger, undefined, undefined, undefined, quarantineManager);
+  const windowsOfficialClean = new WindowsOfficialCleanupService(logger);
+  const storageAnalyzer = new StorageAnalyzerService(logger);
   const gaming = new GamingService(db, registryReader, registryWriter, logger);
   const network = new NetworkService(logger);
   const tools = new ToolsService(logger);
@@ -361,6 +369,9 @@ app.whenReady().then(() => {
     startup,
     apps,
     cleanup,
+    deepClean,
+    windowsOfficialClean,
+    storageAnalyzer,
     gaming,
     network,
     tools,

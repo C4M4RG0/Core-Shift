@@ -20,6 +20,16 @@ import {
   cleanupExecuteArgsSchema,
   debloatBatchStartArgsSchema,
   debloatRemoveElevatedArgsSchema,
+  deepCleanExternalToggleArgsSchema,
+  deepCleanPlanCreateArgsSchema,
+  deepCleanPlanExecuteArgsSchema,
+  deepCleanPlanIdArgsSchema,
+  deepCleanQuarantinePurgeArgsSchema,
+  deepCleanQuarantineRestoreArgsSchema,
+  deepCleanScanPageArgsSchema,
+  deepCleanScanStartArgsSchema,
+  deepCleanSessionIdArgsSchema,
+  deepCleanWindowsOfficialRunArgsSchema,
   detectArgsSchema,
   driversCenterConfirmBoardRevisionArgsSchema,
   driversCenterConfirmModelArgsSchema,
@@ -51,6 +61,8 @@ import {
   settingsPatchSchema,
   simulateArgsSchema,
   startupToggleArgsSchema,
+  storageAnalysisIdArgsSchema,
+  storageAnalysisStartArgsSchema,
   supportBundleOptionsSchema,
   toolsIntegrityCheckArgsSchema,
   toolsOpenUriArgsSchema,
@@ -81,6 +93,9 @@ import type { ServiceManager } from '@core/services/service-manager';
 import type { StartupManager } from '@core/windows-mgmt/startup-manager';
 import type { AppsManager } from '@core/windows-mgmt/apps-manager';
 import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
+import type { DeepCleanSessionController } from '@core/deep-clean/session-controller';
+import type { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
+import type { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
 import type { GamingService } from '@core/gaming/gaming-service';
 import type { NetworkService } from '@core/network/network-service';
 import type { ToolsService } from '@core/tools/tools-service';
@@ -116,6 +131,9 @@ export interface IpcDeps {
   startup: StartupManager;
   apps: AppsManager;
   cleanup: CleanupManager;
+  deepClean: DeepCleanSessionController;
+  windowsOfficialClean: WindowsOfficialCleanupService;
+  storageAnalyzer: StorageAnalyzerService;
   gaming: GamingService;
   network: NetworkService;
   tools: ToolsService;
@@ -532,6 +550,160 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.cleanupExecute, cleanupExecuteArgsSchema, ({ categories }) =>
     deps.cleanup.execute(categories)
   );
+
+  // ---------------- Deep Clean (Etapa 2 — Varredura em leitura) ----------------
+  handle(IPC_INVOKE.deepCleanCatalog, emptyArgsSchema, () => deps.deepClean.getCatalog());
+  handle(IPC_INVOKE.deepCleanScanStart, deepCleanScanStartArgsSchema, (args) =>
+    deps.deepClean.startScan({ mode: args?.mode ?? 'quick', ruleIds: args?.ruleIds })
+  );
+  handle(IPC_INVOKE.deepCleanScanCancel, deepCleanSessionIdArgsSchema, ({ sessionId }) =>
+    deps.deepClean.cancelScan(sessionId)
+  );
+  handle(IPC_INVOKE.deepCleanScanStatus, deepCleanSessionIdArgsSchema, ({ sessionId }) =>
+    deps.deepClean.getStatus(sessionId)
+  );
+  handle(IPC_INVOKE.deepCleanScanPage, deepCleanScanPageArgsSchema, (req) => deps.deepClean.getPage(req));
+  handle(IPC_INVOKE.deepCleanExportPreview, deepCleanSessionIdArgsSchema, async ({ sessionId }) => {
+    const win = deps.getMainWindow();
+    const { json, candidateCount } = deps.deepClean.formatSanitizedExport(sessionId);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const defaultName = `coreshift-deep-clean-preview-${stamp}.json`;
+    const saveOpts = {
+      title: 'Exportar prévia sanitizada do Deep Clean — CoreShift',
+      defaultPath: join(app.getPath('documents'), defaultName),
+      filters: [{ name: 'JSON (*.json)', extensions: ['json'] }]
+    };
+    const res = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
+    if (res.canceled || !res.filePath) {
+      return { saved: false, path: null, candidateCount };
+    }
+    await mkdir(dirname(res.filePath), { recursive: true });
+    await writeFile(res.filePath, json, 'utf8');
+    deps.logger.info('deep-clean', `Prévia sanitizada exportada (${candidateCount} candidatos)`);
+    return { saved: true, path: res.filePath, candidateCount };
+  });
+
+  deps.deepClean.subscribeProgress((session) => {
+    const win = deps.getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_EVENTS.deepCleanScanProgress, session);
+    }
+  });
+
+  // ---------------- Deep Clean (Etapa 3 — Execução confirmada e Quarentena) ----------------
+  handle(IPC_INVOKE.deepCleanPlanCreate, deepCleanPlanCreateArgsSchema, ({ sessionId, candidateIds }) =>
+    deps.deepClean.createExecutionPlan(sessionId, candidateIds)
+  );
+  handle(IPC_INVOKE.deepCleanPlanExecute, deepCleanPlanExecuteArgsSchema, ({ planId, useQuarantine, confirmedIrreversible }) =>
+    deps.deepClean.executePlan(planId, { useQuarantine, confirmedIrreversible }, (report) => {
+      deps.db.recordOperation({
+        id: report.planId,
+        ts: report.finishedAt ?? Date.now(),
+        kind: 'apply',
+        optimizationIds: [`deep-clean:${useQuarantine ? 'quarantine' : 'delete'}`],
+        summary: `Deep Clean (${useQuarantine ? 'quarentena' : 'exclusão'}): ${report.counts.quarantined} em quarentena, ${report.counts.deleted} excluído(s), ${report.counts.skipped} ignorado(s), ${report.counts.failed} falha(s)`
+      });
+    })
+  );
+  handle(IPC_INVOKE.deepCleanPlanStopAfterCurrent, deepCleanPlanIdArgsSchema, ({ planId }) =>
+    deps.deepClean.stopPlanAfterCurrent(planId)
+  );
+  handle(IPC_INVOKE.deepCleanQuarantineList, emptyArgsSchema, () => deps.deepClean.listQuarantine());
+  handle(IPC_INVOKE.deepCleanQuarantineRestore, deepCleanQuarantineRestoreArgsSchema, ({ id, overwrite }) =>
+    deps.deepClean.restoreQuarantineItem(id, overwrite)
+  );
+  handle(IPC_INVOKE.deepCleanQuarantinePurge, deepCleanQuarantinePurgeArgsSchema, ({ id }) =>
+    deps.deepClean.purgeQuarantineItem(id)
+  );
+  handle(IPC_INVOKE.deepCleanWindowsOfficialStatus, emptyArgsSchema, () =>
+    deps.windowsOfficialClean.getDiagnostics()
+  );
+  handle(
+    IPC_INVOKE.deepCleanWindowsOfficialRun,
+    deepCleanWindowsOfficialRunArgsSchema,
+    async ({ actionId, confirmedIrreversible }) => {
+      const res = await deps.windowsOfficialClean.runAction(actionId, confirmedIrreversible);
+      deps.db.recordOperation({
+        id: `dc-win-${Date.now()}`,
+        ts: res.executedAt,
+        kind: 'apply',
+        optimizationIds: [`deep-clean:official:${actionId}`],
+        summary: `Deep Clean oficial (${actionId}): ${res.summary}`
+      });
+      return res;
+    }
+  );
+  handle(IPC_INVOKE.deepCleanExternalStatus, emptyArgsSchema, () => deps.deepClean.getExternalCatalogStatus());
+  handle(IPC_INVOKE.deepCleanExternalToggle, deepCleanExternalToggleArgsSchema, ({ enabled }) =>
+    deps.deepClean.setExternalCatalogEnabled(enabled)
+  );
+  handle(IPC_INVOKE.deepCleanExternalImport, emptyArgsSchema, async () => {
+    const win = deps.getMainWindow();
+    const openOpts = {
+      title: 'Importar catálogo declarativo Winapp2 (.ini) — CoreShift',
+      properties: ['openFile'] as Array<'openFile'>,
+      filters: [{ name: 'Catálogo Winapp2 (*.ini)', extensions: ['ini'] }]
+    };
+    const res = win ? await dialog.showOpenDialog(win, openOpts) : await dialog.showOpenDialog(openOpts);
+    if (res.canceled || !res.filePaths[0]) {
+      return { imported: false, status: deps.deepClean.getExternalCatalogStatus() };
+    }
+    const filePath = res.filePaths[0];
+    const rawIni = await readFile(filePath, 'utf8');
+    const status = deps.deepClean.importExternalWinapp2(rawIni, filePath.split(/[\\/]/).pop() ?? 'winapp2.ini');
+    return { imported: true, status };
+  });
+
+  // ---------------- Análise de Armazenamento (Etapa 5 — Somente Leitura) ----------------
+  handle(IPC_INVOKE.storageAnalysisPickRoot, emptyArgsSchema, async () => {
+    const win = deps.getMainWindow();
+    const opts = {
+      title: 'Selecionar pasta ou volume para Análise de Armazenamento — CoreShift',
+      properties: ['openDirectory'] as Array<'openDirectory'>
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || !res.filePaths[0]) return { selected: false, rootPath: null };
+    return { selected: true, rootPath: res.filePaths[0] };
+  });
+  handle(IPC_INVOKE.storageAnalysisStart, storageAnalysisStartArgsSchema, (args) =>
+    deps.storageAnalyzer.startAnalysis(args)
+  );
+  handle(IPC_INVOKE.storageAnalysisCancel, storageAnalysisIdArgsSchema, ({ analysisId }) =>
+    deps.storageAnalyzer.cancelAnalysis(analysisId)
+  );
+  handle(IPC_INVOKE.storageAnalysisStatus, storageAnalysisIdArgsSchema, ({ analysisId }) =>
+    deps.storageAnalyzer.getStatus(analysisId)
+  );
+  handle(IPC_INVOKE.storageAnalysisExport, storageAnalysisIdArgsSchema, async ({ analysisId }) => {
+    const win = deps.getMainWindow();
+    const { json } = deps.storageAnalyzer.formatSanitizedExport(analysisId);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const saveOpts = {
+      title: 'Exportar Análise de Armazenamento sanitizada — CoreShift',
+      defaultPath: join(app.getPath('documents'), `coreshift-storage-analysis-${stamp}.json`),
+      filters: [{ name: 'JSON (*.json)', extensions: ['json'] }]
+    };
+    const res = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
+    if (res.canceled || !res.filePath) return { saved: false, path: null };
+    await mkdir(dirname(res.filePath), { recursive: true });
+    await writeFile(res.filePath, json, 'utf8');
+    deps.logger.info('deep-clean', `Análise de armazenamento sanitizada exportada para ${res.filePath}`);
+    return { saved: true, path: res.filePath };
+  });
+
+  deps.storageAnalyzer.subscribeProgress((report) => {
+    const win = deps.getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_EVENTS.storageAnalysisProgress, report);
+    }
+  });
+
+  deps.deepClean.subscribeExecProgress((report) => {
+    const win = deps.getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_EVENTS.deepCleanExecProgress, report);
+    }
+  });
 
   // ---------------- Modo Gaming (v0.4.0) ----------------
   handle(IPC_INVOKE.gamingStatus, emptyArgsSchema, () => deps.gaming.getStatus());

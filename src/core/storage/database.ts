@@ -236,6 +236,29 @@ const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_driver_pending_reboot_status ON driver_pending_reboot(status, created_at DESC);
       `);
     }
+  },
+  {
+    version: 9,
+    name: 'deep_clean_quarantine',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS deep_clean_quarantine (
+          id TEXT PRIMARY KEY,
+          plan_id TEXT NOT NULL,
+          rule_id TEXT NOT NULL,
+          original_path TEXT NOT NULL,
+          quarantine_path TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          restored_at INTEGER,
+          purged_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_dc_quarantine_active ON deep_clean_quarantine(restored_at, purged_at, created_at DESC);
+      `);
+    }
   }
 ];
 
@@ -1099,6 +1122,133 @@ export class CoreDatabase {
         rec.status,
         rec.resolvedAt
       );
+  }
+
+  // ---------------- Deep Clean — Quarentena (schema v9) ----------------
+
+  insertQuarantineItem(item: {
+    id: string;
+    planId: string;
+    ruleId: string;
+    originalPath: string;
+    quarantinePath: string;
+    fileName: string;
+    sizeBytes: number;
+    sha256: string;
+    createdAt: number;
+    expiresAt: number;
+  }): void {
+    if (!this.db) return;
+    this.db
+      .prepare(
+        `INSERT INTO deep_clean_quarantine (
+          id, plan_id, rule_id, original_path, quarantine_path, file_name,
+          size_bytes, sha256, created_at, expires_at, restored_at, purged_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
+      )
+      .run(
+        item.id,
+        item.planId,
+        item.ruleId,
+        item.originalPath,
+        item.quarantinePath,
+        item.fileName.slice(0, 260),
+        item.sizeBytes,
+        item.sha256,
+        item.createdAt,
+        item.expiresAt
+      );
+  }
+
+  listActiveQuarantineItems(limit = 300): Array<{
+    id: string;
+    planId: string;
+    ruleId: string;
+    originalPath: string;
+    quarantinePath: string;
+    fileName: string;
+    sizeBytes: number;
+    sha256: string;
+    createdAt: number;
+    expiresAt: number;
+    restoredAt: number | null;
+    purgedAt: number | null;
+  }> {
+    if (!this.db) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT id, plan_id, rule_id, original_path, quarantine_path, file_name,
+                size_bytes, sha256, created_at, expires_at, restored_at, purged_at
+         FROM deep_clean_quarantine
+         WHERE restored_at IS NULL AND purged_at IS NULL
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      planId: String(r.plan_id),
+      ruleId: String(r.rule_id),
+      originalPath: String(r.original_path),
+      quarantinePath: String(r.quarantine_path),
+      fileName: String(r.file_name),
+      sizeBytes: Number(r.size_bytes),
+      sha256: String(r.sha256),
+      createdAt: Number(r.created_at),
+      expiresAt: Number(r.expires_at),
+      restoredAt: r.restored_at === null ? null : Number(r.restored_at),
+      purgedAt: r.purged_at === null ? null : Number(r.purged_at)
+    }));
+  }
+
+  getQuarantineItem(id: string): {
+    id: string;
+    planId: string;
+    ruleId: string;
+    originalPath: string;
+    quarantinePath: string;
+    fileName: string;
+    sizeBytes: number;
+    sha256: string;
+    createdAt: number;
+    expiresAt: number;
+    restoredAt: number | null;
+    purgedAt: number | null;
+  } | null {
+    if (!this.db) return null;
+    const r = this.db
+      .prepare(
+        `SELECT id, plan_id, rule_id, original_path, quarantine_path, file_name,
+                size_bytes, sha256, created_at, expires_at, restored_at, purged_at
+         FROM deep_clean_quarantine WHERE id = ?`
+      )
+      .get(id) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      planId: String(r.plan_id),
+      ruleId: String(r.rule_id),
+      originalPath: String(r.original_path),
+      quarantinePath: String(r.quarantine_path),
+      fileName: String(r.file_name),
+      sizeBytes: Number(r.size_bytes),
+      sha256: String(r.sha256),
+      createdAt: Number(r.created_at),
+      expiresAt: Number(r.expires_at),
+      restoredAt: r.restored_at === null ? null : Number(r.restored_at),
+      purgedAt: r.purged_at === null ? null : Number(r.purged_at)
+    };
+  }
+
+  markQuarantineRestored(id: string, ts = Date.now()): void {
+    if (!this.db) return;
+    this.db.prepare(`UPDATE deep_clean_quarantine SET restored_at = ? WHERE id = ?`).run(ts, id);
+  }
+
+  markQuarantinePurged(id: string, ts = Date.now()): void {
+    if (!this.db) return;
+    this.db.prepare(`UPDATE deep_clean_quarantine SET purged_at = ? WHERE id = ?`).run(ts, id);
   }
 
   close(): void {
