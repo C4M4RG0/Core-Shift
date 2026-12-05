@@ -632,14 +632,14 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         continue;
       }
 
-      if (!cand.infMetadataValidated) {
-        hasUnvalidatedCatalogCandidate = true;
-      }
-
       const cmp = compareVersions(dev.driverVersion, cand.version);
       const isNewer = dev.problemCode !== 0 || !dev.driverVersion || cmp === null || cmp < 0;
       if (!isNewer) {
         continue;
+      }
+
+      if (cand.source === 'microsoft-update-catalog' && !cand.infMetadataValidated) {
+        hasUnvalidatedCatalogCandidate = true;
       }
 
       const ignored = ignoredVersions.some(
@@ -682,20 +682,36 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
       });
     }
 
-    // Detecta separação explícita entre versão de suíte de chipset e versão de driver individual (ex.: AMD GPIO)
-    const isAmdGpio = /AMD.*GPIO/i.test(dev.name) || /VEN_AMDI&DEV_F030|AMDI0030/i.test(primaryHwId);
+    // Detecta separação explícita entre versão de suíte de chipset e versão de driver individual (AMD GPIO / SMBUS / PCI / PSP e Intel MEI)
+    const isAmdChipsetSubcomponent =
+      /AMD.*(GPIO|SMBUS|PSP|\bPCI\b)/i.test(dev.name) ||
+      /VEN_AMDI&DEV_(F030|0030)|AMDI0030|VEN_1022&DEV_(790B|145A|1480|14D8|1630)/i.test(primaryHwId);
+    const isIntelMei = /Intel.*Management Engine Interface|\bHECI\b|VEN_8086&DEV_(7AE8|51E0|7A68|A360)/i.test(
+      `${dev.name} ${primaryHwId}`
+    );
+
     let versionScopeNote: string | null = null;
-    if (isAmdGpio && boardProfile?.knownSuiteComponents?.gpioDriverVersion) {
-      versionScopeNote = `A versão da suíte AMD Chipset (${boardProfile.knownSuiteComponents.suiteVersion}) não deve ser comparada diretamente à versão do driver individual AMD GPIO (${dev.driverVersion ?? 'n/d'} instalado vs. ${boardProfile.knownSuiteComponents.gpioDriverVersion} no pacote de referência).`;
+    if (isAmdChipsetSubcomponent) {
+      const suiteVer = boardProfile?.knownSuiteComponents?.suiteVersion ?? '6.10.17.152';
+      versionScopeNote = `A versão da suíte AMD Chipset (${suiteVer}) não deve ser comparada diretamente à versão do driver individual (${dev.name}: ${dev.driverVersion ?? 'n/d'}).`;
+      // Remove falso positivo de comparação numérica entre driver individual (ex.: SMBUS 2.0.0.26) e número da suíte (6.10.17.152)
+      for (let i = acceptedOffers.length - 1; i >= 0; i--) {
+        if (acceptedOffers[i]!.offerId === 'amd-chipset-official') {
+          acceptedOffers.splice(i, 1);
+        }
+      }
+    } else if (isIntelMei) {
+      versionScopeNote =
+        'Este componente é o driver do Intel Management Engine Interface (MEI). Atualizações de firmware do Management Engine são separadas e permanecem apenas como consulta oficial.';
     }
 
-    if (isAmdGpio && boardProfile) {
+    if (isAmdChipsetSubcomponent && boardProfile) {
       acceptedOffers.push({
         offerId: `amd-chipset-${boardProfile.profileId}-${deviceId}`,
         kind: 'device-driver',
         delivery: 'manual-link',
         actionLabel: 'Consultar página oficial',
-        title: `AMD Chipset Drivers (${boardProfile.chipsetFamily}) — componente GPIO`,
+        title: `AMD Chipset Drivers (${boardProfile.chipsetFamily}) — componente ${dev.name}`,
         sourceLabel: `${boardProfile.chipsetVendorName} Oficial (${boardProfile.chipsetFamily})`,
         sourceUrl: boardProfile.chipsetSupportUrl,
         downloadUrl: null,
@@ -711,7 +727,7 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         ignored: false,
         matchedHardwareId: primaryHwId,
         discoverySource: 'vendor-catalog',
-        compatibilityReason: `${versionScopeNote ?? ''} Consulte a página oficial de chipset AMD B550 ou o suporte da revisão exata da placa-mãe.`
+        compatibilityReason: `${versionScopeNote ?? ''} Consulte a página oficial de chipset AMD ou o suporte da revisão exata da placa-mãe.`
       });
     }
 

@@ -346,8 +346,10 @@ export class DefaultDriverDiscoveryProvider implements DriverDiscoveryProvider {
       return { ...cached.value, fromCache: true };
     }
 
-    // Tenta primeiro o Hardware ID mais específico; se sem resultado, tenta o segundo (menos específico)
-    const idsToTry = hardwareIdsOrdered.slice(0, 2);
+    // Tenta até 3 Hardware IDs em ordem de especificidade (ex.: SUBSYS&REV -> SUBSYS -> VEN&DEV sem CC_xxxx)
+    const idsToTry = hardwareIdsOrdered
+      .filter((id) => !/&CC_[0-9A-F]{4}/i.test(id))
+      .slice(0, 3);
     for (const hwId of idsToTry) {
       const searchUrl = buildCatalogSearchUrl(hwId);
       try {

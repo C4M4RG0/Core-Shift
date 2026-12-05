@@ -3,6 +3,20 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.5.4] - 2026-12-04
+
+### Corrigido
+- **Achados do log real da Gigabyte B550M K** (`src/core/drivers-center/compatibility-evaluator.ts`, `source-discovery.ts`):
+  - Corrigido falso positivo no `AMD SMBUS` (`2.0.0.26`), que comparava o driver individual contra a versão da suíte AMD Chipset (`6.10.17.152`).
+  - Corrigido falso *Compatibilidade inconclusiva* no `Realtek PCIe GbE` e `Realtek(R) Audio` quando WUA e Microsoft Update Catalog retornavam `no-results`.
+  - Microsoft Update Catalog agora consulta até 3 Hardware IDs em ordem de especificidade (`SUBSYS&REV` → `SUBSYS` → `VEN&DEV`), evitando parar antes do ID principal da Realtek/AMD/Intel.
+
+### Adicionado
+- **Etapas 3 e 4 — Expansão AMD (AM4/AM5) e Intel (H610/B660/B760/Z690/Z790)** (`src/core/drivers-center/board-profiles.ts`, `docs/DRIVERS-COVERAGE-MATRIX.md`):
+  - Adicionados perfis oficiais por modelo, variante Wi-Fi/DDR4-DDR5 e revisão para Gigabyte, ASUS, MSI e ASRock (B550M, B450M, A520, X570, B650/A620, H610, B660, B760 e Z790).
+  - Diferenciação explícita entre driver **Intel Management Engine Interface (MEI)** e firmware do Management Engine, preservando **Intel VMD/RAID** em *Somente inventário*.
+  - Criada a matriz de cobertura documentada em `docs/DRIVERS-COVERAGE-MATRIX.md` e 3 novos testes em `tests/drivers-amd-intel-expansion.test.ts` (**120 testes em 24 suítes**).
+
 ## [1.5.3] - 2026-12-04
 
 ### Adicionado
