@@ -9,6 +9,7 @@ import {
   alertToggleArgsSchema,
   applyArgsSchema,
   appRemoveAppxArgsSchema,
+  appResolveIconArgsSchema,
   appUpdatesStartArgsSchema,
   autostartArgsSchema,
   backupGetArgsSchema,
@@ -480,6 +481,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     deps.startup.setEnabled(name, origin, enabled)
   );
   handle(IPC_INVOKE.appsList, emptyArgsSchema, () => deps.apps.list());
+  handle(IPC_INVOKE.appsResolveIcon, appResolveIconArgsSchema, async ({ id }) => ({
+    dataUrl: await deps.apps.resolveIcon(id)
+  }));
   handle(IPC_INVOKE.appsRemoveAppx, appRemoveAppxArgsSchema, ({ name, packageFullName }) =>
     deps.apps.removeAppx(name, packageFullName)
   );

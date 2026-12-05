@@ -270,6 +270,12 @@ export const appRemoveAppxArgsSchema = z
   })
   .strict();
 
+export const appResolveIconArgsSchema = z
+  .object({
+    id: z.string().min(3).max(320)
+  })
+  .strict();
+
 export const cleanupExecuteArgsSchema = z
   .object({
     categories: z.array(z.enum(['user-temp', 'windows-temp', 'wer-reports', 'thumb-cache'])).min(1).max(10),

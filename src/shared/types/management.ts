@@ -52,14 +52,34 @@ export interface StartupEntry {
 // ---------------- Aplicativos & Debloat ----------------
 export type AppCategory = 'win32' | 'store-appx' | 'provisioned' | 'optional-feature' | 'system-essential';
 
+export type AppPackageType = 'Appx/MSIX' | 'Win32';
+
 export interface InstalledAppEntry {
   id: string;
+  /** Identificador original e imutável do pacote/registro (usado para proteção e remoção). */
   name: string;
+  /** Nome amigável de exibição resolvido via manifesto/Get-StartApps/DisplayName (com fallback explícito). */
   displayName: string;
+  /** Publicador amigável para exibição (sem certificado X.500 bruto). */
   publisher: string | null;
+  /** Certificado X.500 bruto (ex.: CN=...) quando disponível; exibido somente nos detalhes expansíveis. */
+  publisherCertificate?: string | null;
   version: string | null;
   category: AppCategory;
+  packageType?: AppPackageType;
+  /** Nome do pacote no Windows ou chave de registro Win32. */
+  systemIdentifier?: string;
   packageFullName: string | null;
+  packageFamilyName?: string | null;
+  /** Origem confirmada da instalação (não confundir com tipo do pacote nem oferta WinGet). */
+  installOrigin?: string;
+  installScope?: 'Usuário' | 'Sistema' | 'Não identificado';
+  architecture?: string | null;
+  signatureKind?: string | null;
+  wingetId?: string | null;
+  wingetSource?: string | null;
+  hasIconCandidate?: boolean;
+  displayNameFallbackUsed?: boolean;
   removable: boolean;
   protected: boolean;
   protectedReason: string | null;

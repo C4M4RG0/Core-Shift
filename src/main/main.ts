@@ -214,7 +214,15 @@ app.whenReady().then(() => {
   const processes = new ProcessManager(logger);
   const services = new ServiceManager(logger);
   const startup = new StartupManager(logger);
-  const apps = new AppsManager(logger);
+  const apps = new AppsManager(logger, undefined, async (filePath) => {
+    try {
+      const img = await app.getFileIcon(filePath, { size: 'normal' });
+      const png = img.toPNG();
+      return png.length > 0 ? png : null;
+    } catch {
+      return null;
+    }
+  });
   const cleanup = new CleanupManager(logger);
   const gaming = new GamingService(db, registryReader, registryWriter, logger);
   const network = new NetworkService(logger);

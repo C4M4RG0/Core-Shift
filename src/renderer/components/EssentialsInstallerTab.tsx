@@ -22,6 +22,7 @@ import type {
   EssentialQueueItemStatus,
   EssentialQueueState
 } from '@shared/types/essentials';
+import { AppListItemCard } from '@renderer/components/AppListItemCard';
 
 interface EssentialsInstallerTabProps {
   onQueueFinished?: () => void;
@@ -422,75 +423,79 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
         </div>
       )}
 
-      {/* Catálogo dos 4 aplicativos essenciais */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {/* Catálogo de aplicativos essenciais */}
+      <div className="space-y-2">
         {(catalog?.items ?? []).map((item) => {
           const badge = CATALOG_STATUS_META[item.status];
           const selectable = isItemSelectable(item);
           const isSel = selectable && selected.has(item.id);
+          const versionLabel =
+            item.installedVersion && item.availableVersion && item.installedVersion !== item.availableVersion
+              ? `${item.installedVersion} → ${item.availableVersion}`
+              : item.installedVersion
+                ? `v${item.installedVersion}`
+                : item.availableVersion
+                  ? `v${item.availableVersion}`
+                  : 'Versão não informada';
+
           return (
-            <div key={item.id} className="card p-4 flex items-start gap-3 text-xs">
-              <button
-                type="button"
-                disabled={!selectable}
-                aria-disabled={!selectable}
-                aria-label={`Selecionar ${item.name}`}
-                onClick={() => toggleItem(item)}
-                className="mt-0.5 text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
-                title={
-                  item.status === 'installed'
-                    ? 'Já instalado neste computador'
-                    : item.status === 'unavailable'
-                      ? 'Pacote indisponível no momento'
-                      : `Selecionar ${item.name}`
-                }
-              >
-                {isSel ? (
-                  <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                ) : (
-                  <Square className="w-4 h-4" />
-                )}
-              </button>
-
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-sm">{item.name}</span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10.5px] text-[var(--text-secondary)]">
-                      {item.category}
-                    </span>
-                  </div>
-                  <span
-                    className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
-                    style={{ backgroundColor: badge.bg, color: badge.color }}
-                  >
-                    {badge.label}
-                  </span>
-                </div>
-
-                <p className="text-[var(--text-secondary)]">{item.description}</p>
-
-                <div className="text-[11px] text-[var(--text-muted)] mono-num">
-                  ID: {item.wingetId} • Fonte: {item.source} • {item.publisher}
-                </div>
-
-                {item.statusDetail && (
-                  <div
-                    className="text-[11px]"
-                    style={{
-                      color:
-                        item.status === 'inconclusive'
-                          ? 'var(--warn)'
-                          : item.status === 'unavailable'
-                            ? 'var(--danger)'
-                            : 'var(--text-secondary)'
-                    }}
-                  >
-                    {item.statusDetail}
-                  </div>
-                )}
-              </div>
-            </div>
+            <AppListItemCard
+              key={item.id}
+              displayName={item.name}
+              packageName={item.wingetId}
+              packageType={item.source === 'msstore' ? 'Catálogo MS Store' : 'Catálogo WinGet'}
+              originLabel={
+                item.source === 'msstore'
+                  ? 'Oferta via Microsoft Store (WinGet)'
+                  : 'Oferta via repositório WinGet'
+              }
+              codeId={item.wingetId}
+              versionLabel={versionLabel}
+              highlighted={isSel}
+              muted={item.status === 'unavailable'}
+              badges={[
+                { label: item.category, color: 'var(--text-secondary)', bg: 'var(--bg-elevated)' },
+                { label: badge.label, color: badge.color, bg: badge.bg }
+              ]}
+              leading={
+                <button
+                  type="button"
+                  disabled={!selectable}
+                  aria-disabled={!selectable}
+                  aria-label={`Selecionar ${item.name}`}
+                  onClick={() => toggleItem(item)}
+                  className="text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed cs-focus-ring rounded"
+                  title={
+                    item.status === 'installed'
+                      ? 'Já instalado neste computador'
+                      : item.status === 'unavailable'
+                        ? 'Pacote indisponível no momento'
+                        : `Selecionar ${item.name}`
+                  }
+                >
+                  {isSel ? (
+                    <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
+                  ) : (
+                    <Square className="w-4 h-4" />
+                  )}
+                </button>
+              }
+              details={[
+                { label: 'Descrição', value: item.description },
+                { label: 'Publicador', value: item.publisher },
+                { label: 'ID WinGet (confirmado)', value: item.wingetId, mono: true, copyable: true },
+                {
+                  label: 'Fonte da oferta',
+                  value:
+                    item.source === 'msstore'
+                      ? 'Microsoft Store (catálogo fechado via WinGet)'
+                      : 'Repositório WinGet (catálogo fechado)'
+                },
+                { label: 'Versão instalada', value: item.installedVersion, mono: true },
+                { label: 'Versão no catálogo', value: item.availableVersion, mono: true },
+                { label: 'Detalhes da verificação', value: item.statusDetail }
+              ]}
+            />
           );
         })}
       </div>

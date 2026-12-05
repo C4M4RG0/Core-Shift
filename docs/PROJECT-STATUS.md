@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.5.4` (22/22 módulos ativos + cobertura AMD AM4/AM5 & Intel 600/700 + correções reais B550M K + matriz de cobertura)  
+> **Versão atual**: `1.6.0` (22/22 módulos ativos + identidade visual, ícones locais e metadados em 2 níveis nos aplicativos)  
 > **Schema SQLite**: versão `8` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -35,8 +35,8 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 - **Versão 1.0.0 — Primeira Versão Estável**:
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
-  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas*, aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7) e área **Drivers** (*Periféricos* e *Placa-mãe e componentes*, `src/core/drivers-center/`, `pnp-devices.ps1`, `pnputil` sem shell e SQLite v8).
-  - **Testes automatizados**: 120 testes passando em 24 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes). Matriz de cobertura documentada em `docs/DRIVERS-COVERAGE-MATRIX.md`.
+  - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas*, aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7), área **Drivers** (*Periféricos* e *Placa-mãe e componentes*, `src/core/drivers-center/`, `pnp-devices.ps1`, `pnputil` sem shell e SQLite v8) e identidade visual em 2 níveis com resolução segura de ícones e metadados nas 4 telas de aplicativos (`AppListItemCard.tsx`, `app-icon-resolver.ts`, `apps-list.ps1`).
+  - **Testes automatizados**: 132 testes passando em 25 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes). Matriz de cobertura documentada em `docs/DRIVERS-COVERAGE-MATRIX.md`.
 
 ## 2. Limitações conhecidas da v0.1.0
 

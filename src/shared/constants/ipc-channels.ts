@@ -56,6 +56,7 @@ export const IPC_INVOKE = {
   startupList: 'startup:list',
   startupToggle: 'startup:toggle',
   appsList: 'apps:list',
+  appsResolveIcon: 'apps:resolve-icon',
   appsRemoveAppx: 'apps:remove-appx',
   cleanupScan: 'cleanup:scan',
   cleanupExecute: 'cleanup:execute',

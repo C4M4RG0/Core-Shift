@@ -24,6 +24,7 @@ import type {
 import { formatBytes, textOrUnavailable } from '@renderer/lib/format';
 import { EssentialsInstallerTab } from '@renderer/components/EssentialsInstallerTab';
 import { AppsUpdaterTab } from '@renderer/components/AppsUpdaterTab';
+import { AppListItemCard } from '@renderer/components/AppListItemCard';
 
 /* ============================================================================
  * 1. PROCESSOS
@@ -525,7 +526,14 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
     const q = search.trim().toLowerCase();
     return items.filter((a) => {
       if (catFilter !== 'all' && a.category !== catFilter) return false;
-      if (q && !`${a.displayName} ${a.name} ${a.publisher ?? ''}`.toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !`${a.displayName} ${a.name} ${a.publisher ?? ''} ${a.publisherCertificate ?? ''} ${a.packageFullName ?? ''} ${a.packageFamilyName ?? ''}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [items, search, catFilter]);
@@ -644,23 +652,27 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
       {confirmApp && (
         <div className="card p-3.5 border-[var(--warn)]/60 space-y-2 text-xs">
           <div className="font-semibold text-[var(--warn)]">
-            Confirmar remoção do pacote Microsoft Store: {confirmApp.displayName}
+            Confirmar remoção do pacote: {confirmApp.displayName}
+          </div>
+          <div className="text-[11px] text-[var(--text-secondary)] space-y-0.5 mono-num break-all">
+            <div>Pacote alvo: {confirmApp.name}</div>
+            {confirmApp.packageFullName && <div>Identidade exata: {confirmApp.packageFullName}</div>}
           </div>
           {confirmApp.reinstallGuide && (
-            <div className="text-[var(--text-secondary)]">Forma oficial de reinstalação: {confirmApp.reinstallGuide}</div>
+            <div className="text-[var(--text-secondary)]">Reinstalação: {confirmApp.reinstallGuide}</div>
           )}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => void handleRemove()}
-              className="px-3 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
+              className="cs-focus-ring px-3 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
             >
               Confirmar remoção
             </button>
             <button
               type="button"
               onClick={() => setConfirmApp(null)}
-              className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+              className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
             >
               Cancelar
             </button>
@@ -669,44 +681,58 @@ export function AppsPage({ debloatMode = false }: { debloatMode?: boolean }) {
       )}
 
       <div className="space-y-2">
-        {filtered.slice(0, 200).map((a) => (
-          <div key={a.id} className="card p-3.5 flex items-center justify-between gap-3 flex-wrap text-xs">
-            <div className="min-w-0 space-y-0.5 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold">{a.displayName}</span>
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px]">
-                  {APP_CAT_LABEL[a.category]}
-                </span>
-                {a.protected && (
-                  <span
-                    title={a.protectedReason ?? 'Componente essencial protegido'}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] text-[var(--accent)]"
-                  >
-                    <Shield className="w-2.5 h-2.5" />
-                    Protegido
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)]">
-                {textOrUnavailable(a.publisher)} • Versão: {textOrUnavailable(a.version)}
-              </div>
-              {a.reinstallGuide && (
-                <div className="text-[11px] text-[var(--text-muted)]">{a.reinstallGuide}</div>
-              )}
-            </div>
+        {filtered.slice(0, 200).map((a) => {
+          const badges = [
+            { label: APP_CAT_LABEL[a.category], color: 'var(--text-secondary)' },
+            ...(a.protected
+              ? [{ label: 'Protegido', color: 'var(--accent)', bg: 'var(--accent-soft)' }]
+              : []),
+            ...(a.displayNameFallbackUsed
+              ? [{ label: 'Nome do pacote (fallback)', color: 'var(--warn)' }]
+              : [])
+          ];
+          const primaryId = a.packageFamilyName ?? a.packageFullName ?? a.systemIdentifier ?? a.name;
 
-            {a.removable && (
-              <button
-                type="button"
-                onClick={() => setConfirmApp(a)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:text-[var(--danger)] cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Remover pacote
-              </button>
-            )}
-          </div>
-        ))}
+          return (
+            <AppListItemCard
+              key={a.id}
+              iconAppId={a.id}
+              hasIconCandidate={Boolean(a.hasIconCandidate)}
+              displayName={a.displayName}
+              packageName={a.systemIdentifier ?? a.name}
+              packageType={a.packageType ?? (a.category === 'win32' ? 'Win32' : 'Appx/MSIX')}
+              originLabel={a.installOrigin ?? 'Não identificada'}
+              codeId={primaryId !== (a.systemIdentifier ?? a.name) ? primaryId : a.name}
+              versionLabel={textOrUnavailable(a.version)}
+              badges={badges}
+              details={[
+                { label: 'Publicador', value: a.publisher ?? 'Não identificado' },
+                { label: 'Certificado do publicador', value: a.publisherCertificate, mono: true, copyable: true },
+                { label: 'Identidade completa', value: a.packageFullName, mono: true, copyable: true },
+                { label: 'PackageFamilyName', value: a.packageFamilyName, mono: true, copyable: true },
+                { label: 'Escopo de instalação', value: a.installScope ?? 'Não identificado' },
+                { label: 'Arquitetura', value: a.architecture ?? 'Não identificada', mono: true },
+                { label: 'Assinatura do pacote', value: a.signatureKind ?? 'Não verificada' },
+                { label: 'ID WinGet confirmado', value: a.wingetId, mono: true, copyable: true },
+                { label: 'Fonte WinGet', value: a.wingetSource },
+                { label: 'Proteção', value: a.protectedReason },
+                { label: 'Reinstalação', value: a.reinstallGuide }
+              ]}
+              actions={
+                a.removable ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmApp(a)}
+                    className="cs-focus-ring inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:text-[var(--danger)] hover:border-[var(--danger)] cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remover pacote
+                  </button>
+                ) : undefined
+              }
+            />
+          );
+        })}
       </div>
         </>
       )}

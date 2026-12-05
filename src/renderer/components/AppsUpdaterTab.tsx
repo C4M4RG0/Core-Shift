@@ -20,6 +20,7 @@ import type {
   AppUpgradeQueueState,
   AppUpgradesScanReport
 } from '@shared/types/app-updates';
+import { AppListItemCard } from './AppListItemCard';
 
 interface AppsUpdaterTabProps {
   onQueueFinished?: () => void;
@@ -419,73 +420,70 @@ export function AppsUpdaterTab({ onQueueFinished }: AppsUpdaterTabProps) {
             </div>
           )}
 
-          {/* Tabela de candidatos */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-                  <th className="py-2 pr-2 w-8">Sel.</th>
-                  <th className="py-2 pr-3">Aplicativo</th>
-                  <th className="py-2 pr-3">ID exato</th>
-                  <th className="py-2 pr-3">Fonte</th>
-                  <th className="py-2 pr-3">Instalada</th>
-                  <th className="py-2 pr-3">Disponível</th>
-                  <th className="py-2">Situação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.items.map((item) => {
-                  const checked = selectedTokens.has(item.offerToken);
-                  return (
-                    <tr
-                      key={item.offerToken}
-                      onClick={() => toggleItem(item)}
-                      className={`border-b border-[var(--border-subtle)]/60 transition-colors ${
-                        item.eligible && !isRunning
-                          ? 'hover:bg-[var(--bg-elevated)] cursor-pointer'
-                          : 'opacity-65'
-                      }`}
-                    >
-                      <td className="py-2 pr-2">
-                        {item.eligible ? (
-                          checked ? (
-                            <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                          ) : (
-                            <Square className="w-4 h-4 text-[var(--text-muted)]" />
-                          )
+          {/* Lista padronizada de candidatos (AppListItemCard) */}
+          <div className="space-y-2">
+            {report.items.map((item) => {
+              const checked = selectedTokens.has(item.offerToken);
+              const badges = item.eligible
+                ? [{ label: 'Atualização disponível', color: 'var(--ok)', bg: 'rgba(52,211,153,0.14)' }]
+                : [
+                    {
+                      label: item.pinned
+                        ? 'Fixado (pin)'
+                        : item.idTruncated
+                          ? 'ID truncado'
+                          : 'Inelegível',
+                      color: 'var(--warn)',
+                      bg: 'rgba(245,165,36,0.15)'
+                    }
+                  ];
+
+              return (
+                <AppListItemCard
+                  key={item.offerToken}
+                  displayName={item.name}
+                  packageName={item.wingetId}
+                  packageType="Pacote WinGet"
+                  originLabel={`Oferta: ${item.source ?? 'Não identificada'}`}
+                  codeId={item.wingetId}
+                  versionLabel={`${item.installedVersion} → ${item.availableVersion}`}
+                  badges={badges}
+                  highlighted={checked}
+                  muted={!item.eligible}
+                  onRowClick={item.eligible && !isRunning ? () => toggleItem(item) : undefined}
+                  leading={
+                    item.eligible ? (
+                      <button
+                        type="button"
+                        disabled={isRunning}
+                        aria-label={`Selecionar ${item.name}`}
+                        onClick={() => toggleItem(item)}
+                        className="cs-focus-ring rounded cursor-pointer disabled:opacity-40"
+                      >
+                        {checked ? (
+                          <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
                         ) : (
-                          <Lock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                          <Square className="w-4 h-4 text-[var(--text-muted)]" />
                         )}
-                      </td>
-                      <td className="py-2 pr-3 font-medium">{item.name}</td>
-                      <td className="py-2 pr-3 mono-num text-[11px] text-[var(--text-secondary)]">
-                        {item.wingetId}
-                      </td>
-                      <td className="py-2 pr-3 mono-num text-[11px]">{item.source ?? '—'}</td>
-                      <td className="py-2 pr-3 mono-num text-[11px] text-[var(--text-secondary)]">
-                        {item.installedVersion}
-                      </td>
-                      <td className="py-2 pr-3 mono-num text-[11px] font-semibold text-[var(--ok)]">
-                        {item.availableVersion}
-                      </td>
-                      <td className="py-2 text-[11px]">
-                        {item.eligible ? (
-                          <span className="text-[var(--text-secondary)]">Elegível</span>
-                        ) : (
-                          <span className="text-[var(--warn)]" title={item.ineligibleReason ?? undefined}>
-                            {item.pinned
-                              ? 'Fixado (pin)'
-                              : item.idTruncated
-                                ? 'ID truncado'
-                                : item.ineligibleReason ?? 'Indisponível'}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </button>
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                    )
+                  }
+                  details={[
+                    { label: 'ID WinGet', value: item.wingetId, mono: true, copyable: true },
+                    { label: 'Fonte da oferta', value: item.source ?? 'Não identificada' },
+                    {
+                      label: 'Origem da instalação',
+                      value: 'Não comprovada apenas pela listagem WinGet (verifique no inventário instalado)'
+                    },
+                    { label: 'Versão instalada', value: item.installedVersion, mono: true },
+                    { label: 'Versão disponível', value: item.availableVersion, mono: true },
+                    { label: 'Motivo de inelegibilidade', value: item.ineligibleReason }
+                  ]}
+                />
+              );
+            })}
           </div>
         </div>
       )}

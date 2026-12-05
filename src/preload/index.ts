@@ -237,6 +237,8 @@ const api = {
     toggleStartup: (name: string, origin: StartupOrigin, enabled: boolean): Promise<{ ok: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.startupToggle, { name, origin, enabled, confirmed: true })),
     listApps: (): Promise<InstalledAppEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.appsList)),
+    resolveAppIcon: (id: string): Promise<{ dataUrl: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.appsResolveIcon, { id })),
     removeAppx: (
       name: string,
       packageFullName: string

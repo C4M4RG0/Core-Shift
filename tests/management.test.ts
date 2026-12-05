@@ -69,7 +69,9 @@ describe('v0.3.0 — Gerenciamento Seguro do Windows', () => {
     const list = await am.list();
     expect(list.find((a) => a.name === 'Microsoft.WindowsStore')?.removable).toBe(false);
     expect(list.find((a) => a.name === 'Microsoft.BingNews')?.removable).toBe(true);
-    expect(list.find((a) => a.name === 'Microsoft.BingNews')?.reinstallGuide).toContain('winget');
+    const bingNewsGuide = list.find((a) => a.name === 'Microsoft.BingNews')?.reinstallGuide;
+    expect(bingNewsGuide).toContain('Appx/MSIX');
+    expect(bingNewsGuide).not.toContain('winget install');
 
     await expect(
       am.removeAppx('Microsoft.WindowsStore', 'Microsoft.WindowsStore_22400.1_x64__8wekyb3d8bbwe')

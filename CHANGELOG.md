@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.6.0] - 2026-12-04
+
+### Melhorado
+- **Identidade visual, ícones e metadados em 2 níveis nos aplicativos** (`AppListItemCard.tsx`, `ManagementPages.tsx`, `AppsUpdaterTab.tsx`, `EssentialsInstallerTab.tsx`, `apps-list.ps1`, `app-icon-resolver.ts`, `apps-manager.ts`):
+  - Novo componente compartilhado `AppListItemCard` aplicado em **Aplicativos instalados**, **Debloat**, **Atualizar aplicativos** e **Instalar essenciais**, com linha principal (ícone local ou fallback neutro, nome amigável em destaque e badges de estado), linha de metadados sempre visível (nome do pacote, tipo `Appx/MSIX` ou `Win32`, origem de instalação confirmada, ID copiável e versão/`instalada → disponível`) e detalhes expansíveis (`Ver detalhes`).
+  - Resolução de nomes localizados (`AppxManifest.xml` + `Get-StartApps` para `ms-resource:`), separação entre publicador amigável e certificado X.500 (`CN=...`), distinção explícita entre tipo de pacote (`Appx/MSIX`) e origem de instalação (somente `SignatureKind === 'Store'` confirma Microsoft Store; oferta WinGet não implica origem WinGet) e preservação de entradas distintas com o mesmo `DisplayName`.
+  - Carregamento de ícones em segundo plano com cache LRU limitado, validação de magic bytes e limite de 256 KB, proteção contra path traversal, extração segura de `.exe`/`.dll` via `app.getFileIcon` sem executar binários e envio apenas de `appId` via IPC (`apps:resolve-icon`).
+  - Correção da orientação de reinstalação no Debloat para nunca montar `winget install "<nome-interno-appx>"` sem `wingetId` e `wingetSource` confirmados, mantendo remoção/proteção ancoradas no identificador imutável do pacote e exibição dupla na confirmação.
+  - 12 novos testes em `tests/apps-metadata-and-icons.test.ts`, elevando a suíte para **132 testes em 25 arquivos**.
+
 ## [1.5.4] - 2026-12-04
 
 ### Corrigido
