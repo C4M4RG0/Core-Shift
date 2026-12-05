@@ -96,6 +96,8 @@ export const IPC_INVOKE = {
   driversCenterStart: 'drivers-center:start',
   driversCenterStopAfterCurrent: 'drivers-center:stop-after-current',
   driversCenterConfirmModel: 'drivers-center:confirm-model',
+  driversCenterConfirmBoardRevision: 'drivers-center:confirm-board-revision',
+  driversCenterExportLog: 'drivers-center:export-log',
   driversCenterIgnoreVersion: 'drivers-center:ignore-version',
   driversCenterUnignoreVersion: 'drivers-center:unignore-version',
   driversCenterOpenOfferUrl: 'drivers-center:open-offer-url'

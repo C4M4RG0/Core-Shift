@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.5.3] - 2026-12-04
+
+### Adicionado
+- **Etapas 1 e 2 — Diagnóstico exportável `.log` e cobertura Gigabyte B550M K** (`src/core/drivers-center/board-profiles.ts`, `scan-log.ts`, `compatibility-evaluator.ts`, `DriversPage.tsx`):
+  - Novo estado inicial **Aguardando consulta** (`awaiting-query` / `SOURCE_NOT_RUN`) antes da busca nas fontes oficiais.
+  - Exportação sob demanda **Exportar log desta varredura** em JSON Lines UTF-8 (`.log`, nome `coreshift-drivers-YYYY-MM-DD-HHMMSS.log`), com os 6 tipos de registro (`session_start`, `device_inventory`, `source_query`, `candidate_evaluation`, `device_decision`, `session_end`), pseudonimização de instâncias e sanitização de nome de PC, usuário, caminhos pessoais e credenciais.
+  - Detecção explícita de revisão desconhecida (`x.x` → `OEM_REVISION_UNKNOWN`) e seletor para confirmação manual da revisão física da placa-mãe (**Gigabyte B550M K** rev. `1.0`, `1.1`, `1.2`, direcionando à URL oficial exata da revisão).
+  - Separação explícita entre versão da suíte AMD Chipset e versão individual do driver **AMD GPIO Controller** (`ACPI\VEN_AMDI&DEV_F030`), e encaminhamento de áudio HDMI/DisplayPort de GPU (`HDAUDIO\FUNC_01&VEN_1002&DEV_AA01`) para **Drivers de vídeo** (`gpu-audio-redirect` / `GPU_AUDIO_DELEGATED`), mantendo o áudio integrado Realtek separado.
+  - Suíte expandida para **117 testes automatizados** em 23 arquivos (`tests/drivers-b550m-log.test.ts`).
+
 ## [1.5.2] - 2026-12-04
 
 ### Adicionado

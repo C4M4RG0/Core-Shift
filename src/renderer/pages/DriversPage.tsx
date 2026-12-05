@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CheckSquare,
   Cpu,
+  Download,
   ExternalLink,
   EyeOff,
   Filter,
@@ -32,11 +33,14 @@ import type {
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 const DEVICE_STATUS_META: Record<DriverDeviceStatus, { label: string; color: string }> = {
+  'awaiting-query': { label: 'Aguardando consulta', color: 'var(--text-secondary)' },
   'update-available': { label: 'Atualização compatível encontrada', color: 'var(--accent)' },
   'up-to-date': { label: 'Atualizado', color: 'var(--ok)' },
   'no-update-found': { label: 'Sem atualização nas fontes consultadas', color: 'var(--ok)' },
   'windows-native-driver': { label: 'Driver nativo do Windows em uso', color: 'var(--ok)' },
+  'gpu-audio-redirect': { label: 'Áudio da GPU — Drivers de vídeo', color: 'var(--accent)' },
   'incompatible-candidate': { label: 'Candidato incompatível', color: 'var(--danger)' },
+  'source-unavailable': { label: 'Fonte indisponível', color: 'var(--warn)' },
   'missing-driver': { label: 'Driver ausente / com erro', color: 'var(--danger)' },
   'working-windows-hid': { label: 'Funcionando com driver do Windows', color: 'var(--ok)' },
   'model-unconfirmed': { label: 'Modelo não confirmado', color: 'var(--warn)' },
@@ -96,6 +100,7 @@ export function DriversPage() {
   const [reviewing, setReviewing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [queue, setQueue] = useState<DriverQueueState | null>(null);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const wasRunningRef = useRef(false);
@@ -122,6 +127,30 @@ export function DriversPage() {
       await window.coreshift.driversCenter.cancelDiscovery();
     } catch {
       // ignore
+    }
+  };
+
+  const handleExportLog = async () => {
+    setError(null);
+    setExportMsg(null);
+    try {
+      const res = await window.coreshift.driversCenter.exportLog();
+      if (res.saved && res.path) {
+        setExportMsg(`Log sanitizado exportado para: ${res.path}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleConfirmBoardRevision = async (rev: string) => {
+    if (!rev) return;
+    setError(null);
+    try {
+      const rep = await window.coreshift.driversCenter.confirmBoardRevision(rev);
+      setReport(rep);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -288,6 +317,15 @@ export function DriversPage() {
             </button>
             <button
               type="button"
+              disabled={!report}
+              onClick={() => void handleExportLog()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-40"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar log desta varredura
+            </button>
+            <button
+              type="button"
               disabled={scanning || isRunning}
               onClick={() => void scan({ queryOnlineSources: false })}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
@@ -330,13 +368,41 @@ export function DriversPage() {
                 {PLATFORM_LABEL[report.platform.platformType]}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
               <div className="text-[var(--text-muted)]">Placa-mãe e Revisão</div>
-              <div className="font-semibold mt-0.5">
+              <div className="font-semibold">
                 {report.platform.boardManufacturer ?? 'Não disponível'} {report.platform.boardProduct ?? ''}
               </div>
-              <div className="text-[var(--text-secondary)] mono-num mt-0.5">
-                Revisão: {report.platform.boardRevision ?? 'Não informada'}
+              <div className="text-[var(--text-secondary)] mono-num flex items-center gap-2 flex-wrap">
+                <span>
+                  Revisão: {report.platform.boardRevision ?? 'Não informada'} (
+                  {report.platform.boardRevisionSource === 'user-confirmed'
+                    ? 'informada pelo usuário'
+                    : report.platform.boardRevisionSource === 'detected'
+                      ? 'detectada'
+                      : 'desconhecida no SMBIOS'}
+                  )
+                </span>
+                {report.platform.boardRevisionOptions && report.platform.boardRevisionOptions.length > 0 && (
+                  <select
+                    value={
+                      report.platform.boardRevisionSource === 'user-confirmed'
+                        ? report.platform.boardRevision ?? ''
+                        : ''
+                    }
+                    onChange={(e) => void handleConfirmBoardRevision(e.target.value)}
+                    className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px]"
+                  >
+                    <option value="" disabled>
+                      Confirmar revisão física...
+                    </option>
+                    {report.platform.boardRevisionOptions.map((rev) => (
+                      <option key={rev} value={rev}>
+                        rev. {rev}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
             <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
@@ -355,6 +421,12 @@ export function DriversPage() {
         <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)] flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {exportMsg && (
+        <div className="card p-3 text-xs text-[var(--ok)] border-[var(--ok)] selectable">
+          {exportMsg}
         </div>
       )}
 
@@ -636,6 +708,25 @@ export function DriversPage() {
                       {dev.analysis.matchedHardwareId && (
                         <div className="text-[var(--text-muted)] mono-num">
                           ID de correspondência: <span className="text-[var(--text-primary)]">{dev.analysis.matchedHardwareId}</span>
+                        </div>
+                      )}
+
+                      {dev.analysis.versionScopeNote && (
+                        <div className="text-[var(--accent-text)]">
+                          <strong>Versão da suíte vs. driver individual:</strong> {dev.analysis.versionScopeNote}
+                        </div>
+                      )}
+
+                      {dev.status === 'gpu-audio-redirect' && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setRoute('gpu')}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--accent)] text-[var(--accent-text)] bg-[var(--bg-surface)] cursor-pointer"
+                          >
+                            <Monitor className="w-3 h-3" />
+                            Abrir Drivers de vídeo (GPU)
+                          </button>
                         </div>
                       )}
 

@@ -18,6 +18,7 @@ import {
   benchmarksRunArgsSchema,
   cleanupExecuteArgsSchema,
   detectArgsSchema,
+  driversCenterConfirmBoardRevisionArgsSchema,
   driversCenterConfirmModelArgsSchema,
   driversCenterDeviceOfferArgsSchema,
   driversCenterScanArgsSchema,
@@ -615,6 +616,30 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.driversCenterConfirmModel, driversCenterConfirmModelArgsSchema, ({ instanceId, modelId }) =>
     deps.driversCenter.confirmDeviceModel(instanceId, modelId)
   );
+  handle(
+    IPC_INVOKE.driversCenterConfirmBoardRevision,
+    driversCenterConfirmBoardRevisionArgsSchema,
+    ({ revision }) => deps.driversCenter.confirmBoardRevision(revision)
+  );
+  handle(IPC_INVOKE.driversCenterExportLog, emptyArgsSchema, async () => {
+    const win = deps.getMainWindow();
+    const content = deps.driversCenter.exportScanLog(app.getVersion());
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const defaultName = `coreshift-drivers-${stamp}.log`;
+    const saveOpts = {
+      title: 'Exportar log de diagnóstico de drivers — CoreShift',
+      defaultPath: join(app.getPath('documents'), defaultName),
+      filters: [{ name: 'Log JSON Lines (.log)', extensions: ['log'] }]
+    };
+    const res = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
+    if (res.canceled || !res.filePath) return { saved: false, path: null };
+    await mkdir(dirname(res.filePath), { recursive: true });
+    await writeFile(res.filePath, content, 'utf8');
+    deps.logger.info('drivers-center', `Log de varredura de drivers exportado para ${res.filePath}`);
+    return { saved: true, path: res.filePath };
+  });
   handle(IPC_INVOKE.driversCenterIgnoreVersion, driversCenterDeviceOfferArgsSchema, ({ deviceId, offerId }) =>
     deps.driversCenter.ignoreOfferVersion(deviceId, offerId)
   );

@@ -352,6 +352,10 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterStopAfterCurrent)),
     confirmModel: (instanceId: string, modelId: string): Promise<DriversCenterScanReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterConfirmModel, { instanceId, modelId })),
+    confirmBoardRevision: (revision: string): Promise<DriversCenterScanReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterConfirmBoardRevision, { revision })),
+    exportLog: (): Promise<{ saved: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterExportLog)),
     ignoreVersion: (deviceId: string, offerId: string): Promise<DriversCenterScanReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterIgnoreVersion, { deviceId, offerId })),
     unignoreVersion: (deviceId: string, offerId: string): Promise<DriversCenterScanReport> =>

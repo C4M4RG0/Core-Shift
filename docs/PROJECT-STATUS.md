@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-04  
-> **Versão atual**: `1.5.2` (22/22 módulos ativos + análise explicável multi-fonte de drivers + WUA & Microsoft Update Catalog)  
+> **Versão atual**: `1.5.3` (22/22 módulos ativos + exportação `.log` JSONL sanitizada + Gigabyte B550M K + Aguardando consulta + GPU Audio redirect)  
 > **Schema SQLite**: versão `8` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -36,7 +36,7 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
   - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas*, aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7) e área **Drivers** (*Periféricos* e *Placa-mãe e componentes*, `src/core/drivers-center/`, `pnp-devices.ps1`, `pnputil` sem shell e SQLite v8).
-  - **Testes automatizados**: 115 testes passando em 22 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes).
+  - **Testes automatizados**: 117 testes passando em 23 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes).
 
 ## 2. Limitações conhecidas da v0.1.0
 

@@ -2,11 +2,17 @@ import https from 'node:https';
 import { runScriptJson } from '@core/security/powershell';
 import type {
   ComputerPlatformIdentity,
+  DriverDiagnosticCode,
   DriverDiscoverySourceId,
   PnpDeviceRaw,
   SourceQueryResult,
   SourceQueryStatus
 } from '@shared/types/drivers-center';
+import {
+  findMotherboardProfile,
+  isUnknownBoardRevision,
+  resolveMotherboardPortalForProfile
+} from './board-profiles';
 
 export interface ExternalDriverCandidate {
   candidateId: string;
@@ -94,6 +100,12 @@ export function buildCatalogSearchUrl(hardwareId: string): string {
 }
 
 export function getOemSupportPortal(platform: ComputerPlatformIdentity): { label: string; url: string } {
+  const profile = findMotherboardProfile(platform);
+  if (profile) {
+    const resolved = resolveMotherboardPortalForProfile(profile, platform.boardRevision);
+    return { label: resolved.label, url: resolved.url };
+  }
+
   const isOem = platform.platformType === 'oem-laptop' || platform.platformType === 'oem-desktop';
   const mfr = (
     isOem
@@ -393,7 +405,21 @@ export class DefaultDriverDiscoveryProvider implements DriverDiscoveryProvider {
 
   async queryOemSource(platform: ComputerPlatformIdentity): Promise<OemSearchResponse> {
     const portal = getOemSupportPortal(platform);
+    const profile = findMotherboardProfile(platform);
     const isOem = platform.platformType === 'oem-laptop' || platform.platformType === 'oem-desktop';
+    const revUnknown = isUnknownBoardRevision(platform.boardRevision);
+
+    if (profile && revUnknown) {
+      return {
+        status: 'inconclusive',
+        detail: `Revisão da placa-mãe ${platform.boardProduct ?? ''} não informada no SMBIOS ("${platform.boardRevision ?? 'vazio'}"). Confirme a revisão física (${profile.revisions.map((r) => r.revision).join(', ')}) para selecionar a página oficial exata.`,
+        consultedAt: Date.now(),
+        portalLabel: portal.label,
+        portalUrl: portal.url,
+        candidates: []
+      };
+    }
+
     return {
       status: 'no-results',
       detail: isOem
@@ -414,7 +440,19 @@ export function toSourceSummary(
   consultedAt: number,
   candidateCount: number,
   detail: string,
-  fromCache?: boolean
+  fromCache?: boolean,
+  extra?: { durationMs?: number; scopeOrId?: string; code?: DriverDiagnosticCode }
 ): SourceQueryResult {
-  return { source, label, status, consultedAt, candidateCount, detail, fromCache };
+  return {
+    source,
+    label,
+    status,
+    consultedAt,
+    candidateCount,
+    detail,
+    fromCache,
+    durationMs: extra?.durationMs,
+    scopeOrId: extra?.scopeOrId,
+    code: extra?.code
+  };
 }

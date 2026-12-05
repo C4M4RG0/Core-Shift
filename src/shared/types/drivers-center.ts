@@ -4,12 +4,16 @@
 
 export type SystemPlatformType = 'oem-laptop' | 'oem-desktop' | 'custom-desktop' | 'unknown';
 
+export type BoardRevisionSource = 'detected' | 'user-confirmed' | 'unknown';
+
 export interface ComputerPlatformIdentity {
   computerManufacturer: string | null;
   computerModel: string | null;
   boardManufacturer: string | null;
   boardProduct: string | null;
   boardRevision: string | null;
+  boardRevisionSource?: BoardRevisionSource;
+  boardRevisionOptions?: string[];
   chassis: string | null;
   platformType: SystemPlatformType;
   windowsCaption: string | null;
@@ -69,15 +73,20 @@ export type MotherboardComponentCategory =
   | 'bluetooth'
   | 'chipset'
   | 'audio'
+  | 'gpu-audio'
   | 'usb'
-  | 'storage';
+  | 'storage'
+  | 'unknown';
 
 export type DriverDeviceStatus =
+  | 'awaiting-query'
   | 'update-available'
   | 'up-to-date'
   | 'no-update-found'
   | 'windows-native-driver'
+  | 'gpu-audio-redirect'
   | 'incompatible-candidate'
+  | 'source-unavailable'
   | 'missing-driver'
   | 'working-windows-hid'
   | 'model-unconfirmed'
@@ -100,13 +109,38 @@ export type SourceQueryStatus =
   | 'not-consulted'
   | 'canceled';
 
+export type DriverDiagnosticCode =
+  | 'SOURCE_NOT_RUN'
+  | 'SOURCE_TIMEOUT'
+  | 'SOURCE_POLICY_BLOCKED'
+  | 'SOURCE_UNAVAILABLE'
+  | 'SOURCE_CANCELED'
+  | 'MANUAL_PORTAL_ONLY'
+  | 'OEM_REVISION_UNKNOWN'
+  | 'OEM_REVISION_CONFIRMED'
+  | 'NO_APPLICABLE_OFFER'
+  | 'HARDWARE_ID_MISMATCH'
+  | 'SUBSYSTEM_MISMATCH'
+  | 'DRIVER_BRANCH_MISMATCH'
+  | 'NAME_ONLY_REJECTED'
+  | 'SUITE_VS_DRIVER_VERSION_SEPARATED'
+  | 'GPU_AUDIO_DELEGATED'
+  | 'INBOX_DRIVER'
+  | 'STORAGE_BOOT_PROTECTED'
+  | 'COMPATIBLE_MATCH'
+  | 'PENDING_INF_VALIDATION'
+  | 'PENDING_SIGNATURE_CHECK';
+
 export interface SourceQueryResult {
   source: DriverDiscoverySourceId;
   label: string;
   status: SourceQueryStatus;
   consultedAt: number;
+  durationMs?: number;
+  scopeOrId?: string;
   candidateCount: number;
   detail: string;
+  code?: DriverDiagnosticCode;
   fromCache?: boolean;
 }
 
@@ -115,6 +149,7 @@ export interface RejectedCandidateSummary {
   title: string;
   proposedVersion: string | null;
   reason: string;
+  code?: DriverDiagnosticCode;
 }
 
 export type HardwareMatchKind =
@@ -133,6 +168,10 @@ export interface DriverCompatibilityAnalysis {
   missingEvidence: string | null;
   recommendedAction: string | null;
   rejectedCandidates: RejectedCandidateSummary[];
+  /** Códigos estáveis de diagnóstico para rastreamento e análise de logs. */
+  diagnosticCodes?: DriverDiagnosticCode[];
+  /** Nota sobre separação entre versão de suíte (ex.: AMD Chipset) e driver individual (ex.: GPIO). */
+  versionScopeNote?: string | null;
   /** Avaliação de assinatura/confiança é mantida separada da compatibilidade de hardware. */
   signatureTrustNote: string;
 }
@@ -224,6 +263,9 @@ export interface PendingDriverRebootRecord {
 
 export interface DriversCenterScanReport {
   scannedAt: number;
+  sessionId?: string;
+  scanCompleteness?: 'complete' | 'partial' | 'canceled';
+  totalDurationMs?: number;
   onlineDiscoveryExecuted: boolean;
   discoverySourcesSummary: SourceQueryResult[];
   platform: ComputerPlatformIdentity;

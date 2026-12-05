@@ -29,6 +29,11 @@ import {
   evaluateMotherboardDevices
 } from './compatibility-evaluator';
 import {
+  findMotherboardProfile,
+  resolveBoardRevisionState
+} from './board-profiles';
+import { buildDriversScanLogJsonl } from './scan-log';
+import {
   DefaultDriverDiscoveryProvider,
   toSourceSummary,
   type CatalogSearchResponse,
@@ -255,7 +260,13 @@ export function createDefaultDriversCenterAdapters(
 
 export class DriversCenterService {
   private confirmedModels = new Map<string, string>();
+  private confirmedBoardRevision: string | null = null;
   private lastDevicesById = new Map<string, ResolvedDriverDevice>();
+  private lastRawDevices: PnpScanRawPayload['devices'] = [];
+  private lastReport: DriversCenterScanReport | null = null;
+  private lastSessionId = `drv-sess-${crypto.randomBytes(4).toString('hex')}`;
+  private lastTotalDurationMs = 0;
+  private lastScanCompleteness: 'complete' | 'partial' | 'canceled' = 'complete';
   private activeDiscoveryAbort: AbortController | null = null;
   private lastWuaResponse: WuaSearchResponse | null = null;
   private lastCatalogResponses = new Map<string, CatalogSearchResponse>();
@@ -303,14 +314,50 @@ export class DriversCenterService {
     }
   }
 
+  async confirmBoardRevision(revision: string): Promise<DriversCenterScanReport> {
+    this.confirmedBoardRevision = revision.trim();
+    this.logger?.info('drivers-center', `Revisão da placa-mãe confirmada pelo usuário: ${this.confirmedBoardRevision}`);
+    // Reexecuta avaliação usando a revisão confirmada
+    return this.scan({ queryOnlineSources: this.lastOnlineDiscoveryExecuted, forceRefresh: false });
+  }
+
+  exportScanLog(appVersion = '1.5.2'): string {
+    if (!this.lastReport) {
+      throw new Error('NO_SCAN_AVAILABLE: Execute uma varredura antes de exportar o log.');
+    }
+    return buildDriversScanLogJsonl({
+      appVersion,
+      sessionId: this.lastSessionId,
+      report: this.lastReport,
+      rawDevices: this.lastRawDevices,
+      totalDurationMs: this.lastTotalDurationMs,
+      scanCompleteness: this.lastScanCompleteness
+    });
+  }
+
   async scan(opts?: { queryOnlineSources?: boolean; forceRefresh?: boolean }): Promise<DriversCenterScanReport> {
+    const startedAt = Date.now();
+    this.lastSessionId = `drv-sess-${crypto.randomBytes(4).toString('hex')}`;
     const raw = await this.adapters.scanPnp();
+    this.lastRawDevices = raw.devices;
     const ignored = this.db.listIgnoredDriverVersions();
     const queryOnline = Boolean(opts?.queryOnlineSources);
     const forceRefresh = Boolean(opts?.forceRefresh);
 
+    // Resolve revisão da placa-mãe (detectada vs. informada pelo usuário vs. desconhecida)
+    const revState = resolveBoardRevisionState(raw.platform.boardRevision, this.confirmedBoardRevision);
+    const boardProfile = findMotherboardProfile(raw.platform);
+    const enrichedPlatform = {
+      ...raw.platform,
+      boardRevision: revState.revision,
+      boardRevisionSource: revState.source,
+      boardRevisionOptions: boardProfile ? boardProfile.revisions.map((r) => r.revision) : []
+    };
+
     // Reconcilia pendências pós-reinicialização comparando com o driver ativo atual
     this.reconcilePendingReboots(raw);
+
+    let scanCompleteness: 'complete' | 'partial' | 'canceled' = queryOnline ? 'complete' : 'partial';
 
     if (queryOnline) {
       this.activeDiscoveryAbort?.abort();
@@ -323,13 +370,16 @@ export class DriversCenterService {
 
         // 2. Consulta OEM e Microsoft Update Catalog por componente não-armazenamento
         for (const dev of raw.devices) {
-          if (abort.signal.aborted) break;
+          if (abort.signal.aborted) {
+            scanCompleteness = 'canceled';
+            break;
+          }
           const cat = classifyComponentCategory(dev);
-          if (!cat || cat === 'storage') continue;
+          if (!cat || cat === 'storage' || cat === 'gpu-audio') continue;
 
           const orderedIds = buildOrderedHardwareIds(dev);
           const [oemRes, catRes] = await Promise.all([
-            this.discoveryProvider.queryOemSource(raw.platform, dev, abort.signal, forceRefresh),
+            this.discoveryProvider.queryOemSource(enrichedPlatform, dev, abort.signal, forceRefresh),
             this.discoveryProvider.queryMicrosoftCatalog(orderedIds, abort.signal, forceRefresh)
           ]);
           this.lastOemResponses.set(dev.instanceId, oemRes);
@@ -351,7 +401,7 @@ export class DriversCenterService {
     );
 
     const motherboard = evaluateMotherboardDevices({
-      platform: raw.platform,
+      platform: enrichedPlatform,
       devices: raw.devices,
       ignoredVersions: ignored,
       onlineDiscoveryExecuted: this.lastOnlineDiscoveryExecuted,
@@ -368,6 +418,9 @@ export class DriversCenterService {
 
     const pendingReboots = this.db.listPendingDriverReboots(false);
     const now = Date.now();
+    this.lastTotalDurationMs = now - startedAt;
+    this.lastScanCompleteness = scanCompleteness;
+
     const discoverySourcesSummary = [
       this.lastWuaResponse
         ? toSourceSummary(
@@ -403,16 +456,21 @@ export class DriversCenterService {
       )
     ];
 
-    return {
+    const report: DriversCenterScanReport = {
       scannedAt: now,
+      sessionId: this.lastSessionId,
+      scanCompleteness,
+      totalDurationMs: this.lastTotalDurationMs,
       onlineDiscoveryExecuted: this.lastOnlineDiscoveryExecuted,
       discoverySourcesSummary,
-      platform: raw.platform,
+      platform: enrichedPlatform,
       peripherals,
       motherboard,
       pendingReboots,
       ignoredCount: ignored.length
     };
+    this.lastReport = report;
+    return report;
   }
 
   async confirmDeviceModel(instanceId: string, modelId: string): Promise<DriversCenterScanReport> {

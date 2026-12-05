@@ -452,6 +452,12 @@ export const driversCenterConfirmModelArgsSchema = z
   })
   .strict();
 
+export const driversCenterConfirmBoardRevisionArgsSchema = z
+  .object({
+    revision: z.string().min(1).max(32).regex(/^[A-Za-z0-9._ -]+$/)
+  })
+  .strict();
+
 export const driversCenterDeviceOfferArgsSchema = z
   .object({
     deviceId: driverIdSchema,

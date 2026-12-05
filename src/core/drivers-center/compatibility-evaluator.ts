@@ -2,6 +2,7 @@ import type {
   ComputerPlatformIdentity,
   DriverCompatibilityAnalysis,
   DriverDeviceStatus,
+  DriverDiagnosticCode,
   DriverOffer,
   HardwareMatchKind,
   IgnoredDriverVersionRecord,
@@ -11,6 +12,7 @@ import type {
   ResolvedDriverDevice,
   SourceQueryResult
 } from '@shared/types/drivers-center';
+import { findMotherboardProfile, isUnknownBoardRevision } from './board-profiles';
 import { compareVersions } from './peripherals-catalog';
 import {
   MOTHERBOARD_COMPONENT_CATALOG,
@@ -88,10 +90,24 @@ export function extractSubsysFromId(hwId: string): string | null {
   return m?.[1] ?? null;
 }
 
+export function isGpuDisplayAudioDevice(dev: PnpDeviceRaw): boolean {
+  const allIds = [dev.instanceId, ...dev.hardwareIds].join(' ').toUpperCase();
+  // HDAUDIO de placa de vídeo: AMD (VEN_1002&DEV_AA01), NVIDIA (VEN_10DE), Intel Display Audio (VEN_8086&DEV_28..)
+  if (/HDAUDIO\\FUNC_01&VEN_1002&DEV_AA\d\d/i.test(allIds)) return true;
+  if (/HDAUDIO\\FUNC_01&VEN_10DE/i.test(allIds)) return true;
+  if (/HDAUDIO\\FUNC_01&VEN_8086&DEV_28[0-9A-F]{2}/i.test(allIds)) return true;
+  return false;
+}
+
 export function classifyComponentCategory(dev: PnpDeviceRaw): MotherboardComponentCategory | null {
   const name = dev.name.toLowerCase();
   const cls = (dev.deviceClass ?? '').toLowerCase();
   const inst = dev.instanceId.toUpperCase();
+
+  // Áudio HDMI / DisplayPort de GPU (encaminhado para Drivers de vídeo!)
+  if (isGpuDisplayAudioDevice(dev)) {
+    return 'gpu-audio';
+  }
 
   // Controladores de armazenamento / boot (incluindo ROOT\Spaceport — Microsoft Storage Spaces)
   if (
@@ -129,8 +145,16 @@ export function classifyComponentCategory(dev: PnpDeviceRaw): MotherboardCompone
     return 'usb';
   }
 
-  if (cls === 'system' && /smbus|chipset|lpc|amd.*gpio|amd.*psp|intel.*management engine/i.test(name)) {
+  if (
+    cls === 'system' &&
+    /smbus|chipset|lpc|amd.*gpio|amd.*psp|amd.*pci|intel.*management engine|intel.*serial io/i.test(name)
+  ) {
     return 'chipset';
+  }
+
+  // Dispositivos desconhecidos ou com problema no Gerenciador de Dispositivos
+  if (cls === 'unknown' || (dev.problemCode !== 0 && (dev.busType === 'PCI' || dev.busType === 'ACPI'))) {
+    return 'unknown';
   }
 
   return null;
@@ -316,6 +340,8 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
   } = ctx;
 
   const portal = getOemSupportPortal(platform);
+  const boardProfile = findMotherboardProfile(platform);
+  const boardRevisionUnknown = isUnknownBoardRevision(platform.boardRevision);
   const isOem = platform.platformType === 'oem-laptop' || platform.platformType === 'oem-desktop';
   const now = Date.now();
   const result: ResolvedDriverDevice[] = [];
@@ -354,6 +380,7 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         missingEvidence: null,
         recommendedAction: 'Apenas monitoramento de inventário. Alterações devem ser validadas separadamente.',
         rejectedCandidates: [],
+        diagnosticCodes: ['STORAGE_BOOT_PROTECTED', ...(nativeDriver ? (['INBOX_DRIVER'] as const) : [])],
         signatureTrustNote: 'Validação de pacote não aplicável (somente inventário).'
       };
 
@@ -373,6 +400,58 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         status: 'inventory-only',
         statusSummary:
           'Somente inventário: controladores críticos de armazenamento/boot são preservados fora da fila automática, mesmo que fontes externas retornem candidatos.',
+        requiresModelConfirmation: false,
+        confirmedModelId: null,
+        ambiguousModelOptions: [],
+        offers: [],
+        analysis
+      });
+      continue;
+    }
+
+    // Áudio HDMI / DisplayPort de GPU (ex.: HDAUDIO\FUNC_01&VEN_1002&DEV_AA01) -> encaminhar para Drivers de vídeo!
+    if (category === 'gpu-audio') {
+      const analysis: DriverCompatibilityAnalysis = {
+        consultedSources: [
+          toSourceSummary(
+            'vendor-catalog',
+            'Associação PnP / HDAUDIO de GPU',
+            'ok',
+            now,
+            0,
+            `ID ${primaryHwId} identificado como controlador de áudio HDMI/DisplayPort integrado à GPU, gerenciado pelo pacote de driver de vídeo.`,
+            false,
+            { scopeOrId: primaryHwId, code: 'GPU_AUDIO_DELEGATED' }
+          )
+        ],
+        matchedHardwareId: primaryHwId,
+        matchKind: 'exact-hw-id',
+        isWindowsNativeDriver: nativeDriver,
+        decisionReason:
+          'Áudio HDMI/DisplayPort pertencente ao adaptador gráfico (GPU). Atualizações desse componente são distribuídas junto ao pacote de driver da placa de vídeo e avaliadas separadamente do áudio integrado da placa-mãe.',
+        missingEvidence: null,
+        recommendedAction: 'Abra a aba "Drivers de vídeo (GPU)" para verificar atualizações do pacote gráfico.',
+        rejectedCandidates: [],
+        diagnosticCodes: ['GPU_AUDIO_DELEGATED'],
+        signatureTrustNote: 'Gerenciado pelo fluxo oficial de Drivers de vídeo (AMD Adrenalin / NVIDIA / Intel).'
+      };
+
+      result.push({
+        deviceId,
+        instanceId: dev.instanceId,
+        tab: 'motherboard',
+        category: 'gpu-audio',
+        brand: dev.driverProvider ?? dev.manufacturer,
+        displayName: dev.name,
+        hardwareIdSummary: primaryHwId,
+        busType: dev.busType,
+        driverVersion: dev.driverVersion,
+        driverProvider: dev.driverProvider,
+        driverInfName: dev.driverInfName,
+        problemCode: dev.problemCode,
+        status: 'gpu-audio-redirect',
+        statusSummary:
+          'Áudio HDMI/DisplayPort da GPU: gerenciado pelo pacote de driver de vídeo (use a aba Drivers de vídeo). Avaliado separadamente do áudio integrado da placa-mãe.',
         requiresModelConfirmation: false,
         confirmedModelId: null,
         ambiguousModelOptions: [],
@@ -603,9 +682,42 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
       });
     }
 
+    // Detecta separação explícita entre versão de suíte de chipset e versão de driver individual (ex.: AMD GPIO)
+    const isAmdGpio = /AMD.*GPIO/i.test(dev.name) || /VEN_AMDI&DEV_F030|AMDI0030/i.test(primaryHwId);
+    let versionScopeNote: string | null = null;
+    if (isAmdGpio && boardProfile?.knownSuiteComponents?.gpioDriverVersion) {
+      versionScopeNote = `A versão da suíte AMD Chipset (${boardProfile.knownSuiteComponents.suiteVersion}) não deve ser comparada diretamente à versão do driver individual AMD GPIO (${dev.driverVersion ?? 'n/d'} instalado vs. ${boardProfile.knownSuiteComponents.gpioDriverVersion} no pacote de referência).`;
+    }
+
+    if (isAmdGpio && boardProfile) {
+      acceptedOffers.push({
+        offerId: `amd-chipset-${boardProfile.profileId}-${deviceId}`,
+        kind: 'device-driver',
+        delivery: 'manual-link',
+        actionLabel: 'Consultar página oficial',
+        title: `AMD Chipset Drivers (${boardProfile.chipsetFamily}) — componente GPIO`,
+        sourceLabel: `${boardProfile.chipsetVendorName} Oficial (${boardProfile.chipsetFamily})`,
+        sourceUrl: boardProfile.chipsetSupportUrl,
+        downloadUrl: null,
+        expectedPublisher: 'Advanced Micro Devices, Inc.',
+        expectedSha256: null,
+        installerArgs: [],
+        currentVersion: dev.driverVersion,
+        proposedVersion: null,
+        requiresAdmin: true,
+        requiresReboot: true,
+        isNetworkDisruptive: false,
+        selectable: false,
+        ignored: false,
+        matchedHardwareId: primaryHwId,
+        discoverySource: 'vendor-catalog',
+        compatibilityReason: `${versionScopeNote ?? ''} Consulte a página oficial de chipset AMD B550 ou o suporte da revisão exata da placa-mãe.`
+      });
+    }
+
     // Sempre oferece links oficiais de consulta manual (OEM + Microsoft Update Catalog por HWID) quando não há oferta assistida
     const catalogManualUrl = catResp?.manualSearchUrl ?? buildCatalogSearchUrl(primaryHwId);
-    if (acceptedOffers.length === 0) {
+    if (!acceptedOffers.some((o) => o.selectable)) {
       acceptedOffers.push({
         offerId: `manual-oem-${deviceId}`,
         kind: 'device-driver',
@@ -629,7 +741,9 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         discoverySource: 'oem-catalog',
         compatibilityReason: isOem
           ? `Equipamento OEM (${platform.computerManufacturer ?? ''} ${platform.computerModel ?? ''}). Priorize o suporte oficial do modelo exato.`
-          : `Priorize o suporte oficial da placa-mãe (${platform.boardManufacturer ?? ''} ${platform.boardProduct ?? ''}).`
+          : boardRevisionUnknown
+            ? `Revisão da placa-mãe não informada no SMBIOS ("${platform.boardRevision ?? 'x.x'}"). Confirme a revisão física na placa antes de baixar drivers específicos.`
+            : `Priorize o suporte oficial da placa-mãe (${platform.boardManufacturer ?? ''} ${platform.boardProduct ?? ''} rev. ${platform.boardRevision}).`
       });
 
       acceptedOffers.push({
@@ -638,7 +752,7 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         delivery: 'manual-link',
         actionLabel: 'Consultar página oficial',
         title: `Pesquisar ${primaryHwId} no Microsoft Update Catalog`,
-        sourceLabel: 'Microsoft Update Catalog (Pesquisa por Hardware ID)',
+        sourceLabel: 'Microsoft Update Catalog (Consulta manual disponível)',
         sourceUrl: catalogManualUrl,
         downloadUrl: null,
         expectedPublisher: null,
@@ -662,6 +776,9 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
     const respondedSources = pertinentExternalSources.filter(
       (s) => s.status === 'ok' || s.status === 'no-results'
     );
+    const failedExternalSources = pertinentExternalSources.filter(
+      (s) => s.status === 'unavailable' || s.status === 'timeout' || s.status === 'policy-blocked'
+    );
     const unavailableSources = pertinentExternalSources.filter(
       (s) =>
         s.status === 'unavailable' ||
@@ -674,6 +791,11 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
     const hasApplicableUpdate = acceptedOffers.some(
       (o) => !o.ignored && Boolean(o.proposedVersion) && o.discoverySource !== 'oem-catalog' || (o.discoverySource === 'oem-catalog' && Boolean(o.proposedVersion))
     );
+
+    const diagnosticCodes: DriverDiagnosticCode[] = [];
+    if (boardRevisionUnknown && !isOem) diagnosticCodes.push('OEM_REVISION_UNKNOWN');
+    if (nativeDriver) diagnosticCodes.push('INBOX_DRIVER');
+    if (versionScopeNote) diagnosticCodes.push('SUITE_VS_DRIVER_VERSION_SEPARATED');
 
     let status: DriverDeviceStatus;
     let statusSummary: string;
@@ -688,6 +810,7 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
       recommendedAction = `Consulte ${portal.label} ou execute a busca nas fontes oficiais.`;
     } else if (hasApplicableUpdate) {
       status = 'update-available';
+      diagnosticCodes.push('COMPATIBLE_MATCH');
       const top = acceptedOffers.find((o) => Boolean(o.proposedVersion))!;
       statusSummary = `Atualização compatível encontrada (${dev.driverVersion} → ${top.proposedVersion}) via ${top.sourceLabel}.`;
       decisionReason = top.compatibilityReason;
@@ -696,6 +819,12 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         : 'Consulte a página oficial informada para baixar o pacote validado.';
     } else if (rejectedCandidates.length > 0) {
       status = 'incompatible-candidate';
+      for (const r of rejectedCandidates) {
+        if (/SUBSYS/i.test(r.reason)) diagnosticCodes.push('SUBSYSTEM_MISMATCH');
+        else if (/apenas no nome/i.test(r.reason)) diagnosticCodes.push('NAME_ONLY_REJECTED');
+        else if (/ramo/i.test(r.reason)) diagnosticCodes.push('DRIVER_BRANCH_MISMATCH');
+        else diagnosticCodes.push('HARDWARE_ID_MISMATCH');
+      }
       statusSummary = `Candidato(s) rejeitado(s) por incompatibilidade comprovada: ${rejectedCandidates[0]!.reason}`;
       decisionReason = `${rejectedCandidates.length} candidato(s) avaliado(s) e recusado(s): ${rejectedCandidates.map((r) => `${r.title} (${r.reason})`).join(' | ')}`;
       recommendedAction = `Mantenha o driver atual (${dev.driverVersion}) ou consulte ${portal.label}.`;
@@ -705,15 +834,23 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         respondedSources.length > 0
           ? `Fontes consultadas (${respondedSources.map((s) => s.label).join(', ')}) não indicaram pacote mais recente.`
           : unavailableSources.length > 0
-            ? `Fontes externas indisponíveis/não consultadas: ${unavailableSources.map((s) => `${s.label} (${s.status})`).join(', ')}.`
+            ? `Fontes externas: ${unavailableSources.map((s) => `${s.label} (${s.status})`).join(', ')}.`
             : 'Nenhuma oferta adicional encontrada.';
       statusSummary = `Driver nativo do Windows em uso (${dev.driverInfName} / ${dev.driverVersion}). ${srcNote}`;
       decisionReason = `Identificado positivamente como driver integrado da Microsoft (${dev.driverInfName}). ${srcNote}`;
       recommendedAction = onlineDiscoveryExecuted
         ? 'Nenhuma ação necessária; o Windows mantém este controlador via Windows Update.'
         : 'Clique em "Buscar atualizações nas fontes oficiais" para verificar se o Windows Update oferece revisão mais nova.';
+    } else if (!onlineDiscoveryExecuted) {
+      status = 'awaiting-query';
+      diagnosticCodes.push('SOURCE_NOT_RUN');
+      missingEvidence = 'As fontes oficiais sob demanda (Windows Update Agent e Microsoft Update Catalog) ainda não foram consultadas nesta sessão.';
+      recommendedAction = 'Clique em "Buscar atualizações nas fontes oficiais" para consultar o Windows Update e o Microsoft Update Catalog.';
+      statusSummary = 'Aguardando consulta: clique em "Buscar atualizações nas fontes oficiais" para verificar ofertas para este dispositivo.';
+      decisionReason = 'Inventário local concluído. Fontes externas ainda não consultadas nesta sessão.';
     } else if (respondedSources.length > 0 && !hasUnvalidatedCatalogCandidate) {
       status = 'no-update-found';
+      diagnosticCodes.push('NO_APPLICABLE_OFFER');
       const unavailText =
         unavailableSources.length > 0
           ? ` Outras fontes sem resposta/indisponíveis: ${unavailableSources.map((s) => `${s.label} (${s.status})`).join(', ')}.`
@@ -724,16 +861,22 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         unavailableSources.length > 0
           ? `Opcionalmente consulte ${portal.label} ou repita a busca mais tarde.`
           : 'Driver atual mantido.';
+    } else if (failedExternalSources.length > 0 && respondedSources.length === 0 && !hasUnvalidatedCatalogCandidate) {
+      status = 'inconclusive';
+      if (failedExternalSources.some((s) => s.status === 'timeout')) diagnosticCodes.push('SOURCE_TIMEOUT');
+      if (failedExternalSources.some((s) => s.status === 'policy-blocked')) diagnosticCodes.push('SOURCE_POLICY_BLOCKED');
+      if (failedExternalSources.some((s) => s.status === 'unavailable')) diagnosticCodes.push('SOURCE_UNAVAILABLE');
+      missingEvidence = `Nenhuma fonte externa pertinente respondeu com evidência conclusiva (${unavailableSources.map((s) => `${s.label}: ${s.status}`).join('; ')}).`;
+      recommendedAction = `Consulte ${portal.label}, abra a pesquisa no Microsoft Update Catalog ou repita a busca.`;
+      statusSummary = `Compatibilidade inconclusiva: ${missingEvidence}`;
+      decisionReason = missingEvidence;
     } else {
       status = 'inconclusive';
-      missingEvidence = !onlineDiscoveryExecuted
-        ? 'As fontes oficiais sob demanda (Windows Update Agent e Microsoft Update Catalog) ainda não foram consultadas nesta sessão.'
-        : hasUnvalidatedCatalogCandidate
-          ? 'O Microsoft Update Catalog retornou candidatos, mas os metadados completos da seção de modelos do INF não puderam ser validados automaticamente.'
-          : `Nenhuma fonte externa pertinente respondeu com evidência conclusiva (${unavailableSources.map((s) => `${s.label}: ${s.status}`).join('; ')}).`;
-      recommendedAction = !onlineDiscoveryExecuted
-        ? `Clique em "Buscar atualizações nas fontes oficiais" ou consulte ${portal.label}.`
-        : `Consulte ${portal.label}, abra a pesquisa no Microsoft Update Catalog ou repita a busca.`;
+      diagnosticCodes.push('PENDING_INF_VALIDATION');
+      missingEvidence = hasUnvalidatedCatalogCandidate
+        ? 'O Microsoft Update Catalog retornou candidatos, mas os metadados completos da seção de modelos do INF não puderam ser validados automaticamente.'
+        : `Nenhuma fonte externa pertinente respondeu com evidência conclusiva (${unavailableSources.map((s) => `${s.label}: ${s.status}`).join('; ')}).`;
+      recommendedAction = `Consulte ${portal.label}, abra a pesquisa no Microsoft Update Catalog ou repita a busca.`;
       statusSummary = `Compatibilidade inconclusiva: ${missingEvidence}`;
       decisionReason = missingEvidence;
     }
@@ -747,6 +890,8 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
       missingEvidence,
       recommendedAction,
       rejectedCandidates,
+      diagnosticCodes: Array.from(new Set(diagnosticCodes)),
+      versionScopeNote,
       signatureTrustNote:
         'A confiança do pacote (assinatura Authenticode, publicador e SHA-256) é validada separadamente antes de qualquer execução e não substitui a compatibilidade de Hardware ID/INF.'
     };
