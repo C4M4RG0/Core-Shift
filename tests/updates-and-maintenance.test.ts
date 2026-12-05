@@ -380,8 +380,21 @@ describe('Manutenção do sistema', () => {
       { getSystemInfo: async () => fakeSystemInfo },
       { flushDns: async () => ({ ok: true, message: 'Cache DNS limpo.', executedAt: Date.now() }) },
       {
-        scan: async () => ({ scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
-        execute: async () => ({
+        scan: async () => ({ scanId: 'scan-mock-1', scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
+        preparePlan: async () => ({
+          planId: 'plan-mock-1',
+          scanId: 'scan-mock-1',
+          createdAt: Date.now(),
+          categories: [],
+          fileCount: 0,
+          directoryCount: 0,
+          totalBytes: 0,
+          sampleFiles: [],
+          requiresConfirmation: true
+        }),
+        getPlanPreview: () => null,
+        executePlan: async () => ({
+          planId: 'plan-mock-1',
           executedAt: Date.now(),
           reclaimedBytes: 0,
           deletedFiles: 0,
@@ -431,8 +444,21 @@ describe('Manutenção do sistema', () => {
       { getSystemInfo: async () => fakeSystemInfo },
       { flushDns: async () => ({ ok: true, message: 'OK', executedAt: Date.now() }) },
       {
-        scan: async () => ({ scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
-        execute: async () => ({
+        scan: async () => ({ scanId: 'scan-mock-1', scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
+        preparePlan: async () => ({
+          planId: 'plan-mock-1',
+          scanId: 'scan-mock-1',
+          createdAt: Date.now(),
+          categories: [],
+          fileCount: 0,
+          directoryCount: 0,
+          totalBytes: 0,
+          sampleFiles: [],
+          requiresConfirmation: true
+        }),
+        getPlanPreview: () => null,
+        executePlan: async () => ({
+          planId: 'plan-mock-1',
           executedAt: Date.now(),
           reclaimedBytes: 0,
           deletedFiles: 0,
@@ -471,8 +497,21 @@ describe('Manutenção do sistema', () => {
       { getSystemInfo: async () => fakeSystemInfo },
       { flushDns: async () => ({ ok: true, message: 'OK', executedAt: Date.now() }) },
       {
-        scan: async () => ({ scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
-        execute: async () => ({
+        scan: async () => ({ scanId: 'scan-mock-1', scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
+        preparePlan: async () => ({
+          planId: 'plan-mock-1',
+          scanId: 'scan-mock-1',
+          createdAt: Date.now(),
+          categories: [],
+          fileCount: 0,
+          directoryCount: 0,
+          totalBytes: 0,
+          sampleFiles: [],
+          requiresConfirmation: true
+        }),
+        getPlanPreview: () => null,
+        executePlan: async () => ({
+          planId: 'plan-mock-1',
           executedAt: Date.now(),
           reclaimedBytes: 0,
           deletedFiles: 0,
@@ -521,8 +560,21 @@ describe('Manutenção do sistema', () => {
         }
       },
       {
-        scan: async () => ({ scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
-        execute: async () => ({
+        scan: async () => ({ scanId: 'scan-mock-1', scannedAt: Date.now(), categories: [], totalReclaimableBytes: 0, totalFiles: 0 }),
+        preparePlan: async () => ({
+          planId: 'plan-mock-1',
+          scanId: 'scan-mock-1',
+          createdAt: Date.now(),
+          categories: [],
+          fileCount: 0,
+          directoryCount: 0,
+          totalBytes: 0,
+          sampleFiles: [],
+          requiresConfirmation: true
+        }),
+        getPlanPreview: () => null,
+        executePlan: async () => ({
+          planId: 'plan-mock-1',
           executedAt: Date.now(),
           reclaimedBytes: 0,
           deletedFiles: 0,
@@ -588,14 +640,15 @@ describe('Manutenção do sistema', () => {
       expect(userTemp?.accessible).toBe(true);
       expect(userTemp?.reclaimableBytes).toBe(10);
 
-      const exec = await manager.execute(['user-temp']);
+      const plan = await manager.preparePlan({ scanId: scan.scanId, categories: ['user-temp'] });
+      const exec = await manager.executePlan(plan.planId, true);
       expect(exec.deletedFiles).toBe(1);
       expect(exec.reclaimedBytes).toBe(10);
-      if (symlinkCreated) {
-        expect(exec.skippedFiles).toBeGreaterThanOrEqual(1);
-      }
-      // Arquivo fora da pasta temp permanece intacto
+      // Arquivo fora da pasta temp e junção permanecem intactos
       expect(existsSync(outsideFile)).toBe(true);
+      if (symlinkCreated) {
+        expect(existsSync(linkPath)).toBe(true);
+      }
     } finally {
       process.env.TEMP = prevTemp;
     }

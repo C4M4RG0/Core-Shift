@@ -35,6 +35,7 @@ import type { SelfProfileReport } from '@shared/types/self-profile';
 import type {
   CleanupCategoryId,
   CleanupExecuteReport,
+  CleanupExecutionPlanPreview,
   CleanupScanReport,
   DebloatBatchTarget,
   DebloatElevatedRemovalResult,
@@ -57,7 +58,8 @@ import type { AppUpgradeQueueState, AppUpgradesScanReport } from '@shared/types/
 import type {
   MaintenanceEnvironmentInfo,
   MaintenanceQueueState,
-  MaintenanceRunRequest
+  MaintenanceRunRequest,
+  TempScopeId
 } from '@shared/types/maintenance';
 import type { GpuDriversStatusReport, GpuInstallJobState } from '@shared/types/gpu-drivers';
 import type {
@@ -80,6 +82,8 @@ import type {
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 import type {
+  DeepCleanEligibleIdsRequest,
+  DeepCleanEligibleIdsResult,
   DeepCleanExecutionPlan,
   DeepCleanExecutionReport,
   DeepCleanExportResult,
@@ -90,6 +94,9 @@ import type {
   DeepCleanScanPageRequest,
   DeepCleanScanPageResult,
   DeepCleanScanSession,
+  DeepCleanSelectionSummary,
+  DeepCleanSelectionSummaryRequest,
+  DeepCleanVolumeInfo,
   ExternalCatalogStatus,
   StorageAnalysisReport,
   WindowsOfficialActionId,
@@ -286,13 +293,26 @@ const api = {
       return () => ipcRenderer.removeListener(IPC_EVENTS.debloatQueueChanged, listener);
     },
     scanCleanup: (): Promise<CleanupScanReport> => unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupScan)),
+    prepareCleanupPlan: (req: {
+      scanId?: string;
+      categories: CleanupCategoryId[];
+    }): Promise<CleanupExecutionPlanPreview> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupPreparePlan, req)),
+    executeCleanupPlan: (planId: string): Promise<CleanupExecuteReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupExecute, { planId, confirmed: true })),
     executeCleanup: (categories: CleanupCategoryId[]): Promise<CleanupExecuteReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.cleanupExecute, { categories, confirmed: true }))
   },
   deepClean: {
     getCatalog: (): Promise<{ version: string; rules: DeepCleanRule[] }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanCatalog)),
-    startScan: (opts?: { mode?: DeepCleanScanMode; ruleIds?: string[] }): Promise<DeepCleanScanSession> =>
+    listVolumes: (): Promise<DeepCleanVolumeInfo[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanVolumes)),
+    startScan: (opts?: {
+      mode?: DeepCleanScanMode;
+      ruleIds?: string[];
+      volumeIds?: string[];
+    }): Promise<DeepCleanScanSession> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanStart, opts)),
     cancelScan: (sessionId: string): Promise<DeepCleanScanSession | null> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanCancel, { sessionId })),
@@ -300,6 +320,10 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanStatus, { sessionId })),
     getPage: (req: DeepCleanScanPageRequest): Promise<DeepCleanScanPageResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanScanPage, req)),
+    getEligibleSafeIds: (req: DeepCleanEligibleIdsRequest): Promise<DeepCleanEligibleIdsResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanEligibleIds, req)),
+    summarizeSelection: (req: DeepCleanSelectionSummaryRequest): Promise<DeepCleanSelectionSummary> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanSelectionSummary, req)),
     exportPreview: (sessionId: string): Promise<DeepCleanExportResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExportPreview, { sessionId })),
     onScanProgress: (handler: (session: DeepCleanScanSession) => void): (() => void) => {
@@ -311,7 +335,12 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanCreate, { sessionId, candidateIds })),
     executePlan: (
       planId: string,
-      opts: { useQuarantine: boolean; confirmedIrreversible: boolean }
+      opts: {
+        useQuarantine: boolean;
+        confirmedIrreversible: boolean;
+        confirmedElevatedRisk?: boolean;
+        confirmedPlanDigest?: string;
+      }
     ): Promise<DeepCleanExecutionReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanExecute, { planId, ...opts, confirmed: true })),
     stopPlanAfterCurrent: (planId: string): Promise<DeepCleanExecutionReport | null> =>
@@ -444,6 +473,11 @@ const api = {
   maintenance: {
     env: (): Promise<MaintenanceEnvironmentInfo> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceEnv)),
+    prepareTempPlan: (req: {
+      scanId?: string;
+      tempScopes: TempScopeId[];
+    }): Promise<CleanupExecutionPlanPreview> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenancePrepareTempPlan, req)),
     queueState: (): Promise<MaintenanceQueueState> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceQueueState)),
     start: (req: MaintenanceRunRequest): Promise<MaintenanceQueueState> =>

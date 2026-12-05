@@ -242,16 +242,35 @@ export interface CleanupCategoryScan {
 }
 
 export interface CleanupScanReport {
+  /** Identificador imutável da prévia gerada pela varredura. */
+  scanId: string;
   scannedAt: number;
   totalReclaimableBytes: number;
   totalFiles: number;
   categories: CleanupCategoryScan[];
 }
 
+export interface CleanupExecutionPlanPreview {
+  planId: string;
+  scanId: string;
+  createdAt: number;
+  categories: CleanupCategoryId[];
+  fileCount: number;
+  directoryCount: number;
+  totalBytes: number;
+  sampleFiles: CleanupFileSample[];
+  requiresConfirmation: true;
+}
+
 export interface CleanupExecuteReport {
+  planId: string;
   executedAt: number;
   deletedFiles: number;
+  deletedDirectories?: number;
   skippedFiles: number;
   reclaimedBytes: number;
   errors: string[];
+  /** True quando a chamada recebeu apenas categorias sem plano confirmado; nada foi excluído. */
+  confirmationRequired?: boolean;
+  pendingPlan?: CleanupExecutionPlanPreview;
 }

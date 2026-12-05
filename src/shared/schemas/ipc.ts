@@ -303,17 +303,35 @@ export const debloatRemoveElevatedArgsSchema = z
   })
   .strict();
 
-export const cleanupExecuteArgsSchema = z
+const cleanupCategorySchema = z.enum(['user-temp', 'windows-temp', 'wer-reports', 'thumb-cache']);
+
+export const cleanupPreparePlanArgsSchema = z
   .object({
-    categories: z.array(z.enum(['user-temp', 'windows-temp', 'wer-reports', 'thumb-cache'])).min(1).max(10),
-    confirmed: z.literal(true)
+    scanId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    categories: z.array(cleanupCategorySchema).min(1).max(10)
   })
   .strict();
+
+export const cleanupExecuteArgsSchema = z.union([
+  z
+    .object({
+      planId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+      confirmed: z.literal(true)
+    })
+    .strict(),
+  z
+    .object({
+      categories: z.array(cleanupCategorySchema).min(1).max(10),
+      confirmed: z.literal(true)
+    })
+    .strict()
+]);
 
 export const deepCleanScanStartArgsSchema = z
   .object({
     mode: z.enum(['quick', 'deep', 'custom']).default('quick'),
-    ruleIds: z.array(z.string().min(2).max(120)).max(200).optional()
+    ruleIds: z.array(z.string().min(2).max(120)).max(200).optional(),
+    volumeIds: z.array(z.string().min(2).max(120).regex(/^[A-Za-z0-9_:-]+$/)).max(32).optional()
   })
   .strict()
   .optional();
@@ -324,27 +342,47 @@ export const deepCleanSessionIdArgsSchema = z
   })
   .strict();
 
+const deepCleanCategorySchema = z.enum([
+  'windows-temp',
+  'windows-diagnostics',
+  'windows-caches',
+  'windows-update',
+  'browsers',
+  'gpu-shaders',
+  'games',
+  'apps-dev',
+  'external-catalog'
+]);
+
 export const deepCleanScanPageArgsSchema = z
   .object({
     sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
-    category: z
-      .enum([
-        'windows-temp',
-        'windows-diagnostics',
-        'windows-caches',
-        'windows-update',
-        'browsers',
-        'gpu-shaders',
-        'games',
-        'apps-dev',
-        'external-catalog'
-      ])
-      .optional(),
+    category: deepCleanCategorySchema.optional(),
+    categories: z.array(deepCleanCategorySchema).max(20).optional(),
     ruleId: z.string().min(2).max(120).optional(),
     risk: z.enum(['safe', 'moderate', 'advanced', 'protected']).optional(),
     search: z.string().max(120).optional(),
+    sortBy: z.enum(['name', 'size', 'mtime', 'type']).optional(),
+    sortDirection: z.enum(['asc', 'desc']).optional(),
     offset: z.number().int().min(0).max(500000).optional(),
     limit: z.number().int().min(1).max(200).optional()
+  })
+  .strict();
+
+export const deepCleanEligibleIdsArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    categories: z.array(deepCleanCategorySchema).max(20).optional()
+  })
+  .strict();
+
+export const deepCleanSelectionSummaryArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    candidateIds: z.array(z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)).max(100000),
+    visibleCategories: z.array(deepCleanCategorySchema).max(20).optional(),
+    visibleRisk: z.enum(['safe', 'moderate', 'advanced', 'protected']).optional(),
+    visibleSearch: z.string().max(120).optional()
   })
   .strict();
 
@@ -360,6 +398,8 @@ export const deepCleanPlanExecuteArgsSchema = z
     planId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
     useQuarantine: z.boolean(),
     confirmedIrreversible: z.boolean().default(false),
+    confirmedElevatedRisk: z.boolean().optional(),
+    confirmedPlanDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     confirmed: z.literal(true)
   })
   .strict();
@@ -547,11 +587,19 @@ export const maintenanceOpIdSchema = z.enum([
   'clean-temp'
 ]);
 
+export const maintenancePrepareTempPlanArgsSchema = z
+  .object({
+    scanId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    tempScopes: z.array(z.enum(['user-temp', 'windows-temp'])).min(1).max(2)
+  })
+  .strict();
+
 export const maintenanceStartArgsSchema = z
   .object({
     operations: z.array(maintenanceOpIdSchema).min(1).max(6),
     createRestorePoint: z.boolean(),
     tempScopes: z.array(z.enum(['user-temp', 'windows-temp'])).max(2),
+    tempPlanId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
     confirmed: z.literal(true),
     confirmTempCleanup: z.boolean().optional(),
     confirmChkdskFix: z.boolean().optional(),

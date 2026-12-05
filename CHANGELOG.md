@@ -3,6 +3,32 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.8.1] - 2026-12-05
+
+### Adicionado
+- **Deep Clean — Etapa 4 (Confirmação adicional para riscos Moderado e Avançado)** (`session-controller.ts`, `DeepCleanPreviewTab.tsx`, `deep-clean.ts`, `ipc.ts`, `register.ts`, `preload/index.ts`, `tests/deep-clean-risk-confirm-etapa4.test.ts`):
+  - Nova confirmação dedicada **"Deseja realmente prosseguir?"** quando a seleção inclui itens **Moderados** ou **Avançados**, exibindo os grupos de risco separadamente com quantidade, tamanho estimado, regras envolvidas, efeitos esperados, possibilidade de recuperação e lista expansível de arquivos para verificação antes de decidir.
+  - Ação inicial **Voltar** (mantendo a seleção editável) e confirmação explícita **Sim, prosseguir com os itens selecionados**, com invalidação automática ao alterar a seleção ou o plano.
+  - Vínculo criptográfico no backend via `planDigest` (SHA-256 canônico do identificador e conteúdo do plano): execução moderada ou avançada sem confirmação válida (`confirmedElevatedRisk` + `confirmedPlanDigest`) é rejeitada mesmo via IPC (`ELEVATED_RISK_CONFIRMATION_REQUIRED` / `ELEVATED_RISK_DIGEST_MISMATCH`), mantendo itens protegidos inelegíveis (**192 testes em 43 suítes**).
+- **Deep Clean — Etapa 3 (Discos a escanear com identidade de volume e Organizar por)** (`volume-provider.ts`, `candidate-sorter.ts`, `session-controller.ts`, `DeepCleanPreviewTab.tsx`, `ipc-channels.ts`, `ipc.ts`, `register.ts`, `preload/index.ts`, `tests/deep-clean-volumes-sort-etapa3.test.ts`):
+  - Novo seletor **Discos a escanear** antes da varredura (`deep-clean:volumes`), exibindo letra, rótulo, capacidade livre/total e selo de sistema, com identidade estável de volume baseada em `VolumeSerialNumber` (independente da letra).
+  - Scanner restrito exclusivamente às raízes autorizadas dentro dos volumes selecionados, com aviso explícito quando regras de sistema/perfil pertencem a outro volume e revalidação de volume na execução tratando disco desconectado, inacessível ou **letra reaproveitada** por outro volume.
+  - Alterar a seleção de discos após uma varredura invalida o plano anterior e solicita nova varredura.
+  - Novo controle **Organizar por** inspirado no Explorador do Windows (**Nome**, **Tamanho**, **Data de modificação**, **Tipo** + **Crescente** / **Decrescente**), ordenando tamanhos por bytes exatos, datas por timestamp, nomes/tipos com comparação natural e valores ausentes consistentemente no final, cobrindo todo o conjunto filtrado mesmo quando paginado sem perder itens marcados (**189 testes em 42 suítes**).
+- **Deep Clean — Etapa 2 (Seleção em massa, Categorias multi-seleção e preservação por ID)** (`session-controller.ts`, `DeepCleanPreviewTab.tsx`, `ipc-channels.ts`, `ipc.ts`, `register.ts`, `preload/index.ts`, `tests/deep-clean-selection-etapa2.test.ts`):
+  - Adicionados **Selecionar todos elegíveis** (restrito a itens **Seguros** e elegíveis do resultado atual, com indicação explícita de escopo) e **Limpar seleção** (desmarca toda a sessão, inclusive itens ocultos por filtros), consistentes com a tela **Otimizações**.
+  - Novo botão **Categorias** com seleção múltipla para filtragem, contagens por categoria, opção **Todas** e ação separada **Selecionar seguros** por categoria.
+  - Barra de resumo da seleção exibindo quantidade total, tamanho estimado, breakdown de risco e aviso explícito quando há itens selecionados ocultos pelos filtros ativos (`deep-clean:eligible-ids`, `deep-clean:selection-summary`).
+  - Agrupamento expansível por categoria preservando a seleção por `candidateId` estável; revisão final do plano exibe todos os itens selecionados (inclusive os ocultos por filtros) e nova varredura invalida a seleção anterior (**186 testes em 41 suítes**).
+
+### Corrigido
+- **Limpeza Assistida e Manutenção — Etapa 1 (Fim da divergência entre prévia e exclusão)** (`cleanup-manager.ts`, `plan-executor.ts`, `maintenance-service.ts`, `ManagementPages.tsx`, `SystemMaintenanceTab.tsx`, `tests/cleanup-preview-divergence.test.ts`):
+  - Eliminada a remoção recursiva (`rm(..., { recursive: true })`) em `CleanupManager`: a varredura de prévia agora congela um snapshot imutável (`scanId` / `planId`) com os arquivos e pastas efetivamente listados.
+  - Execução migrada para reutilizar o executor seguro anti-TOCTOU do Deep Clean (`executeFrozenTarget` + `executeFrozenEmptyDirectory`), com revalidação de identidade (`dev`, `ino`, `size`, `mtimeMs`), volume (incluindo detecção de pontos de montagem entre volumes), limites de caminho e cadeia de diretórios sem symlinks/junções. Pastas só são removidas se previstas e comprovadamente vazias (`rmdir`).
+  - Chamadas que informam apenas categorias sem `planId` confirmado apenas preparam a prévia (`confirmationRequired: true`) e nunca excluem arquivos.
+  - **Ferramentas → Manutenção** (`clean-temp`) migrado para preparar e exigir `tempPlanId` imutável validado contra `tempScopes` antes da execução (`maintenance:prepare-temp-plan`, `cleanup:prepare-plan`).
+  - Adicionados 4 testes de regressão em `tests/cleanup-preview-divergence.test.ts` (**183 testes em 40 suítes**).
+
 ## [1.8.0] - 2026-12-05
 
 ### Adicionado

@@ -5,6 +5,7 @@ import { runBinary, type AllowedBinary, type ExecResult } from '@core/security/e
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
+import type { CleanupExecutionPlanPreview } from '@shared/types/management';
 import type {
   MaintenanceEnvironmentInfo,
   MaintenanceOpId,
@@ -112,11 +113,12 @@ export class SystemMaintenanceService {
   };
   private activeRunPromise: Promise<void> | null = null;
   private lastTempPreview = new Map<TempScopeId, TempScopePreview>();
+  private lastTempScanId: string | null = null;
 
   constructor(
     private readonly hardware: Pick<HardwareCollector, 'getSystemInfo'>,
     private readonly network: Pick<NetworkService, 'flushDns'>,
-    private readonly cleanup: Pick<CleanupManager, 'scan' | 'execute'>,
+    private readonly cleanup: Pick<CleanupManager, 'scan' | 'preparePlan' | 'executePlan' | 'getPlanPreview'>,
     private readonly db: CoreDatabase,
     private readonly executor: MaintenanceExecutor = createDefaultMaintenanceExecutor(),
     private readonly logger?: AppLogger,
@@ -150,6 +152,7 @@ export class SystemMaintenanceService {
 
     const scopes: TempScopePreview[] = [];
     this.lastTempPreview.clear();
+    this.lastTempScanId = cleanupScan.scanId;
 
     for (const scope of ['user-temp', 'windows-temp'] as const) {
       const cat = cleanupScan.categories.find((c) => c.id === scope);
@@ -161,6 +164,7 @@ export class SystemMaintenanceService {
         accessible: Boolean(cat?.accessible),
         fileCount: cat?.fileCount ?? 0,
         estimatedBytes: cat?.reclaimableBytes ?? 0,
+        sampleFiles: cat?.sampleFiles ?? [],
         error: cat?.error ?? null
       };
       scopes.push(preview);
@@ -173,8 +177,26 @@ export class SystemMaintenanceService {
       systemDriveValid: sysDrive.valid,
       systemDriveFileSystem: vol?.fileSystem ?? null,
       userIsAdmin: Boolean(sysInfo.os.userIsAdmin),
+      tempScanId: cleanupScan.scanId,
       tempScopes: scopes
     };
+  }
+
+  /**
+   * Congela um plano imutável de limpeza de temporários a partir da prévia atual (sem excluir nada).
+   */
+  async prepareTempCleanupPlan(
+    tempScopes: readonly TempScopeId[],
+    scanId?: string
+  ): Promise<CleanupExecutionPlanPreview> {
+    const uniqueScopes = Array.from(new Set(tempScopes));
+    if (uniqueScopes.length === 0) {
+      throw new Error('TEMP_SCOPE_REQUIRED: Selecione ao menos um escopo de temporários (%TEMP% ou %SystemRoot%\\Temp).');
+    }
+    return this.cleanup.preparePlan({
+      scanId: scanId ?? this.lastTempScanId ?? undefined,
+      categories: uniqueScopes
+    });
   }
 
   async startMaintenance(req: MaintenanceRunRequest): Promise<MaintenanceQueueState> {
@@ -195,6 +217,27 @@ export class SystemMaintenanceService {
       }
       if (!req.tempScopes || req.tempScopes.length === 0) {
         throw new Error('TEMP_SCOPE_REQUIRED: Selecione ao menos um escopo de temporários (%TEMP% ou %SystemRoot%\\Temp).');
+      }
+      if (!req.tempPlanId) {
+        throw new Error(
+          'TEMP_PLAN_REQUIRED: Prepare e confirme o plano imutável de prévia de temporários antes de executar.'
+        );
+      }
+      const pendingPlan = this.cleanup.getPlanPreview(req.tempPlanId);
+      if (!pendingPlan) {
+        throw new Error(
+          'TEMP_PLAN_INVALID: O plano de limpeza de temporários não foi encontrado ou já foi utilizado. Gere uma nova prévia.'
+        );
+      }
+      const reqScopeSet = new Set(req.tempScopes);
+      const planScopeSet = new Set(pendingPlan.categories);
+      const scopesMatch =
+        reqScopeSet.size === planScopeSet.size &&
+        Array.from(reqScopeSet).every((s) => planScopeSet.has(s));
+      if (!scopesMatch) {
+        throw new Error(
+          'TEMP_PLAN_MISMATCH: Os escopos selecionados diferem do plano de prévia congelado. Gere uma nova prévia.'
+        );
       }
     }
     if (opSet.has('chkdsk-fix') && !req.confirmChkdskFix) {
@@ -424,12 +467,20 @@ export class SystemMaintenanceService {
           item.summary = dnsRes.message;
           if (!dnsRes.ok) item.error = dnsRes.message;
         } else if (item.id === 'clean-temp') {
-          const scopes = req.tempScopes;
-          const estimatedBytes = scopes.reduce(
-            (acc, s) => acc + (this.lastTempPreview.get(s)?.estimatedBytes ?? 0),
-            0
-          );
-          const rep = await this.cleanup.execute(scopes);
+          const planId = req.tempPlanId;
+          if (!planId) {
+            throw new Error(
+              'TEMP_PLAN_REQUIRED: Plano imutável de prévia ausente para limpeza de temporários.'
+            );
+          }
+          const planPreview = this.cleanup.getPlanPreview(planId);
+          const estimatedBytes =
+            planPreview?.totalBytes ??
+            req.tempScopes.reduce(
+              (acc, s) => acc + (this.lastTempPreview.get(s)?.estimatedBytes ?? 0),
+              0
+            );
+          const rep = await this.cleanup.executePlan(planId, true);
           item.exitCode = rep.errors.length === 0 ? 0 : 1;
           item.cleanupMetrics = {
             estimatedBytes,
@@ -438,7 +489,7 @@ export class SystemMaintenanceService {
             skippedFiles: rep.skippedFiles
           };
           item.status = rep.errors.length === 0 ? 'success' : 'inconclusive';
-          item.summary = `${rep.deletedFiles} item(ns) removidos (${rep.reclaimedBytes} bytes efetivamente liberados; estimativa prévia: ${estimatedBytes} bytes); ${rep.skippedFiles} em uso/ignorados.`;
+          item.summary = `${rep.deletedFiles} arquivo(s) removidos (${rep.reclaimedBytes} bytes efetivamente liberados; estimativa prévia: ${estimatedBytes} bytes); ${rep.skippedFiles} em uso/ignorados.`;
           if (rep.errors.length > 0) {
             item.error = rep.errors.join(' | ');
           }

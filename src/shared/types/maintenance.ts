@@ -1,3 +1,5 @@
+import type { CleanupFileSample } from './management';
+
 /**
  * Tipos da guia Manutenção do sistema (módulo Ferramentas).
  */
@@ -32,6 +34,7 @@ export interface TempScopePreview {
   accessible: boolean;
   fileCount: number;
   estimatedBytes: number;
+  sampleFiles?: CleanupFileSample[];
   error: string | null;
 }
 
@@ -41,6 +44,7 @@ export interface MaintenanceEnvironmentInfo {
   systemDriveValid: boolean;
   systemDriveFileSystem: string | null;
   userIsAdmin: boolean;
+  tempScanId?: string;
   tempScopes: TempScopePreview[];
 }
 
@@ -48,6 +52,8 @@ export interface MaintenanceRunRequest {
   operations: MaintenanceOpId[];
   createRestorePoint: boolean;
   tempScopes: TempScopeId[];
+  /** Identificador do plano imutável de prévia de temporários confirmado pelo usuário (obrigatório quando clean-temp está incluído). */
+  tempPlanId?: string;
   confirmed: true;
   /** Confirmação específica exigida quando clean-temp está incluído. */
   confirmTempCleanup?: boolean;

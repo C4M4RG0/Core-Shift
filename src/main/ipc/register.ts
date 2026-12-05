@@ -18,8 +18,10 @@ import {
   benchmarksDeleteArgsSchema,
   benchmarksRunArgsSchema,
   cleanupExecuteArgsSchema,
+  cleanupPreparePlanArgsSchema,
   debloatBatchStartArgsSchema,
   debloatRemoveElevatedArgsSchema,
+  deepCleanEligibleIdsArgsSchema,
   deepCleanExternalToggleArgsSchema,
   deepCleanPlanCreateArgsSchema,
   deepCleanPlanExecuteArgsSchema,
@@ -28,6 +30,7 @@ import {
   deepCleanQuarantineRestoreArgsSchema,
   deepCleanScanPageArgsSchema,
   deepCleanScanStartArgsSchema,
+  deepCleanSelectionSummaryArgsSchema,
   deepCleanSessionIdArgsSchema,
   deepCleanWindowsOfficialRunArgsSchema,
   detectArgsSchema,
@@ -48,6 +51,7 @@ import {
   inventoryDeleteArgsSchema,
   inventoryListArgsSchema,
   logsListArgsSchema,
+  maintenancePrepareTempPlanArgsSchema,
   maintenanceStartArgsSchema,
   networkExportArgsSchema,
   networkPingArgsSchema,
@@ -547,14 +551,24 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     }
   });
   handle(IPC_INVOKE.cleanupScan, emptyArgsSchema, () => deps.cleanup.scan());
-  handle(IPC_INVOKE.cleanupExecute, cleanupExecuteArgsSchema, ({ categories }) =>
-    deps.cleanup.execute(categories)
+  handle(IPC_INVOKE.cleanupPreparePlan, cleanupPreparePlanArgsSchema, (args) =>
+    deps.cleanup.preparePlan(args)
+  );
+  handle(IPC_INVOKE.cleanupExecute, cleanupExecuteArgsSchema, (args) =>
+    'planId' in args
+      ? deps.cleanup.executePlan(args.planId, args.confirmed)
+      : deps.cleanup.execute(args.categories)
   );
 
   // ---------------- Deep Clean (Etapa 2 — Varredura em leitura) ----------------
   handle(IPC_INVOKE.deepCleanCatalog, emptyArgsSchema, () => deps.deepClean.getCatalog());
+  handle(IPC_INVOKE.deepCleanVolumes, emptyArgsSchema, () => deps.deepClean.listVolumes());
   handle(IPC_INVOKE.deepCleanScanStart, deepCleanScanStartArgsSchema, (args) =>
-    deps.deepClean.startScan({ mode: args?.mode ?? 'quick', ruleIds: args?.ruleIds })
+    deps.deepClean.startScan({
+      mode: args?.mode ?? 'quick',
+      ruleIds: args?.ruleIds,
+      volumeIds: args?.volumeIds
+    })
   );
   handle(IPC_INVOKE.deepCleanScanCancel, deepCleanSessionIdArgsSchema, ({ sessionId }) =>
     deps.deepClean.cancelScan(sessionId)
@@ -563,6 +577,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     deps.deepClean.getStatus(sessionId)
   );
   handle(IPC_INVOKE.deepCleanScanPage, deepCleanScanPageArgsSchema, (req) => deps.deepClean.getPage(req));
+  handle(IPC_INVOKE.deepCleanEligibleIds, deepCleanEligibleIdsArgsSchema, (req) =>
+    deps.deepClean.getEligibleSafeIds(req)
+  );
+  handle(IPC_INVOKE.deepCleanSelectionSummary, deepCleanSelectionSummaryArgsSchema, (req) =>
+    deps.deepClean.summarizeSelection(req)
+  );
   handle(IPC_INVOKE.deepCleanExportPreview, deepCleanSessionIdArgsSchema, async ({ sessionId }) => {
     const win = deps.getMainWindow();
     const { json, candidateCount } = deps.deepClean.formatSanitizedExport(sessionId);
@@ -594,8 +614,14 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.deepCleanPlanCreate, deepCleanPlanCreateArgsSchema, ({ sessionId, candidateIds }) =>
     deps.deepClean.createExecutionPlan(sessionId, candidateIds)
   );
-  handle(IPC_INVOKE.deepCleanPlanExecute, deepCleanPlanExecuteArgsSchema, ({ planId, useQuarantine, confirmedIrreversible }) =>
-    deps.deepClean.executePlan(planId, { useQuarantine, confirmedIrreversible }, (report) => {
+  handle(
+    IPC_INVOKE.deepCleanPlanExecute,
+    deepCleanPlanExecuteArgsSchema,
+    ({ planId, useQuarantine, confirmedIrreversible, confirmedElevatedRisk, confirmedPlanDigest }) =>
+      deps.deepClean.executePlan(
+        planId,
+        { useQuarantine, confirmedIrreversible, confirmedElevatedRisk, confirmedPlanDigest },
+        (report) => {
       deps.db.recordOperation({
         id: report.planId,
         ts: report.finishedAt ?? Date.now(),
@@ -797,6 +823,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   // ==================== Manutenção do Sistema ====================
   handle(IPC_INVOKE.maintenanceEnv, emptyArgsSchema, () => deps.maintenance.getEnvironmentInfo());
+  handle(IPC_INVOKE.maintenancePrepareTempPlan, maintenancePrepareTempPlanArgsSchema, (args) =>
+    deps.maintenance.prepareTempCleanupPlan(args.tempScopes, args.scanId)
+  );
   handle(IPC_INVOKE.maintenanceQueueState, emptyArgsSchema, () => deps.maintenance.getQueueState());
   handle(IPC_INVOKE.maintenanceStart, maintenanceStartArgsSchema, (req) => deps.maintenance.startMaintenance(req));
   handle(IPC_INVOKE.maintenanceStopAfterCurrent, emptyArgsSchema, () =>

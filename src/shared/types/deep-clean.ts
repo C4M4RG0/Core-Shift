@@ -22,6 +22,25 @@ export type DeepCleanRecoveryMode =
 
 export type DeepCleanScanMode = 'quick' | 'deep' | 'custom';
 
+export type DeepCleanSortField = 'name' | 'size' | 'mtime' | 'type';
+
+export type DeepCleanSortDirection = 'asc' | 'desc';
+
+export interface DeepCleanVolumeInfo {
+  /** Identidade estável do volume (independente da letra). */
+  volumeId: string;
+  /** Letra da unidade normalizada (ex.: 'C:'). */
+  letter: string;
+  label: string | null;
+  fileSystem: string | null;
+  totalBytes: number | null;
+  freeBytes: number | null;
+  driveType: 'fixed' | 'removable' | 'other';
+  isSystemVolume: boolean;
+  accessible: boolean;
+  statusNote: string | null;
+}
+
 export type DeepCleanSessionStatus = 'running' | 'completed' | 'partial' | 'cancelled' | 'failed';
 
 export interface DeepCleanRule {
@@ -66,6 +85,8 @@ export interface DeepCleanCandidate {
   mtimeMs: number;
   reason: string;
   recoveryMode: DeepCleanRecoveryMode;
+  volumeId?: string;
+  volumeLetter?: string;
 }
 
 export interface DeepCleanCategorySummary {
@@ -98,16 +119,61 @@ export interface DeepCleanScanSession {
   totalEstimatedReclaimableBytes: number;
   warnings: string[];
   categories: DeepCleanCategorySummary[];
+  /** Identidades estáveis dos volumes efetivamente selecionados para esta varredura. */
+  selectedVolumeIds?: string[];
+  /** Letras dos volumes selecionados (para exibição e comparação). */
+  selectedVolumeLetters?: string[];
+  /** Quantidade de regras ignoradas porque suas raízes pertencem a outros volumes (ex.: volume do sistema). */
+  rulesOutsideSelectedVolumes?: number;
 }
 
 export interface DeepCleanScanPageRequest {
   sessionId: string;
   category?: DeepCleanCategoryId;
+  /** Filtro de múltiplas categorias (vazio/omitido = Todas). */
+  categories?: DeepCleanCategoryId[];
   ruleId?: string;
   risk?: DeepCleanRisk;
   search?: string;
+  sortBy?: DeepCleanSortField;
+  sortDirection?: DeepCleanSortDirection;
   offset?: number;
   limit?: number;
+}
+
+export interface DeepCleanEligibleIdsRequest {
+  sessionId: string;
+  /** Quando informado, limita a seleção em massa segura às categorias indicadas. */
+  categories?: DeepCleanCategoryId[];
+}
+
+export interface DeepCleanEligibleIdsResult {
+  sessionId: string;
+  candidateIds: string[];
+  totalCount: number;
+  totalEstimatedReclaimableBytes: number;
+}
+
+export interface DeepCleanSelectionSummaryRequest {
+  sessionId: string;
+  candidateIds: string[];
+  visibleCategories?: DeepCleanCategoryId[];
+  visibleRisk?: DeepCleanRisk;
+  visibleSearch?: string;
+}
+
+export interface DeepCleanSelectionSummary {
+  sessionId: string;
+  selectedCount: number;
+  selectedEstimatedReclaimableBytes: number;
+  selectedLogicalBytes: number;
+  visibleSelectedCount: number;
+  hiddenSelectedCount: number;
+  byRisk: {
+    safe: number;
+    moderate: number;
+    advanced: number;
+  };
 }
 
 export interface DeepCleanScanPageResult {
@@ -137,15 +203,38 @@ export interface DeepCleanPlanItem {
   recoveryMode: DeepCleanRecoveryMode;
 }
 
+export interface DeepCleanPlanRiskRuleDetail {
+  ruleId: string;
+  ruleName: string;
+  sideEffects: string;
+  recoveryMode: DeepCleanRecoveryMode;
+  recoveryNote: string;
+  itemCount: number;
+}
+
+export interface DeepCleanPlanRiskGroup {
+  risk: 'safe' | 'moderate' | 'advanced';
+  itemCount: number;
+  totalLogicalBytes: number;
+  totalEstimatedReclaimableBytes: number;
+  rules: DeepCleanPlanRiskRuleDetail[];
+  items: DeepCleanPlanItem[];
+}
+
 export interface DeepCleanExecutionPlan {
   planId: string;
   sessionId: string;
+  /** Hash SHA-256 canônico vinculando a confirmação ao identificador e conteúdo exato do plano. */
+  planDigest: string;
   createdAt: number;
   itemCount: number;
   totalLogicalBytes: number;
   totalEstimatedReclaimableBytes: number;
   hasIrreversibleItems: boolean;
+  /** True quando o plano inclui ao menos um item de risco Moderado ou Avançado. */
+  requiresElevatedRiskConfirmation: boolean;
   quarantineEligibleCount: number;
+  riskGroups: DeepCleanPlanRiskGroup[];
   items: DeepCleanPlanItem[];
 }
 

@@ -1,4 +1,4 @@
-import { unlink } from 'node:fs/promises';
+import { readdir, rmdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DeepCleanCategoryId,
@@ -24,12 +24,26 @@ export interface FrozenPlanTarget {
   expectedMtimeMs: number;
   expectedDev: bigint;
   expectedIno: bigint;
+  expectedVolumeId?: string;
+  expectedVolumeLetter?: string;
   recoveryMode: DeepCleanRecoveryMode;
+}
+
+export interface FrozenPlanDirectory {
+  dirId: string;
+  rootAbs: string;
+  fullPath: string;
+  relativePath: string;
+  depth: number;
+  expectedDev: bigint;
+  expectedIno: bigint;
 }
 
 export interface ExecutionFsOps {
   lstat: EnumeratorFsAdapter['lstat'];
   unlink: (p: string) => Promise<void>;
+  readdir?: (p: string) => Promise<string[]>;
+  rmdir?: (p: string) => Promise<void>;
 }
 
 export const defaultExecutionFsOps: ExecutionFsOps = {
@@ -37,7 +51,9 @@ export const defaultExecutionFsOps: ExecutionFsOps = {
     const { lstat } = await import('node:fs/promises');
     return lstat(p, { bigint: true });
   },
-  unlink: (p) => unlink(p)
+  unlink: (p) => unlink(p),
+  readdir: (p) => readdir(p),
+  rmdir: (p) => rmdir(p)
 };
 
 /**
@@ -58,17 +74,24 @@ export async function validateDirectoryChainNoReparse(
   if (!isPathInsideRoot(cleanRoot, cleanTarget)) {
     return { ok: false, reason: 'Arquivo fora da raiz autorizada.' };
   }
+  const rootVol = path.parse(cleanRoot).root.toUpperCase();
+  const targetVol = path.parse(cleanTarget).root.toUpperCase();
+  if (rootVol !== targetVol) {
+    return { ok: false, reason: 'Alvo em volume diferente da raiz autorizada.' };
+  }
 
   const rel = path.relative(cleanRoot, path.dirname(cleanTarget));
   const segments = rel ? rel.split(path.sep).filter(Boolean) : [];
 
   let cursor = cleanRoot;
+  let rootDev = 0n;
   // Verifica a própria raiz
   try {
     const stRoot = await lstatFn(toExtendedWindowsPath(cursor));
     if (stRoot.isSymbolicLink() || !stRoot.isDirectory()) {
       return { ok: false, reason: 'Raiz autorizada alterada ou convertida em ponto de reanálise.' };
     }
+    rootDev = stRoot.dev;
   } catch {
     return { ok: false, reason: 'Raiz autorizada inacessível no momento da execução.' };
   }
@@ -80,6 +103,9 @@ export async function validateDirectoryChainNoReparse(
       const st = await lstatFn(toExtendedWindowsPath(cursor));
       if (st.isSymbolicLink() || !st.isDirectory()) {
         return { ok: false, reason: `Subdiretório "${seg}" convertido em ponto de reanálise/symlink.` };
+      }
+      if (rootDev > 0n && st.dev > 0n && st.dev !== rootDev) {
+        return { ok: false, reason: `Subdiretório "${seg}" aponta para volume diferente (ponto de montagem).` };
       }
     } catch {
       return { ok: false, reason: `Subdiretório "${seg}" inacessível ou removido.` };
@@ -159,22 +185,23 @@ export async function executeFrozenTarget(
     };
   }
 
-  // 3. Detecta substituição ou modificação entre prévia e execução
+  // 3. Detecta substituição, mudança de volume ou modificação entre prévia e execução
   const sizeChanged = Number(currentStat.size) !== target.expectedBytes;
   const mtimeChanged = Math.abs(Number(currentStat.mtimeMs) - target.expectedMtimeMs) > 2;
+  const devChanged = target.expectedDev > 0n && currentStat.dev > 0n && currentStat.dev !== target.expectedDev;
   const inodeChanged =
-    target.expectedIno > 0n &&
-    currentStat.ino > 0n &&
-    (currentStat.dev !== target.expectedDev || currentStat.ino !== target.expectedIno);
+    target.expectedIno > 0n && currentStat.ino > 0n && currentStat.ino !== target.expectedIno;
 
-  if (sizeChanged || mtimeChanged || inodeChanged) {
+  if (sizeChanged || mtimeChanged || devChanged || inodeChanged) {
     return {
       ...base,
       status: 'skipped-changed',
       reclaimedBytes: 0,
       quarantinedBytes: 0,
       quarantineId: null,
-      message: 'Arquivo modificado ou substituído após a prévia; ignorado por segurança.'
+      message: devChanged
+        ? 'Volume do arquivo alterado após a prévia; ignorado por segurança.'
+        : 'Arquivo modificado ou substituído após a prévia; ignorado por segurança.'
     };
   }
 
@@ -236,6 +263,150 @@ export async function executeFrozenTarget(
       reclaimedBytes: 0,
       quarantinedBytes: 0,
       quarantineId: null,
+      message: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+
+export type EmptyDirRemovalStatus =
+  | 'deleted'
+  | 'skipped-not-empty'
+  | 'skipped-reparse'
+  | 'skipped-changed'
+  | 'skipped-not-found'
+  | 'skipped-in-use'
+  | 'failed';
+
+export interface EmptyDirRemovalResult {
+  dirId: string;
+  relativePath: string;
+  status: EmptyDirRemovalStatus;
+  message: string;
+}
+
+/**
+ * Remove uma pasta prevista no plano SOMENTE se:
+ * 1. Toda a cadeia até a raiz continuar livre de symlinks/junções/pontos de montagem;
+ * 2. A própria pasta continuar sendo um diretório comum com mesmo volume/inode;
+ * 3. A pasta estiver comprovadamente vazia (nunca usa remoção recursiva).
+ */
+export async function executeFrozenEmptyDirectory(
+  dir: FrozenPlanDirectory,
+  fsOps?: ExecutionFsOps
+): Promise<EmptyDirRemovalResult> {
+  const ops = fsOps ?? defaultExecutionFsOps;
+  const readdirFn = ops.readdir ?? defaultExecutionFsOps.readdir!;
+  const rmdirFn = ops.rmdir ?? defaultExecutionFsOps.rmdir!;
+
+  const chainCheck = await validateDirectoryChainNoReparse(dir.rootAbs, dir.fullPath, ops.lstat);
+  if (!chainCheck.ok) {
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'skipped-reparse',
+      message: chainCheck.reason ?? 'Cadeia de diretórios inválida.'
+    };
+  }
+
+  let st;
+  try {
+    st = await ops.lstat(toExtendedWindowsPath(dir.fullPath));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      return {
+        dirId: dir.dirId,
+        relativePath: dir.relativePath,
+        status: 'skipped-not-found',
+        message: 'Pasta já não existia no momento da execução.'
+      };
+    }
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'skipped-in-use',
+      message: `Pasta inacessível no momento da execução (${code ?? 'erro'}).`
+    };
+  }
+
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'skipped-reparse',
+      message: 'Pasta convertida em link simbólico/junção ou não é mais um diretório comum.'
+    };
+  }
+
+  const devChanged = dir.expectedDev > 0n && st.dev > 0n && st.dev !== dir.expectedDev;
+  const inoChanged = dir.expectedIno > 0n && st.ino > 0n && st.ino !== dir.expectedIno;
+  if (devChanged || inoChanged) {
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'skipped-changed',
+      message: 'Pasta substituída ou volume alterado após a prévia; preservada.'
+    };
+  }
+
+  try {
+    const entries = await readdirFn(toExtendedWindowsPath(dir.fullPath));
+    if (entries.length > 0) {
+      return {
+        dirId: dir.dirId,
+        relativePath: dir.relativePath,
+        status: 'skipped-not-empty',
+        message: 'Pasta contém itens fora da prévia, novos ou preservados; mantida intacta.'
+      };
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'skipped-in-use',
+      message: `Não foi possível verificar conteúdo da pasta (${code ?? 'erro'}); mantida intacta.`
+    };
+  }
+
+  try {
+    await rmdirFn(toExtendedWindowsPath(dir.fullPath));
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'deleted',
+      message: 'Pasta vazia prevista removida com sucesso.'
+    };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOTEMPTY' || code === 'EEXIST') {
+      return {
+        dirId: dir.dirId,
+        relativePath: dir.relativePath,
+        status: 'skipped-not-empty',
+        message: 'Pasta não estava vazia no momento da remoção; mantida intacta.'
+      };
+    }
+    if (code === 'ENOENT') {
+      return {
+        dirId: dir.dirId,
+        relativePath: dir.relativePath,
+        status: 'skipped-not-found',
+        message: 'Pasta já havia sido removida.'
+      };
+    }
+    if (code === 'EBUSY' || code === 'EACCES' || code === 'EPERM') {
+      return {
+        dirId: dir.dirId,
+        relativePath: dir.relativePath,
+        status: 'skipped-in-use',
+        message: `Pasta em uso ou sem permissão (${code}); preservada.`
+      };
+    }
+    return {
+      dirId: dir.dirId,
+      relativePath: dir.relativePath,
+      status: 'failed',
       message: err instanceof Error ? err.message : String(err)
     };
   }

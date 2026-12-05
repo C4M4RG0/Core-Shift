@@ -93,7 +93,15 @@ describe('v0.3.0 — Gerenciamento Seguro do Windows', () => {
       expect(tempCat.fileCount).toBe(2);
       expect(tempCat.reclaimableBytes).toBeGreaterThan(30);
 
-      const exec = await cm.execute(['user-temp']);
+      // Chamada somente com categorias apenas prepara a prévia e não exclui arquivos
+      const pending = await cm.execute(['user-temp']);
+      expect(pending.confirmationRequired).toBe(true);
+      expect(pending.deletedFiles).toBe(0);
+      expect(existsSync(f1)).toBe(true);
+      expect(existsSync(f2)).toBe(true);
+
+      // Execução vinculada ao plano imutável confirmado remove os arquivos elegíveis
+      const exec = await cm.executePlan(pending.planId, true);
       expect(exec.deletedFiles).toBe(2);
       expect(existsSync(f1)).toBe(false);
       expect(existsSync(f2)).toBe(false);

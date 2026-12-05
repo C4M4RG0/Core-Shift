@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import os from 'node:os';
 import type { AppLogger } from '@core/storage/logger';
@@ -6,8 +6,13 @@ import type {
   DeepCleanCandidate,
   DeepCleanCategoryId,
   DeepCleanCategorySummary,
+  DeepCleanEligibleIdsRequest,
+  DeepCleanEligibleIdsResult,
   DeepCleanExecutionPlan,
   DeepCleanExecutionReport,
+  DeepCleanPlanItem,
+  DeepCleanPlanRiskGroup,
+  DeepCleanPlanRiskRuleDetail,
   DeepCleanQuarantineSummary,
   DeepCleanRestoreResult,
   DeepCleanRule,
@@ -15,9 +20,18 @@ import type {
   DeepCleanScanPageRequest,
   DeepCleanScanPageResult,
   DeepCleanScanSession,
+  DeepCleanSelectionSummary,
+  DeepCleanSelectionSummaryRequest,
+  DeepCleanVolumeInfo,
   ExternalCatalogStatus
 } from '@shared/types/deep-clean';
+import { sortDeepCleanCandidates } from './candidate-sorter';
 import { DEEP_CLEAN_CATALOG_VERSION, DEEP_CLEAN_INITIAL_CATALOG } from './catalog';
+import {
+  extractDriveLetterFromPath,
+  listWindowsVolumes,
+  type DeepCleanVolumeProvider
+} from './volume-provider';
 import { parseWinapp2Subset } from './winapp2-parser';
 import { defaultEnumeratorFs, enumerateRuleRoot, type EnumeratorFsAdapter } from './enumerator';
 import {
@@ -80,8 +94,13 @@ export class DeepCleanSessionController {
     private readonly envProvider: () => PathEnvMap = getDefaultPathEnv,
     private readonly fsAdapter: EnumeratorFsAdapter = defaultEnumeratorFs,
     private readonly quarantine?: QuarantineManager,
-    private readonly execFsOps: ExecutionFsOps = defaultExecutionFsOps
+    private readonly execFsOps: ExecutionFsOps = defaultExecutionFsOps,
+    private readonly volumeProvider: DeepCleanVolumeProvider = listWindowsVolumes
   ) {}
+
+  async listVolumes(): Promise<DeepCleanVolumeInfo[]> {
+    return this.volumeProvider();
+  }
 
   subscribeExecProgress(listener: (report: DeepCleanExecutionReport) => void): () => void {
     this.execListeners.add(listener);
@@ -201,7 +220,11 @@ export class DeepCleanSessionController {
     }
   }
 
-  startScan(opts: { mode?: DeepCleanScanMode; ruleIds?: readonly string[] } = {}): DeepCleanScanSession {
+  startScan(opts: {
+    mode?: DeepCleanScanMode;
+    ruleIds?: readonly string[];
+    volumeIds?: readonly string[];
+  } = {}): DeepCleanScanSession {
     this.pruneOldSessions();
 
     const mode: DeepCleanScanMode = opts.mode ?? 'quick';
@@ -228,7 +251,10 @@ export class DeepCleanSessionController {
       totalLogicalBytes: 0,
       totalEstimatedReclaimableBytes: 0,
       warnings: [],
-      categories: []
+      categories: [],
+      selectedVolumeIds: opts.volumeIds ? [...opts.volumeIds] : undefined,
+      selectedVolumeLetters: undefined,
+      rulesOutsideSelectedVolumes: 0
     };
 
     const stored: StoredSession = {
@@ -240,14 +266,18 @@ export class DeepCleanSessionController {
     this.sessions.set(sessionId, stored);
     this.emitProgress(session);
 
-    void this.runScanLoop(stored, selectedRules);
+    void this.runScanLoop(stored, selectedRules, opts.volumeIds);
     return cloneSession(session);
   }
 
   /**
    * Executa a varredura e aguarda a conclusão (útil para testes automatizados).
    */
-  async runScanToCompletion(opts: { mode?: DeepCleanScanMode; ruleIds?: readonly string[] } = {}): Promise<DeepCleanScanSession> {
+  async runScanToCompletion(opts: {
+    mode?: DeepCleanScanMode;
+    ruleIds?: readonly string[];
+    volumeIds?: readonly string[];
+  } = {}): Promise<DeepCleanScanSession> {
     this.pruneOldSessions();
     const mode: DeepCleanScanMode = opts.mode ?? 'quick';
     const selectedRules = this.selectRules(mode, opts.ruleIds);
@@ -273,7 +303,10 @@ export class DeepCleanSessionController {
       totalLogicalBytes: 0,
       totalEstimatedReclaimableBytes: 0,
       warnings: [],
-      categories: []
+      categories: [],
+      selectedVolumeIds: opts.volumeIds ? [...opts.volumeIds] : undefined,
+      selectedVolumeLetters: undefined,
+      rulesOutsideSelectedVolumes: 0
     };
 
     const stored: StoredSession = {
@@ -283,7 +316,7 @@ export class DeepCleanSessionController {
       abortController
     };
     this.sessions.set(sessionId, stored);
-    await this.runScanLoop(stored, selectedRules);
+    await this.runScanLoop(stored, selectedRules, opts.volumeIds);
     return cloneSession(stored.session);
   }
 
@@ -309,6 +342,9 @@ export class DeepCleanSessionController {
       if (!meta) {
         throw new Error(`Candidato não encontrado ou fora da sessão autorizada: ${cid}`);
       }
+      if (meta.candidate.risk === 'protected') {
+        throw new Error('Candidato protegido não é elegível para execução.');
+      }
       if (isForbiddenRootPath(meta.candidate.fullPath) || isForbiddenRootPath(meta.rootAbs)) {
         throw new Error('Candidato bloqueado pela política de diretórios protegidos.');
       }
@@ -326,6 +362,8 @@ export class DeepCleanSessionController {
         expectedMtimeMs: meta.candidate.mtimeMs,
         expectedDev: meta.dev,
         expectedIno: meta.ino,
+        expectedVolumeId: meta.candidate.volumeId,
+        expectedVolumeLetter: meta.candidate.volumeLetter,
         recoveryMode: meta.candidate.recoveryMode
       });
     }
@@ -335,35 +373,110 @@ export class DeepCleanSessionController {
     }
 
     const planId = `dcp-${randomUUID()}`;
+    const planItems: DeepCleanPlanItem[] = targets.map((t) => ({
+      candidateId: t.candidateId,
+      ruleId: t.ruleId,
+      category: t.category,
+      risk: t.risk,
+      fileName: t.fileName,
+      relativePath: t.relativePath,
+      logicalBytes: t.expectedBytes,
+      estimatedReclaimableBytes: t.expectedReclaimableBytes,
+      recoveryMode: t.recoveryMode
+    }));
+
+    // Hash SHA-256 canônico vinculando a confirmação ao identificador e conteúdo exato do plano
+    const canonicalLines = [...targets]
+      .sort((a, b) => a.candidateId.localeCompare(b.candidateId))
+      .map((t) => `${t.candidateId}|${t.ruleId}|${t.risk}|${t.expectedBytes}|${t.expectedMtimeMs}`);
+    const planDigest = createHash('sha256')
+      .update(`${planId}\n${sessionId}\n${canonicalLines.join('\n')}`)
+      .digest('hex');
+
+    // Monta grupos de risco (safe, moderate, advanced) com regras, efeitos esperados e recuperação
+    const allRulesMap = new Map<string, DeepCleanRule>();
+    for (const r of this.catalog) allRulesMap.set(r.id, r);
+    if (this.externalCatalog?.enabled) {
+      for (const r of this.externalCatalog.rules) allRulesMap.set(r.id, r);
+    }
+
+    const riskOrder: Array<'advanced' | 'moderate' | 'safe'> = ['advanced', 'moderate', 'safe'];
+    const riskGroups: DeepCleanPlanRiskGroup[] = [];
+    for (const riskLevel of riskOrder) {
+      const groupItems = planItems.filter((it) => it.risk === riskLevel);
+      if (groupItems.length === 0) continue;
+
+      const ruleDetailsMap = new Map<string, DeepCleanPlanRiskRuleDetail>();
+      for (const it of groupItems) {
+        const existing = ruleDetailsMap.get(it.ruleId);
+        if (existing) {
+          existing.itemCount += 1;
+        } else {
+          const ruleMeta = allRulesMap.get(it.ruleId);
+          ruleDetailsMap.set(it.ruleId, {
+            ruleId: it.ruleId,
+            ruleName: ruleMeta?.name ?? it.ruleId,
+            sideEffects:
+              ruleMeta?.sideEffects ??
+              'Pode exigir reconstrução de cache ou reconfiguração leve do aplicativo.',
+            recoveryMode: ruleMeta?.recoveryMode ?? it.recoveryMode,
+            recoveryNote:
+              ruleMeta?.recoveryNote ??
+              'Recuperável pela Quarentena se executada no modo Quarentena; irreversível se excluído permanentemente.',
+            itemCount: 1
+          });
+        }
+      }
+
+      riskGroups.push({
+        risk: riskLevel,
+        itemCount: groupItems.length,
+        totalLogicalBytes: groupItems.reduce((acc, it) => acc + it.logicalBytes, 0),
+        totalEstimatedReclaimableBytes: groupItems.reduce((acc, it) => acc + it.estimatedReclaimableBytes, 0),
+        rules: Array.from(ruleDetailsMap.values()),
+        items: groupItems
+      });
+    }
+
+    const requiresElevatedRiskConfirmation = riskGroups.some(
+      (g) => g.risk === 'moderate' || g.risk === 'advanced'
+    );
+
     const plan: DeepCleanExecutionPlan = {
       planId,
       sessionId,
+      planDigest,
       createdAt: Date.now(),
       itemCount: targets.length,
       totalLogicalBytes: targets.reduce((acc, t) => acc + t.expectedBytes, 0),
       totalEstimatedReclaimableBytes: targets.reduce((acc, t) => acc + t.expectedReclaimableBytes, 0),
       hasIrreversibleItems: targets.some((t) => t.recoveryMode === 'irreversible-confirm-required'),
+      requiresElevatedRiskConfirmation,
       quarantineEligibleCount: targets.length,
-      items: targets.map((t) => ({
-        candidateId: t.candidateId,
-        ruleId: t.ruleId,
-        category: t.category,
-        risk: t.risk,
-        fileName: t.fileName,
-        relativePath: t.relativePath,
-        logicalBytes: t.expectedBytes,
-        estimatedReclaimableBytes: t.expectedReclaimableBytes,
-        recoveryMode: t.recoveryMode
-      }))
+      riskGroups,
+      items: planItems
     };
 
     this.plans.set(planId, { plan, targets, executed: false, report: null });
-    return { ...plan, items: plan.items.map((i) => ({ ...i })) };
+    return {
+      ...plan,
+      riskGroups: plan.riskGroups.map((g) => ({
+        ...g,
+        rules: g.rules.map((r) => ({ ...r })),
+        items: g.items.map((i) => ({ ...i }))
+      })),
+      items: plan.items.map((i) => ({ ...i }))
+    };
   }
 
   executePlan(
     planId: string,
-    opts: { useQuarantine: boolean; confirmedIrreversible: boolean },
+    opts: {
+      useQuarantine: boolean;
+      confirmedIrreversible: boolean;
+      confirmedElevatedRisk?: boolean;
+      confirmedPlanDigest?: string;
+    },
     onFinished?: (report: DeepCleanExecutionReport) => void
   ): DeepCleanExecutionReport {
     const storedPlan = this.validatePlanForExecution(planId, opts);
@@ -377,7 +490,12 @@ export class DeepCleanSessionController {
 
   async executePlanToCompletion(
     planId: string,
-    opts: { useQuarantine: boolean; confirmedIrreversible: boolean }
+    opts: {
+      useQuarantine: boolean;
+      confirmedIrreversible: boolean;
+      confirmedElevatedRisk?: boolean;
+      confirmedPlanDigest?: string;
+    }
   ): Promise<DeepCleanExecutionReport> {
     const storedPlan = this.validatePlanForExecution(planId, opts);
     storedPlan.executed = true;
@@ -422,7 +540,12 @@ export class DeepCleanSessionController {
 
   private validatePlanForExecution(
     planId: string,
-    opts: { useQuarantine: boolean; confirmedIrreversible: boolean }
+    opts: {
+      useQuarantine: boolean;
+      confirmedIrreversible: boolean;
+      confirmedElevatedRisk?: boolean;
+      confirmedPlanDigest?: string;
+    }
   ): StoredPlan {
     const storedPlan = this.plans.get(planId);
     if (!storedPlan) {
@@ -430,6 +553,18 @@ export class DeepCleanSessionController {
     }
     if (storedPlan.executed) {
       throw new Error('Este plano imutável já foi executado. Crie um novo plano a partir de uma varredura atual.');
+    }
+    if (storedPlan.plan.requiresElevatedRiskConfirmation) {
+      if (opts.confirmedElevatedRisk !== true) {
+        throw new Error(
+          'ELEVATED_RISK_CONFIRMATION_REQUIRED: Este plano contém itens de risco Moderado ou Avançado e exige confirmação adicional explícita.'
+        );
+      }
+      if (!opts.confirmedPlanDigest || opts.confirmedPlanDigest !== storedPlan.plan.planDigest) {
+        throw new Error(
+          'ELEVATED_RISK_DIGEST_MISMATCH: A confirmação de risco não corresponde ao plano revisado. Revise e confirme o plano atual novamente.'
+        );
+      }
     }
     if (!opts.useQuarantine && !opts.confirmedIrreversible) {
       throw new Error('Exclusão permanente exige confirmação separada para ação irreversível.');
@@ -480,6 +615,21 @@ export class DeepCleanSessionController {
   ): Promise<void> {
     const report = storedPlan.report!;
     try {
+      const needsVolumeValidation = storedPlan.targets.some((t) => Boolean(t.expectedVolumeId));
+      let liveById: Map<string, DeepCleanVolumeInfo> | null = null;
+      let liveByLetter: Map<string, DeepCleanVolumeInfo> | null = null;
+
+      if (needsVolumeValidation) {
+        try {
+          const liveVolumes = await this.volumeProvider();
+          liveById = new Map(liveVolumes.map((v) => [v.volumeId, v]));
+          liveByLetter = new Map(liveVolumes.map((v) => [v.letter.toUpperCase(), v]));
+        } catch {
+          liveById = new Map();
+          liveByLetter = new Map();
+        }
+      }
+
       for (let i = 0; i < storedPlan.targets.length; i += 1) {
         const target = storedPlan.targets[i]!;
         if (report.stopAfterCurrent) {
@@ -495,6 +645,64 @@ export class DeepCleanSessionController {
 
         report.items[i] = { ...report.items[i]!, status: 'processing', message: 'Revalidando e processando…' };
         this.emitExecProgress(report);
+
+        // Revalidação de identidade de volume: trata volume removido, indisponível, sem permissão ou letra reaproveitada
+        if (target.expectedVolumeId && liveById && liveByLetter) {
+          const expectedLetter = target.expectedVolumeLetter?.toUpperCase() ?? '';
+          const liveAtLetter = expectedLetter ? liveByLetter.get(expectedLetter) : undefined;
+          const liveByExpectedId = liveById.get(target.expectedVolumeId);
+
+          if (liveAtLetter && liveAtLetter.volumeId !== target.expectedVolumeId) {
+            report.items[i] = {
+              candidateId: target.candidateId,
+              ruleId: target.ruleId,
+              fileName: target.fileName,
+              relativePath: target.relativePath,
+              status: 'skipped-changed',
+              reclaimedBytes: 0,
+              quarantinedBytes: 0,
+              quarantineId: null,
+              message: `Volume na letra ${expectedLetter} foi substituído por outro disco (letra reaproveitada); item ignorado por segurança.`
+            };
+            report.counts.skipped += 1;
+            this.emitExecProgress(report);
+            continue;
+          }
+
+          if (!liveByExpectedId) {
+            report.items[i] = {
+              candidateId: target.candidateId,
+              ruleId: target.ruleId,
+              fileName: target.fileName,
+              relativePath: target.relativePath,
+              status: 'skipped-changed',
+              reclaimedBytes: 0,
+              quarantinedBytes: 0,
+              quarantineId: null,
+              message: `Volume original (${expectedLetter || target.expectedVolumeId}) desconectado ou indisponível; item ignorado por segurança.`
+            };
+            report.counts.skipped += 1;
+            this.emitExecProgress(report);
+            continue;
+          }
+
+          if (!liveByExpectedId.accessible) {
+            report.items[i] = {
+              candidateId: target.candidateId,
+              ruleId: target.ruleId,
+              fileName: target.fileName,
+              relativePath: target.relativePath,
+              status: 'skipped-in-use',
+              reclaimedBytes: 0,
+              quarantinedBytes: 0,
+              quarantineId: null,
+              message: `Volume (${expectedLetter || target.expectedVolumeId}) sem permissão ou indisponível no momento da execução; item ignorado.`
+            };
+            report.counts.skipped += 1;
+            this.emitExecProgress(report);
+            continue;
+          }
+        }
 
         const res = await executeFrozenTarget(storedPlan.plan.planId, target, {
           useQuarantine,
@@ -543,22 +751,127 @@ export class DeepCleanSessionController {
       return { sessionId: req.sessionId, total: 0, offset, limit, items: [] };
     }
 
+    const categorySet =
+      req.categories && req.categories.length > 0
+        ? new Set(req.categories)
+        : req.category
+          ? new Set([req.category])
+          : null;
     const q = req.search?.trim().toLowerCase() ?? '';
     const filtered = stored.candidates.filter((c) => {
-      if (req.category && c.category !== req.category) return false;
+      if (categorySet && !categorySet.has(c.category)) return false;
       if (req.ruleId && c.ruleId !== req.ruleId && !c.matchedRuleIds.includes(req.ruleId)) return false;
       if (req.risk && c.risk !== req.risk) return false;
       if (q && !`${c.fileName} ${c.relativePath} ${c.ruleId} ${c.reason}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
+    const sorted = sortDeepCleanCandidates(
+      filtered,
+      req.sortBy ?? 'size',
+      req.sortDirection ?? 'desc'
+    );
+
     return {
       sessionId: req.sessionId,
-      total: filtered.length,
+      total: sorted.length,
       offset,
       limit,
-      items: filtered.slice(offset, offset + limit).map((i) => ({ ...i }))
+      items: sorted.slice(offset, offset + limit).map((i) => ({ ...i }))
     };
+  }
+
+  /**
+   * Retorna os IDs de todos os itens SEGUROS e elegíveis do resultado atual da sessão
+   * (opcionalmente restrito às categorias informadas). Moderados, avançados e protegidos
+   * ficam fora da seleção em massa.
+   */
+  getEligibleSafeIds(req: DeepCleanEligibleIdsRequest): DeepCleanEligibleIdsResult {
+    const stored = this.sessions.get(req.sessionId);
+    if (!stored) {
+      return {
+        sessionId: req.sessionId,
+        candidateIds: [],
+        totalCount: 0,
+        totalEstimatedReclaimableBytes: 0
+      };
+    }
+
+    const categorySet =
+      req.categories && req.categories.length > 0 ? new Set(req.categories) : null;
+    const candidateIds: string[] = [];
+    let totalEstimatedReclaimableBytes = 0;
+
+    for (const c of stored.candidates) {
+      if (c.risk !== 'safe') continue;
+      if (categorySet && !categorySet.has(c.category)) continue;
+      const meta = stored.candidateMetaById.get(c.candidateId);
+      if (!meta) continue;
+      if (isForbiddenRootPath(meta.candidate.fullPath) || isForbiddenRootPath(meta.rootAbs)) continue;
+      candidateIds.push(c.candidateId);
+      totalEstimatedReclaimableBytes += c.estimatedReclaimableBytes;
+    }
+
+    return {
+      sessionId: req.sessionId,
+      candidateIds,
+      totalCount: candidateIds.length,
+      totalEstimatedReclaimableBytes
+    };
+  }
+
+  /**
+   * Resume a seleção atual por IDs estáveis em toda a sessão, inclusive calculando
+   * quantos itens selecionados estão ocultos pelos filtros ativos na tela.
+   */
+  summarizeSelection(req: DeepCleanSelectionSummaryRequest): DeepCleanSelectionSummary {
+    const empty: DeepCleanSelectionSummary = {
+      sessionId: req.sessionId,
+      selectedCount: 0,
+      selectedEstimatedReclaimableBytes: 0,
+      selectedLogicalBytes: 0,
+      visibleSelectedCount: 0,
+      hiddenSelectedCount: 0,
+      byRisk: { safe: 0, moderate: 0, advanced: 0 }
+    };
+
+    const stored = this.sessions.get(req.sessionId);
+    if (!stored || req.candidateIds.length === 0) return empty;
+
+    const categorySet =
+      req.visibleCategories && req.visibleCategories.length > 0
+        ? new Set(req.visibleCategories)
+        : null;
+    const q = req.visibleSearch?.trim().toLowerCase() ?? '';
+
+    const seen = new Set<string>();
+    for (const cid of req.candidateIds) {
+      if (seen.has(cid)) continue;
+      seen.add(cid);
+      const meta = stored.candidateMetaById.get(cid);
+      if (!meta) continue;
+      const c = meta.candidate;
+      if (c.risk === 'protected') continue;
+
+      empty.selectedCount += 1;
+      empty.selectedEstimatedReclaimableBytes += c.estimatedReclaimableBytes;
+      empty.selectedLogicalBytes += c.logicalBytes;
+      if (c.risk === 'safe') empty.byRisk.safe += 1;
+      else if (c.risk === 'moderate') empty.byRisk.moderate += 1;
+      else if (c.risk === 'advanced') empty.byRisk.advanced += 1;
+
+      const matchesCategory = !categorySet || categorySet.has(c.category);
+      const matchesRisk = !req.visibleRisk || c.risk === req.visibleRisk;
+      const matchesSearch =
+        !q || `${c.fileName} ${c.relativePath} ${c.ruleId} ${c.reason}`.toLowerCase().includes(q);
+
+      if (matchesCategory && matchesRisk && matchesSearch) {
+        empty.visibleSelectedCount += 1;
+      }
+    }
+
+    empty.hiddenSelectedCount = Math.max(0, empty.selectedCount - empty.visibleSelectedCount);
+    return empty;
   }
 
   /**
@@ -648,7 +961,11 @@ export class DeepCleanSessionController {
     return false;
   }
 
-  private async runScanLoop(stored: StoredSession, rules: readonly DeepCleanRule[]): Promise<void> {
+  private async runScanLoop(
+    stored: StoredSession,
+    rules: readonly DeepCleanRule[],
+    requestedVolumeIds?: readonly string[]
+  ): Promise<void> {
     const { session, candidates, abortController } = stored;
     const env = this.envProvider();
     const seenPaths = new Map<string, DeepCleanCandidate>();
@@ -656,6 +973,7 @@ export class DeepCleanSessionController {
     const catMap = new Map<DeepCleanCategoryId, DeepCleanCategorySummary>();
     let lastEmit = Date.now();
     let hadPartialAccess = false;
+    let rulesOutsideSelectedVolumes = 0;
 
     const getCatSummary = (cat: DeepCleanCategoryId): DeepCleanCategorySummary => {
       let s = catMap.get(cat);
@@ -675,6 +993,50 @@ export class DeepCleanSessionController {
     };
 
     try {
+      // Resolve volumes disponíveis e aplica escopo de discos quando volumeIds é informado
+      let allowedVolumeByLetter: Map<string, DeepCleanVolumeInfo> | null = null;
+      const allVolumeByLetter = new Map<string, DeepCleanVolumeInfo>();
+
+      if (requestedVolumeIds && requestedVolumeIds.length > 0) {
+        const liveVolumes = await this.volumeProvider();
+        const liveById = new Map(liveVolumes.map((v) => [v.volumeId, v]));
+        for (const v of liveVolumes) {
+          allVolumeByLetter.set(v.letter.toUpperCase(), v);
+        }
+
+        allowedVolumeByLetter = new Map();
+        const resolvedIds: string[] = [];
+        const resolvedLetters: string[] = [];
+
+        for (const reqId of new Set(requestedVolumeIds)) {
+          const vol = liveById.get(reqId);
+          if (!vol) {
+            session.warnings.push(
+              `Volume "${reqId}" desconectado ou indisponível no momento da varredura; ignorado.`
+            );
+            hadPartialAccess = true;
+            continue;
+          }
+          if (!vol.accessible) {
+            session.warnings.push(
+              `Volume ${vol.letter} inacessível (${vol.statusNote ?? 'sem permissão'}); ignorado.`
+            );
+            hadPartialAccess = true;
+            continue;
+          }
+          allowedVolumeByLetter.set(vol.letter.toUpperCase(), vol);
+          resolvedIds.push(vol.volumeId);
+          resolvedLetters.push(vol.letter.toUpperCase());
+        }
+
+        session.selectedVolumeIds = resolvedIds;
+        session.selectedVolumeLetters = resolvedLetters;
+
+        if (allowedVolumeByLetter.size === 0) {
+          session.warnings.push('Nenhum dos volumes selecionados está acessível para varredura.');
+        }
+      }
+
       for (const rule of rules) {
         if (abortController.signal.aborted) break;
         if (rule.risk === 'protected') continue;
@@ -685,10 +1047,8 @@ export class DeepCleanSessionController {
         const detected = await this.checkDetectConditions(rule, env);
         if (!detected) continue;
 
-        const catSummary = getCatSummary(rule.category);
-        if (!catSummary.ruleIds.includes(rule.id)) {
-          catSummary.ruleIds.push(rule.id);
-        }
+        let ruleHadRootInSelectedVolume = false;
+        let ruleHadRootOutsideSelectedVolume = false;
 
         for (const rootTemplate of rule.allowedRoots) {
           if (abortController.signal.aborted) break;
@@ -698,6 +1058,24 @@ export class DeepCleanSessionController {
             hadPartialAccess = true;
             continue;
           }
+
+          const rootLetter = extractDriveLetterFromPath(expandedRoot);
+          if (allowedVolumeByLetter) {
+            if (!rootLetter || !allowedVolumeByLetter.has(rootLetter)) {
+              ruleHadRootOutsideSelectedVolume = true;
+              continue;
+            }
+          }
+          ruleHadRootInSelectedVolume = true;
+
+          const catSummary = getCatSummary(rule.category);
+          if (!catSummary.ruleIds.includes(rule.id)) {
+            catSummary.ruleIds.push(rule.id);
+          }
+
+          const matchedVolume = rootLetter
+            ? (allowedVolumeByLetter?.get(rootLetter) ?? allVolumeByLetter.get(rootLetter))
+            : undefined;
 
           const res = await enumerateRuleRoot(
             expandedRoot,
@@ -734,7 +1112,6 @@ export class DeepCleanSessionController {
             const canonicalKey = f.fullPath.toLowerCase();
             const existing = seenPaths.get(canonicalKey);
             if (existing) {
-              // Deduplicação de regras sobrepostas: não conta duas vezes
               if (!existing.matchedRuleIds.includes(rule.id)) {
                 existing.matchedRuleIds.push(rule.id);
               }
@@ -742,7 +1119,6 @@ export class DeepCleanSessionController {
               continue;
             }
 
-            // Detecção de hard links (nlink > 1 com mesmo dev:ino)
             let isHardLinkDuplicate = false;
             if (f.nlink > 1n && f.ino > 0n) {
               const inodeKey = `${f.dev.toString()}:${f.ino.toString()}`;
@@ -770,7 +1146,9 @@ export class DeepCleanSessionController {
               isHardLinkDuplicate,
               mtimeMs: f.mtimeMs,
               reason: rule.description,
-              recoveryMode: rule.recoveryMode
+              recoveryMode: rule.recoveryMode,
+              volumeId: matchedVolume?.volumeId,
+              volumeLetter: matchedVolume?.letter ?? rootLetter ?? undefined
             };
 
             seenPaths.set(canonicalKey, candidate);
@@ -792,6 +1170,17 @@ export class DeepCleanSessionController {
 
           if (res.cancelled) break;
         }
+
+        if (!ruleHadRootInSelectedVolume && ruleHadRootOutsideSelectedVolume) {
+          rulesOutsideSelectedVolumes += 1;
+        }
+      }
+
+      session.rulesOutsideSelectedVolumes = rulesOutsideSelectedVolumes;
+      if (rulesOutsideSelectedVolumes > 0 && session.selectedVolumeLetters?.length) {
+        session.warnings.push(
+          `${rulesOutsideSelectedVolumes} regra(s) têm raízes vinculadas ao volume do sistema ou perfil em outro disco e não foram executadas nos volumes selecionados (${session.selectedVolumeLetters.join(', ')}).`
+        );
       }
 
       session.currentCategory = null;

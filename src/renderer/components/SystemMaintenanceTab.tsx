@@ -18,6 +18,7 @@ import {
   Wrench,
   XCircle
 } from 'lucide-react';
+import type { CleanupExecutionPlanPreview } from '@shared/types/management';
 import type {
   MaintenanceEnvironmentInfo,
   MaintenanceOpId,
@@ -110,6 +111,8 @@ export function SystemMaintenanceTab() {
   const [reviewOps, setReviewOps] = useState<MaintenanceOpId[] | null>(null);
   const [confirmTempCleanup, setConfirmTempCleanup] = useState(false);
   const [confirmChkdskFix, setConfirmChkdskFix] = useState(false);
+  const [tempPlan, setTempPlan] = useState<CleanupExecutionPlanPreview | null>(null);
+  const [preparingTempPlan, setPreparingTempPlan] = useState(false);
 
   const [queue, setQueue] = useState<MaintenanceQueueState | null>(null);
   const [starting, setStarting] = useState(false);
@@ -159,31 +162,64 @@ export function SystemMaintenanceTab() {
     });
   };
 
+  const prepareTempPlanFor = async (scopes: TempScopeId[]) => {
+    if (scopes.length === 0) {
+      setTempPlan(null);
+      return;
+    }
+    setPreparingTempPlan(true);
+    setError(null);
+    try {
+      const plan = await window.coreshift.maintenance.prepareTempPlan({
+        scanId: env?.tempScanId,
+        tempScopes: scopes
+      });
+      setTempPlan(plan);
+    } catch (err) {
+      setTempPlan(null);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreparingTempPlan(false);
+    }
+  };
+
   const toggleTempScope = (scope: TempScopeId) => {
     if (isRunning) return;
+    setConfirmTempCleanup(false);
+    setTempPlan(null);
     setTempScopes((prev) => {
       const next = new Set(prev);
       if (next.has(scope)) next.delete(scope);
       else next.add(scope);
+      if (reviewOps?.includes('clean-temp')) {
+        void prepareTempPlanFor(Array.from(next));
+      }
       return next;
     });
   };
 
   const loadFullMaintenancePreset = () => {
     if (isRunning) return;
+    const allScopes: TempScopeId[] = ['user-temp', 'windows-temp'];
     setSelectedOps(new Set(OPERATION_CARDS.map((o) => o.id)));
-    setTempScopes(new Set(['user-temp', 'windows-temp']));
+    setTempScopes(new Set(allScopes));
     setCreateRestorePoint(true);
     setConfirmTempCleanup(false);
     setConfirmChkdskFix(false);
+    setTempPlan(null);
     setReviewOps(OPERATION_CARDS.map((o) => o.id));
+    void prepareTempPlanFor(allScopes);
   };
 
   const openReviewFor = (ops: MaintenanceOpId[]) => {
     if (ops.length === 0 || isRunning) return;
     setConfirmTempCleanup(false);
     setConfirmChkdskFix(false);
+    setTempPlan(null);
     setReviewOps(ops);
+    if (ops.includes('clean-temp')) {
+      void prepareTempPlanFor(Array.from(tempScopes));
+    }
   };
 
   const handleCopyConfig = async () => {
@@ -220,6 +256,7 @@ export function SystemMaintenanceTab() {
         operations: ops,
         createRestorePoint,
         tempScopes: ops.includes('clean-temp') ? Array.from(tempScopes) : [],
+        tempPlanId: ops.includes('clean-temp') ? tempPlan?.planId : undefined,
         confirmed: true,
         confirmTempCleanup: ops.includes('clean-temp') ? confirmTempCleanup : undefined,
         confirmChkdskFix: ops.includes('chkdsk-fix') ? confirmChkdskFix : undefined,
@@ -228,6 +265,7 @@ export function SystemMaintenanceTab() {
       setQueue(state);
       if (state.running || state.restorePoint.status !== 'failed') {
         setReviewOps(null);
+        setTempPlan(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -262,7 +300,7 @@ export function SystemMaintenanceTab() {
   const reviewNeedsChkdskConfirm = Boolean(reviewOps?.includes('chkdsk-fix'));
   const canConfirmReview =
     Boolean(reviewOps && reviewOps.length > 0) &&
-    (!reviewNeedsTempConfirm || (confirmTempCleanup && tempScopes.size > 0)) &&
+    (!reviewNeedsTempConfirm || (confirmTempCleanup && tempScopes.size > 0 && Boolean(tempPlan) && !preparingTempPlan)) &&
     (!reviewNeedsChkdskConfirm || confirmChkdskFix);
 
   const restorePointPaused =
@@ -431,11 +469,17 @@ export function SystemMaintenanceTab() {
               <input
                 type="checkbox"
                 checked={confirmTempCleanup}
+                disabled={preparingTempPlan || !tempPlan}
                 onChange={(e) => setConfirmTempCleanup(e.target.checked)}
                 className="mt-0.5 accent-[var(--accent)]"
               />
               <span>
-                <strong>Confirmação específica (limpeza de temporários):</strong> confirmo a remoção dos itens listados nos escopos selecionados ({Array.from(tempScopes).join(', ') || 'nenhum'}). Pontos de restauração não recuperam arquivos temporários excluídos.
+                <strong>Confirmação específica (limpeza de temporários):</strong>{' '}
+                {preparingTempPlan
+                  ? 'Preparando plano imutável de prévia…'
+                  : tempPlan
+                    ? `confirmo a remoção exclusiva dos ${tempPlan.fileCount} arquivo(s) (${formatBytes(tempPlan.totalBytes)}) congelados na prévia dos escopos selecionados (${Array.from(tempScopes).join(', ')}). Arquivos fora da prévia, novos, alterados ou atrás de junções permanecem intactos; pontos de restauração não recuperam arquivos temporários excluídos.`
+                    : 'selecione ao menos um escopo para gerar a prévia imutável.'}
               </span>
             </label>
           )}

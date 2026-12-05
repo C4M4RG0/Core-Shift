@@ -14,6 +14,7 @@ import type {
   AppCategory,
   CleanupCategoryId,
   CleanupExecuteReport,
+  CleanupExecutionPlanPreview,
   CleanupScanReport,
   InstalledAppEntry,
   ProcessEntry,
@@ -756,7 +757,8 @@ export function CleanupPage() {
   const [scan, setScan] = useState<CleanupScanReport | null>(null);
   const [selected, setSelected] = useState<Set<CleanupCategoryId>>(new Set());
   const [scanning, setScanning] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [preparingPlan, setPreparingPlan] = useState(false);
+  const [preparedPlan, setPreparedPlan] = useState<CleanupExecutionPlanPreview | null>(null);
   const [executing, setExecuting] = useState(false);
   const [execReport, setExecReport] = useState<CleanupExecuteReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -764,7 +766,7 @@ export function CleanupPage() {
   const runScan = async () => {
     setScanning(true);
     setError(null);
-    setConfirming(false);
+    setPreparedPlan(null);
     try {
       const rep = await window.coreshift.management.scanCleanup();
       setScan(rep);
@@ -780,7 +782,7 @@ export function CleanupPage() {
   }, []);
 
   const toggle = (id: CleanupCategoryId) => {
-    setConfirming(false);
+    setPreparedPlan(null);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -793,14 +795,31 @@ export function CleanupPage() {
     .filter((c) => selected.has(c.id))
     .reduce((acc, c) => acc + c.reclaimableBytes, 0);
 
+  const handlePreparePlan = async () => {
+    if (selected.size === 0 || !scan) return;
+    setPreparingPlan(true);
+    setError(null);
+    try {
+      const plan = await window.coreshift.management.prepareCleanupPlan({
+        scanId: scan.scanId,
+        categories: Array.from(selected)
+      });
+      setPreparedPlan(plan);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreparingPlan(false);
+    }
+  };
+
   const handleExecute = async () => {
-    if (selected.size === 0) return;
+    if (!preparedPlan) return;
     setExecuting(true);
     setError(null);
     try {
-      const rep = await window.coreshift.management.executeCleanup(Array.from(selected));
+      const rep = await window.coreshift.management.executeCleanupPlan(preparedPlan.planId);
       setExecReport(rep);
-      setConfirming(false);
+      setPreparedPlan(null);
       setSelected(new Set());
       await runScan();
     } catch (err) {
@@ -887,13 +906,13 @@ export function CleanupPage() {
           </button>
           <button
             type="button"
-            disabled={selected.size === 0 || executing}
-            onClick={() => setConfirming(true)}
+            disabled={selected.size === 0 || executing || preparingPlan || !scan}
+            onClick={() => void handlePreparePlan()}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-40"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Limpar selecionados ({formatBytes(selectedBytes)})
+            {preparingPlan ? 'Congelando prévia…' : `Limpar selecionados (${formatBytes(selectedBytes)})`}
           </button>
         </div>
       </div>
@@ -906,15 +925,18 @@ export function CleanupPage() {
         </div>
       )}
 
-      {confirming && (
+      {preparedPlan && (
         <div className="card p-4 border-[var(--warn)]/60 space-y-2.5 text-xs">
           <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" />
-            Confirmar exclusão permanente de arquivos temporários ({formatBytes(selectedBytes)})
+            Confirmar exclusão permanente do plano imutável ({preparedPlan.fileCount} arquivo(s) ·{' '}
+            {formatBytes(preparedPlan.totalBytes)})
           </div>
           <p className="text-[var(--text-secondary)]">
-            Os arquivos das {selected.size} categoria(s) selecionada(s) serão removidos permanentemente. Arquivos em uso
-            pelo Windows serão ignorados com segurança.
+            Apenas os {preparedPlan.fileCount} arquivo(s) efetivamente identificados na prévia das{' '}
+            {preparedPlan.categories.length} categoria(s) selecionada(s) serão removidos após revalidação de identidade,
+            volume e caminho. Pastas só são removidas se estiverem comprovadamente vazias; arquivos novos, alterados,
+            bloqueados ou atrás de junções/links permanecem intactos.
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -927,7 +949,7 @@ export function CleanupPage() {
             </button>
             <button
               type="button"
-              onClick={() => setConfirming(false)}
+              onClick={() => setPreparedPlan(null)}
               className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
             >
               Cancelar
