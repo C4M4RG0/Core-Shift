@@ -63,6 +63,7 @@ import type {
 } from '@shared/types/maintenance';
 import type { GpuDriversStatusReport, GpuInstallJobState } from '@shared/types/gpu-drivers';
 import type {
+  DriverBackupRecord,
   DriverQueueStartRequest,
   DriverQueueState,
   DriversCenterScanReport
@@ -515,6 +516,14 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterUnignoreVersion, { deviceId, offerId })),
     openOfferUrl: (deviceId: string, offerId: string): Promise<{ opened: boolean; url: string }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterOpenOfferUrl, { deviceId, offerId })),
+    listBackups: (): Promise<DriverBackupRecord[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterListBackups)),
+    openBackup: (backupId: string): Promise<{ opened: boolean; path: string | null }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterOpenBackup, { backupId })),
+    removeBackup: (
+      backupId: string
+    ): Promise<{ removed: boolean; record: DriverBackupRecord | null; message: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterRemoveBackup, { backupId, confirmed: true })),
     onQueueChanged: (handler: (state: DriverQueueState) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, state: DriverQueueState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.driversCenterQueueChanged, listener);

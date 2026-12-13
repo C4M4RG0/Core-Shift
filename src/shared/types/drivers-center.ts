@@ -180,6 +180,9 @@ export type DriverOfferKind = 'device-driver' | 'config-app' | 'web-configurator
 
 export type DriverOfferDelivery = 'assisted-inf' | 'assisted-exe' | 'manual-link' | 'web-link';
 
+export type DriverSignatureTrustMode = 'vendor' | 'whql' | 'vendor-or-whql';
+export type DriverAppliedTrustType = 'vendor' | 'whql' | 'rejected';
+
 export type DriverPackageActionLabel = 'Instalar' | 'Atualizar' | 'Atualizado' | 'Consultar página oficial' | 'Abrir configurador oficial';
 
 export interface DriverOffer {
@@ -193,6 +196,8 @@ export interface DriverOffer {
   downloadUrl: string | null;
   expectedPublisher: string | null;
   expectedSha256: string | null;
+  /** Modo de confiança de assinatura aceito para esta oferta (padrão estrito: 'vendor'). */
+  signatureTrustMode?: DriverSignatureTrustMode;
   installerArgs: string[];
   currentVersion: string | null;
   proposedVersion: string | null;
@@ -306,6 +311,8 @@ export interface DriverQueueItemState {
   backupDetail: string | null;
   /** Hash SHA-256 calculado na verificação e revalidado imediatamente antes da execução. */
   verifiedSha256?: string | null;
+  /** Tipo de confiança efetivamente aplicado na verificação da assinatura (vendor | whql | rejected). */
+  appliedTrustType?: DriverAppliedTrustType | null;
   status: DriverQueueItemStatus;
   progressPct: number | null;
   message: string | null;
@@ -328,4 +335,24 @@ export interface DriverQueueStartRequest {
   selections: Array<{ deviceId: string; offerId: string }>;
   createRestorePoint: boolean;
   confirmed: true;
+}
+
+export interface DriverBackupRecord {
+  backupId: string;
+  runId: string;
+  deviceId: string;
+  instanceId: string;
+  deviceName: string;
+  infName: string;
+  backupPath: string;
+  createdAt: number;
+  sizeBytes: number;
+  /** True quando este é o único ponto de recuperação disponível para o dispositivo. */
+  isOnlyRecoveryPoint: boolean;
+}
+
+export interface DriverBackupMigrationResult {
+  migratedCount: number;
+  skippedExistingCount: number;
+  errors: string[];
 }

@@ -608,6 +608,7 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         downloadUrl: matchedLocalPkg.downloadUrl,
         expectedPublisher: matchedLocalPkg.expectedPublisher,
         expectedSha256: matchedLocalPkg.expectedSha256,
+        signatureTrustMode: matchedLocalPkg.signatureTrustMode,
         requiresReboot: matchedLocalPkg.requiresReboot
       });
     }
@@ -672,6 +673,7 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
         downloadUrl: cand.downloadUrl,
         expectedPublisher: cand.expectedPublisher,
         expectedSha256: cand.expectedSha256,
+        signatureTrustMode: cand.signatureTrustMode,
         installerArgs: [],
         currentVersion: dev.driverVersion,
         proposedVersion: cand.version,

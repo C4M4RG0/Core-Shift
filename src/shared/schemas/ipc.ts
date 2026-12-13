@@ -654,3 +654,16 @@ export const driversCenterDeviceOfferArgsSchema = z
     offerId: driverIdSchema
   })
   .strict();
+
+export const driversCenterBackupIdArgsSchema = z
+  .object({
+    backupId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)
+  })
+  .strict();
+
+export const driversCenterRemoveBackupArgsSchema = z
+  .object({
+    backupId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();

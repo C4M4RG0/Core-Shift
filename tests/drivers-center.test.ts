@@ -8,7 +8,10 @@ import {
   type DriversCenterAdapters
 } from '@core/drivers-center/drivers-center-service';
 import { buildZipBuffer } from '@core/drivers-center/inf-package';
-import type { MotherboardComponentPackage } from '@core/drivers-center/motherboard-catalog';
+import {
+  MOTHERBOARD_COMPONENT_CATALOG,
+  type MotherboardComponentPackage
+} from '@core/drivers-center/motherboard-catalog';
 import type {
   ComputerPlatformIdentity,
   PnpDeviceRaw,
@@ -27,6 +30,16 @@ function makeDb(): CoreDatabase {
   const dir = makeTempDir('coreshift-drv-db-');
   return new CoreDatabase(join(dir, 'test.sqlite'));
 }
+
+const TEST_ASSISTED_CATALOG: MotherboardComponentPackage[] = MOTHERBOARD_COMPONENT_CATALOG.map((pkg) =>
+  pkg.offerId === 'intel-wifi-ax210-ax211-inf'
+    ? {
+        ...pkg,
+        delivery: 'assisted-inf',
+        downloadUrl: 'https://downloadmirror.intel.com/test/WiFi-23.80.0.zip'
+      }
+    : pkg
+);
 
 const CUSTOM_DESKTOP: ComputerPlatformIdentity = {
   computerManufacturer: 'System manufacturer',
@@ -160,7 +173,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
       companionApps: []
     };
 
-    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, TEST_ASSISTED_CATALOG);
     const rep = await svc.scan();
 
     expect(rep.peripherals.length).toBe(1);
@@ -185,7 +198,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
       companionApps: []
     };
 
-    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, TEST_ASSISTED_CATALOG);
     const rep1 = await svc.scan();
 
     expect(rep1.peripherals[0]?.status).toBe('model-unconfirmed');
@@ -267,7 +280,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
       companionApps: []
     };
 
-    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, TEST_ASSISTED_CATALOG);
     const rep = await svc.scan();
 
     expect(rep.motherboard[0]?.status).toBe('incompatible-candidate');
@@ -311,7 +324,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
       companionApps: []
     };
 
-    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, TEST_ASSISTED_CATALOG);
     const rep = await svc.scan();
 
     const intelWifi = rep.motherboard.find((d) => d.hardwareIdSummary.includes('VEN_8086'));
@@ -357,7 +370,10 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
           installCalled = true;
           return { exitCode: 0, stdout: '', stderr: '', rebootRequired: false, keptByWindows: false };
         }
-      })
+      }),
+      undefined,
+      undefined,
+      TEST_ASSISTED_CATALOG
     );
 
     const rep = await svc.scan();
@@ -407,7 +423,10 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
             keptByWindows: true
           };
         }
-      })
+      }),
+      undefined,
+      undefined,
+      TEST_ASSISTED_CATALOG
     );
 
     const rep = await svc.scan();
@@ -459,7 +478,10 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
             keptByWindows: false
           };
         }
-      })
+      }),
+      undefined,
+      undefined,
+      TEST_ASSISTED_CATALOG
     );
 
     const rep1 = await svc.scan();
@@ -500,7 +522,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
       companionApps: []
     };
 
-    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, TEST_ASSISTED_CATALOG);
     const rep1 = await svc.scan();
     const dev = rep1.motherboard[0]!;
     const offerId = dev.offers[0]!.offerId;
@@ -556,7 +578,7 @@ describe('Central de Drivers — Periféricos e Placa-mãe', () => {
       companionApps: []
     };
 
-    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload));
+    const svc = new DriversCenterService(db, makeBaseAdapters(() => payload), undefined, undefined, TEST_ASSISTED_CATALOG);
     const rep = await svc.scan();
 
     const aula = rep.peripherals.find((p) => p.displayName === 'AULA F75');

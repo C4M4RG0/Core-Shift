@@ -11,6 +11,7 @@ import {
   extractZipSafely,
   parseInfCatalogFileDirective
 } from '@core/drivers-center/inf-package';
+import type { MotherboardComponentPackage } from '@core/drivers-center/motherboard-catalog';
 import { evaluateAuthenticodeSignature } from '@core/security/authenticode';
 import { computeFileSha256 } from '@core/security/verified-staging';
 import { CoreDatabase } from '@core/storage/database';
@@ -127,7 +128,35 @@ describe('Etapa 3 — Entrega assisted-inf (extração segura .zip, diretiva Cat
       async openExternalUrl() {}
     };
 
-    const svc = new DriversCenterService(db, adapters);
+    const testCatalog: MotherboardComponentPackage[] = [
+      {
+        offerId: 'intel-wifi-ax210-ax211-inf',
+        category: 'wifi',
+        title: 'Intel Wireless Wi-Fi Driver (Test Fixture)',
+        ven: '8086',
+        devs: ['2725'],
+        sourceLabel: 'Intel Oficial',
+        sourceUrl: 'https://www.intel.com/content/www/us/en/download/19351/intel-wireless-wi-fi-drivers-for-windows-10-and-windows-11.html',
+        delivery: 'assisted-inf',
+        downloadUrl: 'https://downloadmirror.intel.com/test/WiFi-23.80.0.zip',
+        expectedPublisher: 'Intel Corporation',
+        expectedSha256: null,
+        proposedVersion: '23.80.0.7',
+        minWindowsBuild: 19041,
+        supportedArch: ['x64'],
+        requiresReboot: false
+      }
+    ];
+
+    const svc = new DriversCenterService(
+      db,
+      adapters,
+      undefined,
+      undefined,
+      testCatalog,
+      undefined,
+      join(dbDir, 'drivers-backup')
+    );
     const report = await svc.scan();
     const dev = report.motherboard[0]!;
     const offer = dev.offers[0]!;

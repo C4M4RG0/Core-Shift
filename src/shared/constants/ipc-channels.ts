@@ -134,7 +134,10 @@ export const IPC_INVOKE = {
   driversCenterExportLog: 'drivers-center:export-log',
   driversCenterIgnoreVersion: 'drivers-center:ignore-version',
   driversCenterUnignoreVersion: 'drivers-center:unignore-version',
-  driversCenterOpenOfferUrl: 'drivers-center:open-offer-url'
+  driversCenterOpenOfferUrl: 'drivers-center:open-offer-url',
+  driversCenterListBackups: 'drivers-center:list-backups',
+  driversCenterOpenBackup: 'drivers-center:open-backup',
+  driversCenterRemoveBackup: 'drivers-center:remove-backup'
 } as const;
 
 export const IPC_EVENTS = {

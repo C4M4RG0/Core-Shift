@@ -435,6 +435,14 @@ async function scanDirectoryFrozen(
     const entries = await readdir(toExtendedWindowsPath(currentDir), { withFileTypes: true });
     for (const entry of entries) {
       if (depth === 0 && fileFilter && !fileFilter(entry.name)) continue;
+      // Defesa em profundidade: nunca toca pastas/arquivos temporários do próprio CoreShift
+      if (
+        depth === 0 &&
+        (categoryId === 'user-temp' || categoryId === 'windows-temp') &&
+        /^coreshift(?:$|-)/i.test(entry.name)
+      ) {
+        continue;
+      }
 
       const full = stripExtendedPrefix(resolve(currentDir, entry.name));
       if (isForbiddenRootPath(full) || !isPathInsideRoot(cleanRoot, full)) continue;

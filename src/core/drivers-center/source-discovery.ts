@@ -41,6 +41,7 @@ export interface ExternalDriverCandidate {
   downloadUrl: string | null;
   expectedPublisher: string | null;
   expectedSha256: string | null;
+  signatureTrustMode?: 'vendor' | 'whql' | 'vendor-or-whql';
   requiresReboot: boolean;
 }
 

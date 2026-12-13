@@ -1,5 +1,11 @@
 import { runScriptJson } from './powershell';
 
+export type SignatureTrustMode = 'vendor' | 'whql' | 'vendor-or-whql';
+export type AppliedSignatureTrust = 'vendor' | 'whql' | 'rejected';
+
+export const WHQL_EXPECTED_CN = 'Microsoft Windows Hardware Compatibility Publisher';
+export const WHQL_EXPECTED_O = 'Microsoft Corporation';
+
 export interface RawAuthenticodePayload {
   status: string;
   signerSubject: string | null;
@@ -11,10 +17,21 @@ export interface AuthenticodeEvaluationResult {
   valid: boolean;
   status: string;
   signerSubject: string | null;
+  commonName?: string | null;
   organization: string | null;
   thumbprint: string | null;
   issuer: string | null;
+  appliedTrustType?: AppliedSignatureTrust;
   reason: string;
+}
+
+export interface PackageSignatureTrustOptions {
+  /** Tipo de confiança aceito pela oferta (padrão estrito: 'vendor'). */
+  trustMode?: SignatureTrustMode;
+  /** True quando o pacote .zip foi validado contra um expectedSha256 fixado na oferta. */
+  hasPinnedSha256Match?: boolean;
+  /** Valor resolvido da diretiva Provider na seção [Version] do INF (com resolução de [Strings]). */
+  infProvider?: string | null;
 }
 
 /**
@@ -130,17 +147,31 @@ export function extractOrganizationFromDn(dn: string | null | undefined): string
 }
 
 /**
- * Função pura compartilhada para avaliar assinatura Authenticode.
- * Aceita SOMENTE quando:
- * 1. status === 'Valid';
- * 2. Subject está presente e não vazio;
- * 3. O atributo `O=` (Organization) é exatamente igual ao publicador esperado
- *    (case-insensitive, após trim). `CN=` nunca substitui `O=`.
+ * Extrai estritamente o atributo `CN=` (Common Name) do Distinguished Name.
  */
-export function evaluateAuthenticodeSignature(
+export function extractCommonNameFromDn(dn: string | null | undefined): string | null {
+  if (!dn || typeof dn !== 'string' || dn.trim().length === 0) return null;
+  const attrs = parseDistinguishedName(dn);
+  const cnValues = attrs.get('CN');
+  if (!cnValues || cnValues.length === 0) return null;
+  const firstNonEmpty = cnValues.find((v) => v.trim().length > 0);
+  return firstNonEmpty ? firstNonEmpty.trim() : null;
+}
+
+/**
+ * Avalia assinatura Authenticode modelando explicitamente:
+ * - `vendor`: status === 'Valid' e `O=` exato do fabricante (`CN=` nunca substitui `O=`);
+ * - `whql`: status === 'Valid', `CN=Microsoft Windows Hardware Compatibility Publisher` e
+ *   `O=Microsoft Corporation` exatos, exigindo ainda evidência ligada ao pacote
+ *   (`hasPinnedSha256Match` ou `infProvider` igual ao fabricante esperado);
+ * - `vendor-or-whql`: aceita `vendor` ou `whql` (sempre respeitando as exigências de cada modo).
+ */
+export function evaluatePackageSignatureTrust(
   payload: RawAuthenticodePayload,
-  expectedPublisher: string
+  expectedPublisher: string,
+  opts?: PackageSignatureTrustOptions
 ): AuthenticodeEvaluationResult {
+  const trustMode: SignatureTrustMode = opts?.trustMode ?? 'vendor';
   const status = typeof payload.status === 'string' && payload.status.trim() ? payload.status.trim() : 'UnknownError';
   const signerSubject =
     typeof payload.signerSubject === 'string' && payload.signerSubject.trim().length > 0
@@ -157,105 +188,138 @@ export function evaluateAuthenticodeSignature(
   const expected = expectedPublisher.trim();
 
   const organization = extractOrganizationFromDn(signerSubject);
+  const commonName = extractCommonNameFromDn(signerSubject);
 
-  if (status !== 'Valid') {
-    return {
-      valid: false,
-      status,
-      signerSubject,
-      organization,
-      thumbprint,
-      issuer,
-      reason: `Assinatura Authenticode com status inválido (${status}).`
-    };
-  }
-
-  if (!signerSubject) {
-    return {
-      valid: false,
-      status,
-      signerSubject: null,
-      organization: null,
-      thumbprint,
-      issuer,
-      reason: 'Certificado do assinante sem campo Subject.'
-    };
-  }
-
-  if (!expected) {
-    return {
-      valid: false,
-      status,
-      signerSubject,
-      organization,
-      thumbprint,
-      issuer,
-      reason: 'Publicador esperado não informado para validação.'
-    };
-  }
-
-  if (!organization) {
-    return {
-      valid: false,
-      status,
-      signerSubject,
-      organization: null,
-      thumbprint,
-      issuer,
-      reason: 'Subject do certificado não contém atributo O= (Organization) válido.'
-    };
-  }
-
-  if (organization.toLowerCase() !== expected.toLowerCase()) {
-    return {
-      valid: false,
-      status,
-      signerSubject,
-      organization,
-      thumbprint,
-      issuer,
-      reason: `Publicador O="${organization}" diverge do esperado "${expected}".`
-    };
-  }
-
-  return {
-    valid: true,
+  const reject = (reason: string): AuthenticodeEvaluationResult => ({
+    valid: false,
     status,
     signerSubject,
+    commonName,
     organization,
     thumbprint,
     issuer,
-    reason: `Assinatura Valid confirmada para O="${organization}".`
-  };
+    appliedTrustType: 'rejected',
+    reason
+  });
+
+  if (status !== 'Valid') {
+    return reject(`Assinatura Authenticode com status inválido (${status}).`);
+  }
+  if (!signerSubject) {
+    return reject('Certificado do assinante sem campo Subject.');
+  }
+  if (!expected) {
+    return reject('Publicador esperado não informado para validação.');
+  }
+  if (!organization) {
+    return reject('Subject do certificado não contém atributo O= (Organization) válido.');
+  }
+
+  // 1. Verifica confiança direta do fabricante (O= exato)
+  if (trustMode === 'vendor' || trustMode === 'vendor-or-whql') {
+    if (organization.toLowerCase() === expected.toLowerCase()) {
+      return {
+        valid: true,
+        status,
+        signerSubject,
+        commonName,
+        organization,
+        thumbprint,
+        issuer,
+        appliedTrustType: 'vendor',
+        reason: `Assinatura Valid confirmada pelo fabricante O="${organization}".`
+      };
+    }
+    if (trustMode === 'vendor') {
+      return reject(`Publicador O="${organization}" diverge do esperado "${expected}".`);
+    }
+  }
+
+  // 2. Verifica confiança WHQL (somente quando a oferta declara trustMode 'whql' ou 'vendor-or-whql')
+  if (trustMode === 'whql' || trustMode === 'vendor-or-whql') {
+    const isWhqlOrg = organization.toLowerCase() === WHQL_EXPECTED_O.toLowerCase();
+    const isWhqlCn = Boolean(commonName && commonName.toLowerCase() === WHQL_EXPECTED_CN.toLowerCase());
+
+    if (!isWhqlOrg || !isWhqlCn) {
+      return reject(
+        `Assinatura não corresponde ao certificado WHQL da Microsoft (esperado CN="${WHQL_EXPECTED_CN}" e O="${WHQL_EXPECTED_O}"; obtido CN="${commonName ?? 'ausente'}", O="${organization}").`
+      );
+    }
+
+    // WHQL comprova homologação, mas não identifica o fabricante: exige evidência ligada ao pacote
+    const hasPinnedHash = opts?.hasPinnedSha256Match === true;
+    const rawProvider = typeof opts?.infProvider === 'string' ? opts.infProvider.trim() : '';
+    const hasProvider = rawProvider.length > 0;
+    const providerMatches = hasProvider && rawProvider.toLowerCase() === expected.toLowerCase();
+
+    if (hasProvider && !providerMatches) {
+      return reject(
+        `Assinatura WHQL válida, mas Provider do INF ("${rawProvider}") diverge do fabricante esperado ("${expected}").`
+      );
+    }
+
+    if (!hasPinnedHash && !providerMatches) {
+      return reject(
+        `Assinatura WHQL requer evidência do fabricante ligada ao pacote (expectedSha256 fixado ou Provider do INF igual a "${expected}").`
+      );
+    }
+
+    return {
+      valid: true,
+      status,
+      signerSubject,
+      commonName,
+      organization,
+      thumbprint,
+      issuer,
+      appliedTrustType: 'whql',
+      reason: `Assinatura WHQL Valid confirmada (${WHQL_EXPECTED_CN}) com vínculo ao fabricante "${expected}" (${hasPinnedHash && providerMatches ? 'SHA-256 + INF Provider' : hasPinnedHash ? 'SHA-256 fixado' : 'INF Provider'}).`
+    };
+  }
+
+  return reject(`Publicador O="${organization}" diverge do esperado "${expected}".`);
+}
+
+/**
+ * Função pura compartilhada para avaliar assinatura Authenticode (modo estrito do fabricante).
+ */
+export function evaluateAuthenticodeSignature(
+  payload: RawAuthenticodePayload,
+  expectedPublisher: string
+): AuthenticodeEvaluationResult {
+  return evaluatePackageSignatureTrust(payload, expectedPublisher, { trustMode: 'vendor' });
 }
 
 /**
  * Executa o script PowerShell somente leitura `verify-signature.ps1` (sem shell, argumentos em vetor)
- * e avalia o resultado com `evaluateAuthenticodeSignature`.
+ * e avalia o resultado com `evaluatePackageSignatureTrust`.
  */
 export async function verifyFileAuthenticode(
   filePath: string,
-  expectedPublisher: string
+  expectedPublisher: string,
+  opts?: PackageSignatureTrustOptions
 ): Promise<AuthenticodeEvaluationResult> {
   const res = await runScriptJson<RawAuthenticodePayload>(
     'verify-signature',
     { FilePath: filePath },
     20000
   );
-  return evaluateAuthenticodeSignature(res, expectedPublisher);
+  return evaluatePackageSignatureTrust(res, expectedPublisher, opts);
 }
 
 /**
- * Formata resumo de auditoria da assinatura (thumbprint e emissor) para gravação no histórico.
+ * Formata resumo de auditoria da assinatura (tipo de confiança, thumbprint e emissor) para o histórico/log.
  */
 export function formatSignatureAuditNote(sig: {
   valid: boolean;
   status: string;
   thumbprint?: string | null;
   issuer?: string | null;
+  appliedTrustType?: AppliedSignatureTrust;
 }): string {
   const verdict = sig.valid ? 'aceita' : 'rejeitada';
+  const trust = sig.appliedTrustType ?? (sig.valid ? 'vendor' : 'rejected');
   const thumb = sig.thumbprint && sig.thumbprint.trim() ? sig.thumbprint.trim() : 'indisponível';
   const issuer = sig.issuer && sig.issuer.trim() ? sig.issuer.trim() : 'indisponível';
-  return `Assinatura ${verdict} [status=${sig.status}; thumbprint=${thumb}; emissor=${issuer}]`;
+  return `Assinatura ${verdict} [confiança=${trust}; status=${sig.status}; thumbprint=${thumb}; emissor=${issuer}]`;
 }

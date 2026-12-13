@@ -34,9 +34,11 @@ import {
   deepCleanSessionIdArgsSchema,
   deepCleanWindowsOfficialRunArgsSchema,
   detectArgsSchema,
+  driversCenterBackupIdArgsSchema,
   driversCenterConfirmBoardRevisionArgsSchema,
   driversCenterConfirmModelArgsSchema,
   driversCenterDeviceOfferArgsSchema,
+  driversCenterRemoveBackupArgsSchema,
   driversCenterScanArgsSchema,
   driversCenterStartArgsSchema,
   emptyArgsSchema,
@@ -897,5 +899,17 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   );
   handle(IPC_INVOKE.driversCenterOpenOfferUrl, driversCenterDeviceOfferArgsSchema, ({ deviceId, offerId }) =>
     deps.driversCenter.openOfferUrl(deviceId, offerId)
+  );
+  handle(IPC_INVOKE.driversCenterListBackups, emptyArgsSchema, () => deps.driversCenter.listBackups());
+  handle(IPC_INVOKE.driversCenterOpenBackup, driversCenterBackupIdArgsSchema, async ({ backupId }) => {
+    const rec = deps.driversCenter.getBackupRecord(backupId);
+    if (!rec) return { opened: false, path: null };
+    const err = await shell.openPath(rec.backupPath);
+    return { opened: err === '', path: rec.backupPath };
+  });
+  handle(
+    IPC_INVOKE.driversCenterRemoveBackup,
+    driversCenterRemoveBackupArgsSchema,
+    ({ backupId, confirmed }) => deps.driversCenter.removeBackup(backupId, confirmed)
   );
 }

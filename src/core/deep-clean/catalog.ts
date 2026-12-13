@@ -13,7 +13,8 @@ export const DEEP_CLEAN_INITIAL_CATALOG: readonly DeepCleanRule[] = [
   {
     id: 'core.temp.user',
     name: 'Temporários do usuário (%TEMP%)',
-    description: 'Arquivos temporários gerados por instaladores e aplicativos na pasta temporária do usuário atual.',
+    description:
+      'Arquivos temporários com mais de 24 horas gerados por instaladores e aplicativos na pasta temporária do usuário atual.',
     category: 'windows-temp',
     origin: 'coreshift-native',
     license: 'CoreShift-Internal',
@@ -23,11 +24,12 @@ export const DEEP_CLEAN_INITIAL_CATALOG: readonly DeepCleanRule[] = [
     compatibility: { os: ['win10', 'win11'], minBuild: 19041 },
     allowedRoots: ['%TEMP%'],
     includePatterns: ['**'],
-    excludePatterns: ['coreshift/**'],
-    minAgeHours: 0,
+    excludePatterns: ['coreshift/**', 'coreshift-*/**', 'coreshift-*'],
+    minAgeHours: 24,
     requiresAdmin: false,
     risk: 'safe',
-    sideEffects: 'Arquivos em uso são ignorados; arquivos recém-criados (<24h) podem pertencer a instaladores ativos.',
+    sideEffects:
+      'Arquivos em uso e arquivos criados nas últimas 24 horas são preservados automaticamente para não interferir em instaladores ativos.',
     recoveryMode: 'irreversible-confirm-required',
     recoveryNote: 'Arquivos temporários descartáveis não são recuperados após exclusão.',
     maxDepth: 10
@@ -45,7 +47,7 @@ export const DEEP_CLEAN_INITIAL_CATALOG: readonly DeepCleanRule[] = [
     compatibility: { os: ['win10', 'win11'], minBuild: 19041 },
     allowedRoots: ['%SystemRoot%\\Temp'],
     includePatterns: ['**'],
-    excludePatterns: [],
+    excludePatterns: ['coreshift/**', 'coreshift-*/**', 'coreshift-*'],
     minAgeHours: 24,
     requiresAdmin: true,
     risk: 'safe',

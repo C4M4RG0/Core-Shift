@@ -2,6 +2,7 @@ import type {
   ComputerPlatformIdentity,
   DriverDeviceStatus,
   DriverOffer,
+  DriverSignatureTrustMode,
   IgnoredDriverVersionRecord,
   MotherboardComponentCategory,
   PnpDeviceRaw,
@@ -27,6 +28,8 @@ export interface MotherboardComponentPackage {
   downloadUrl: string | null;
   expectedPublisher: string | null;
   expectedSha256: string | null;
+  /** Modo de confiança de assinatura aceito (padrão estrito: 'vendor'). */
+  signatureTrustMode?: DriverSignatureTrustMode;
   installerArgs?: string[];
   proposedVersion: string;
   minWindowsBuild: number;
@@ -49,10 +52,12 @@ export const MOTHERBOARD_COMPONENT_CATALOG: readonly MotherboardComponentPackage
     blockOnOemPlatform: true,
     sourceLabel: 'Intel (Oficial — Placa-mãe avulsa)',
     sourceUrl: 'https://www.intel.com/content/www/us/en/download/19351/intel-wireless-wi-fi-drivers-for-windows-10-and-windows-11.html',
-    delivery: 'assisted-inf',
-    downloadUrl: 'https://downloadmirror.intel.com/834966/WiFi-23.80.0-Driver64-Win10-Win11.zip',
+    // Rebaixado para consulta manual em 2026-12-13: link direto downloadmirror.intel.com/834966 retornou HTTP 403 Forbidden.
+    delivery: 'manual-link',
+    downloadUrl: null,
     expectedPublisher: 'Intel Corporation',
     expectedSha256: null,
+    signatureTrustMode: 'vendor-or-whql',
     proposedVersion: '23.80.0.7',
     minWindowsBuild: 19041,
     supportedArch: ['x64'],
@@ -138,10 +143,12 @@ export const MOTHERBOARD_COMPONENT_CATALOG: readonly MotherboardComponentPackage
     blockOnOemPlatform: true,
     sourceLabel: 'Intel (Oficial — Placa-mãe avulsa)',
     sourceUrl: 'https://www.intel.com/content/www/us/en/download/15084/intel-ethernet-adapter-complete-driver-pack.html',
-    delivery: 'assisted-inf',
-    downloadUrl: 'https://downloadmirror.intel.com/834967/Intel-Ethernet-29.3.zip',
+    // Rebaixado para consulta manual em 2026-12-13: link direto downloadmirror.intel.com/834967 retornou HTTP 403 Forbidden.
+    delivery: 'manual-link',
+    downloadUrl: null,
     expectedPublisher: 'Intel Corporation',
     expectedSha256: null,
+    signatureTrustMode: 'vendor-or-whql',
     proposedVersion: '2.1.4.3',
     minWindowsBuild: 19041,
     supportedArch: ['x64'],
@@ -158,10 +165,12 @@ export const MOTHERBOARD_COMPONENT_CATALOG: readonly MotherboardComponentPackage
     blockOnOemPlatform: true,
     sourceLabel: 'Intel (Oficial — Placa-mãe avulsa)',
     sourceUrl: 'https://www.intel.com/content/www/us/en/download/18649/intel-wireless-bluetooth-drivers-for-windows-10-and-windows-11.html',
-    delivery: 'assisted-inf',
-    downloadUrl: 'https://downloadmirror.intel.com/834968/BT-23.80.0-64UWD-Win10-Win11.zip',
+    // Rebaixado para consulta manual em 2026-12-13: link direto downloadmirror.intel.com/834968 retornou HTTP 403 Forbidden.
+    delivery: 'manual-link',
+    downloadUrl: null,
     expectedPublisher: 'Intel Corporation',
     expectedSha256: null,
+    signatureTrustMode: 'vendor-or-whql',
     proposedVersion: '23.80.0.3',
     minWindowsBuild: 19041,
     supportedArch: ['x64'],

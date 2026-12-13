@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-13  
-> **Versão atual**: `1.8.2` (22/22 módulos ativos + Deep Clean completo + validação estrita de assinatura Authenticode `O=` em Drivers)  
+> **Versão atual**: `1.8.3` (22/22 módulos ativos + Deep Clean completo + validação estrita Authenticode + backup persistente de drivers fora de `%TEMP%`)  
 > **Schema SQLite**: versão `9` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -36,7 +36,7 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
   - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas*, aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7), área **Drivers** (*Periféricos* e *Placa-mãe e componentes*, `src/core/drivers-center/`, `pnp-devices.ps1`, `pnputil` sem shell e SQLite v8) e identidade visual em 2 níveis com resolução segura de ícones e metadados nas 4 telas de aplicativos (`AppListItemCard.tsx`, `app-icon-resolver.ts`, `apps-list.ps1`).
-  - **Testes automatizados**: 201 testes passando em 46 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes). Documentação completa em `docs/DRIVERS-COVERAGE-MATRIX.md`, `docs/DEBLOAT-COVERAGE.md` (v1.7.0), `docs/DEEP-CLEAN-AUDIT.md`, `docs/DEEP-CLEAN-PLAN.md`, `docs/DEEP-CLEAN-DRIVERS-BOUNDARY.md` e `docs/CODE-SIGNING-WINDOWS.md` (v1.8.2 Etapas 1–4: validação exata de `O=` na assinatura Authenticode, garantia anti-TOCTOU SHA-256 pré-execução, entrega `assisted-inf` com extração `.zip` + verificação de `.cat` e padronização de releases).
+  - **Testes automatizados**: 207 testes passando em 48 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes). Documentação completa em `docs/DRIVERS-COVERAGE-MATRIX.md`, `docs/DEBLOAT-COVERAGE.md` (v1.7.0), `docs/DEEP-CLEAN-AUDIT.md`, `docs/DEEP-CLEAN-PLAN.md`, `docs/DEEP-CLEAN-DRIVERS-BOUNDARY.md` e `docs/CODE-SIGNING-WINDOWS.md` (v1.8.3 Etapas 1–2: backup persistente de drivers em `userData/drivers-backup`, exclusões `coreshift-*` + `minAgeHours: 24` na Limpeza, confiança explícita Fabricante vs WHQL em `.cat` e rebaixamento dos links Intel 403 para consulta manual).
 
 ## 2. Limitações conhecidas da v0.1.0
 

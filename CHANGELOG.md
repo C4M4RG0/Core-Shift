@@ -3,6 +3,21 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.8.3] - 2026-12-13
+
+### Corrigido
+- **Validação de Catálogos `.cat` WHQL — Etapa 2 (Modelagem explícita Fabricante vs WHQL e rebaixamento de links Intel 403)** (`src/core/security/authenticode.ts`, `src/core/drivers-center/inf-package.ts`, `src/core/drivers-center/motherboard-catalog.ts`, `src/core/drivers-center/drivers-center-service.ts`, `tests/whql-catalog-trust-etapa2.test.ts`):
+  - Evidenciado em teste HTTP direto que os 3 links `downloadmirror.intel.com` do catálogo (`834966`, `834967`, `834968`) retornam `403 Forbidden`; rebaixados para **Consulta manual disponível** (`delivery: 'manual-link'`, `downloadUrl: null`) preservando as páginas oficiais da Intel.
+  - Modelados explicitamente os tipos de confiança de assinatura por oferta (`signatureTrustMode`: `'vendor'`, `'whql'`, `'vendor-or-whql'`, padrão estrito `'vendor'`):
+    - **Fabricante (`vendor`)**: `Status === 'Valid'` e `O=` exato do fabricante.
+    - **WHQL (`whql`)**: `Status === 'Valid'`, `CN=Microsoft Windows Hardware Compatibility Publisher` e `O=Microsoft Corporation` exatos, exigindo evidência do fabricante ligada ao pacote (`expectedSha256` fixado ou diretiva `Provider` do INF resolvida via `[Strings]`). `O=Microsoft Corporation` com qualquer outro `CN` é rejeitado.
+  - Tipo de confiança efetivamente aplicado (`appliedTrustType`: `vendor`, `whql` ou `rejected`) registrado no item da fila, log e histórico de operações (**207 testes em 48 suítes**).
+- **Proteção do Backup de Drivers — Etapa 1 (Backup persistente fora de `%TEMP%`, migração, retenção e defesa em profundidade na Limpeza)** (`src/core/drivers-center/driver-backup-manager.ts`, `src/core/drivers-center/drivers-center-service.ts`, `src/main/main.ts`, `src/core/deep-clean/catalog.ts`, `src/core/windows-mgmt/cleanup-manager.ts`, `src/renderer/pages/DriversPage.tsx`, `tests/driver-backup-protection-etapa1.test.ts`):
+  - Backups de drivers movidos de `%TEMP%\coreshift-drivers-backup` para pasta persistente dentro de `app.getPath('userData')` (`drivers-backup/<runId>/<deviceId-sanitizado>`), fora de todas as raízes do Deep Clean, Limpeza Assistida e Manutenção, com sanitização segura de `deviceId` (tratando `\`, `&` e caracteres inválidos) e preservação do ID original no histórico.
+  - Migração automática na primeira execução de backups legados em `%TEMP%\coreshift-drivers-backup` sem sobrescrever pastas já existentes.
+  - Política explícita de retenção (máx. 3 por dispositivo / 90 dias) que **nunca** remove automaticamente o único ponto de recuperação de um dispositivo, além de painel **Backups de drivers** na Central de Drivers para abrir a pasta e remover com confirmação (`drivers-center:list-backups`, `drivers-center:open-backup`, `drivers-center:remove-backup`).
+  - Defesa em profundidade: exclusões `coreshift-*/**` e `coreshift-*` adicionadas a `core.temp.user`, `core.temp.windows` e `CleanupManager`; `core.temp.user` alinhada com `minAgeHours: 24` para corresponder à proteção de instaladores ativos (<24h) descrita na regra (**204 testes em 47 suítes**).
+
 ## [1.8.2] - 2026-12-13
 
 ### Alterado

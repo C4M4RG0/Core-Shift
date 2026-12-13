@@ -8,6 +8,7 @@ import {
   ExternalLink,
   EyeOff,
   Filter,
+  FolderOpen,
   Globe,
   HardDrive,
   HelpCircle,
@@ -17,12 +18,14 @@ import {
   RotateCcw,
   ShieldCheck,
   Square,
+  Trash2,
   Usb,
   Wifi,
   XCircle
 } from 'lucide-react';
 import type {
   DriverAreaTab,
+  DriverBackupRecord,
   DriverDeviceStatus,
   DriverOfferKind,
   DriverQueueItemStatus,
@@ -100,8 +103,19 @@ export function DriversPage() {
   const [reviewing, setReviewing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [queue, setQueue] = useState<DriverQueueState | null>(null);
+  const [backups, setBackups] = useState<DriverBackupRecord[]>([]);
+  const [showBackups, setShowBackups] = useState(false);
+  const [confirmRemoveBackupId, setConfirmRemoveBackupId] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const loadBackups = async () => {
+    try {
+      setBackups(await window.coreshift.driversCenter.listBackups());
+    } catch {
+      // ignore
+    }
+  };
 
   const wasRunningRef = useRef(false);
 
@@ -291,8 +305,108 @@ export function DriversPage() {
     }
   };
 
+  const handleOpenBackup = async (backupId: string) => {
+    try {
+      await window.coreshift.driversCenter.openBackup(backupId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRemoveBackup = async (backupId: string) => {
+    try {
+      const res = await window.coreshift.driversCenter.removeBackup(backupId);
+      setConfirmRemoveBackupId(null);
+      if (res.removed) {
+        setExportMsg(res.message);
+        await loadBackups();
+      } else {
+        setError(res.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto">
+      {/* Painel de Backups persistentes de drivers (fora de %TEMP%) */}
+      {showBackups && (
+        <div className="card p-4 space-y-2.5 text-xs border-[var(--accent)]/40">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="font-semibold text-sm flex items-center gap-2">
+              <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
+              Backups persistentes de drivers ({backups.length})
+            </div>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Armazenados fora de %TEMP% (protegidos contra a Limpeza). Retenção automática preserva sempre o único ponto de recuperação.
+            </span>
+          </div>
+          {backups.length === 0 ? (
+            <div className="text-[var(--text-muted)] py-2">Nenhum backup de driver exportado até o momento.</div>
+          ) : (
+            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+              {backups.map((b) => (
+                <div
+                  key={b.backupId}
+                  className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-[var(--text-primary)]">{b.deviceName}</span>
+                      <span className="text-[10.5px] mono-num text-[var(--text-muted)]">{b.infName}</span>
+                      {b.isOnlyRecoveryPoint && (
+                        <span className="px-1.5 py-0.2 rounded bg-[var(--bg-surface)] text-[var(--warn)] text-[10px]">
+                          Único ponto de recuperação
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10.5px] mono-num text-[var(--text-muted)] break-all">{b.backupPath}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenBackup(b.backupId)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] cursor-pointer"
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                      Abrir pasta
+                    </button>
+                    {confirmRemoveBackupId === b.backupId ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveBackup(b.backupId)}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
+                        >
+                          Confirmar remoção
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveBackupId(null)}
+                          className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemoveBackupId(b.backupId)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--danger)] text-[var(--danger)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Remover
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Cabeçalho e identidade do computador */}
       <div className="card p-4 space-y-3 text-xs">
         <div className="flex items-start justify-between flex-wrap gap-3">
@@ -307,6 +421,18 @@ export function DriversPage() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showBackups;
+                setShowBackups(next);
+                if (next) void loadBackups();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Backups de drivers ({backups.length})
+            </button>
             <button
               type="button"
               onClick={() => setRoute('gpu')}

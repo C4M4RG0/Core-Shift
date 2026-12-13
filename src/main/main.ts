@@ -297,7 +297,10 @@ app.whenReady().then(() => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_EVENTS.driversCenterQueueChanged, state);
       }
-    }
+    },
+    undefined,
+    undefined,
+    join(userData, 'drivers-backup')
   );
   const supportBundle = new SupportBundleService(
     () => ({

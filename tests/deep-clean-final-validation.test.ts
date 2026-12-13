@@ -56,13 +56,16 @@ describe('Deep Clean — Etapa 6 (Validação final integrada, fronteira Drivers
     const db = new CoreDatabase(path.join(dbDir, 'bench.sqlite'));
     const qMgr = new QuarantineManager(db, qDir);
 
-    // Gera 300 arquivos (incluindo 20 pares de duplicados de 2 KB)
+    // Gera 300 arquivos com mais de 48h (compatível com minAgeHours: 24 da regra core.temp.user)
+    const oldTime = new Date(Date.now() - 48 * 60 * 60 * 1000);
     const dupBuf = Buffer.alloc(2048, 0x33);
     for (let i = 0; i < 300; i += 1) {
       const sub = path.join(tempRoot, `bucket_${i % 10}`);
       fs.mkdirSync(sub, { recursive: true });
       const payload = i < 40 ? dupBuf : Buffer.alloc(512 + (i % 128), i % 255);
-      fs.writeFileSync(path.join(sub, `item_${i}.tmp`), payload);
+      const fp = path.join(sub, `item_${i}.tmp`);
+      fs.writeFileSync(fp, payload);
+      fs.utimesSync(fp, oldTime, oldTime);
     }
 
     const memBefore = process.memoryUsage().heapUsed;

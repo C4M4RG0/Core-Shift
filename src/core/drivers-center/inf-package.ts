@@ -24,6 +24,8 @@ export interface ResolvedInfPackage {
   infPath: string;
   catPath: string;
   catalogFileName: string;
+  /** Valor resolvido da diretiva `Provider` na seção `[Version]` do INF (incluindo `[Strings]`). */
+  provider: string | null;
   extractedFiles: string[];
 }
 
@@ -177,6 +179,62 @@ function findEndOfCentralDirectory(buf: Buffer): number {
   return -1;
 }
 
+function decodeInfText(rawContent: Buffer | string): string {
+  if (typeof rawContent === 'string') return rawContent;
+  if (rawContent.length >= 2 && rawContent[0] === 0xff && rawContent[1] === 0xfe) {
+    return rawContent.subarray(2).toString('utf16le');
+  }
+  if (rawContent.length >= 3 && rawContent[0] === 0xef && rawContent[1] === 0xbb && rawContent[2] === 0xbf) {
+    return rawContent.subarray(3).toString('utf8');
+  }
+  return rawContent.toString('utf8');
+}
+
+/**
+ * Extrai a diretiva `Provider` da seção `[Version]` de um arquivo `.inf`,
+ * resolvendo tokens `%Chave%` declarados na seção `[Strings]`.
+ */
+export function parseInfProvider(rawContent: Buffer | string): string | null {
+  const text = decodeInfText(rawContent);
+  const lines = text.split(/\r?\n/);
+  let currentSection = '';
+  let rawProvider: string | null = null;
+  const stringsMap = new Map<string, string>();
+
+  for (const rawLine of lines) {
+    const line = stripInfComment(rawLine).trim();
+    if (!line) continue;
+
+    const sectionMatch = /^\[([^\]]+)\]$/.exec(line);
+    if (sectionMatch) {
+      currentSection = sectionMatch[1]!.trim().toLowerCase();
+      continue;
+    }
+
+    const eqIdx = line.indexOf('=');
+    if (eqIdx < 1) continue;
+    const key = line.slice(0, eqIdx).trim().toLowerCase();
+    let val = line.slice(eqIdx + 1).trim();
+    if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+      val = val.slice(1, -1).trim();
+    }
+
+    if (currentSection === 'version' && key === 'provider' && val.length > 0 && rawProvider === null) {
+      rawProvider = val;
+    } else if (currentSection === 'strings' && val.length > 0) {
+      stringsMap.set(key, val);
+    }
+  }
+
+  if (!rawProvider) return null;
+  const tokenMatch = /^%([^%]+)%$/.exec(rawProvider);
+  if (tokenMatch) {
+    const resolved = stringsMap.get(tokenMatch[1]!.trim().toLowerCase());
+    return resolved && resolved.trim().length > 0 ? resolved.trim() : null;
+  }
+  return rawProvider;
+}
+
 /**
  * Lê um arquivo .inf (UTF-8 ou UTF-16LE com/sem BOM) e extrai o nome do catálogo
  * declarado pela diretiva `CatalogFile` / `CatalogFile.NTamd64` / `CatalogFile.NT` na seção `[Version]`.
@@ -185,16 +243,7 @@ export function parseInfCatalogFileDirective(
   rawContent: Buffer | string,
   arch: 'x64' | 'arm64' = 'x64'
 ): string | null {
-  let text: string;
-  if (typeof rawContent === 'string') {
-    text = rawContent;
-  } else if (rawContent.length >= 2 && rawContent[0] === 0xff && rawContent[1] === 0xfe) {
-    text = rawContent.subarray(2).toString('utf16le');
-  } else if (rawContent.length >= 3 && rawContent[0] === 0xef && rawContent[1] === 0xbb && rawContent[2] === 0xbf) {
-    text = rawContent.subarray(3).toString('utf8');
-  } else {
-    text = rawContent.toString('utf8');
-  }
+  const text = decodeInfText(rawContent);
 
   const lines = text.split(/\r?\n/);
   let inVersionSection = false;
@@ -303,6 +352,7 @@ export async function resolveExtractedInfAndCatalog(
         infPath,
         catPath: candidateCat,
         catalogFileName,
+        provider: parseInfProvider(raw),
         extractedFiles: [...extractedFiles]
       };
     }

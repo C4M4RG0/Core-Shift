@@ -6,7 +6,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   formatSignatureAuditNote,
-  verifyFileAuthenticode
+  verifyFileAuthenticode,
+  type AppliedSignatureTrust,
+  type PackageSignatureTrustOptions
 } from '@core/security/authenticode';
 import {
   cleanupStagingDir,
@@ -20,6 +22,8 @@ import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
+  DriverBackupMigrationResult,
+  DriverBackupRecord,
   DriverOffer,
   DriverQueueItemState,
   DriverQueueStartRequest,
@@ -29,6 +33,7 @@ import type {
   PnpScanRawPayload,
   ResolvedDriverDevice
 } from '@shared/types/drivers-center';
+import { DriverBackupManager } from './driver-backup-manager';
 import {
   extractZipSafely,
   resolveExtractedInfAndCatalog,
@@ -84,6 +89,7 @@ export interface DriverSignatureCheck {
   thumbprint?: string | null;
   issuer?: string | null;
   organization?: string | null;
+  appliedTrustType?: AppliedSignatureTrust;
   reason?: string;
 }
 
@@ -109,7 +115,11 @@ export interface DriversCenterAdapters {
     onProgress?: (pct: number | null) => void
   ): Promise<void>;
   computeSha256(filePath: string): Promise<string>;
-  verifySignature(filePath: string, expectedPublisher: string): Promise<DriverSignatureCheck>;
+  verifySignature(
+    filePath: string,
+    expectedPublisher: string,
+    opts?: PackageSignatureTrustOptions
+  ): Promise<DriverSignatureCheck>;
   exportCurrentDriver(infName: string, destDir: string): Promise<DriverBackupExportResult>;
   installInfDriver(infPath: string): Promise<PnpUtilInstallResult>;
   runOfficialInstaller(filePath: string, args: readonly string[]): Promise<{ exitCode: number }>;
@@ -189,8 +199,8 @@ export function createDefaultDriversCenterAdapters(
       return computeFileSha256(filePath);
     },
 
-    async verifySignature(filePath, expectedPublisher) {
-      return verifyFileAuthenticode(filePath, expectedPublisher);
+    async verifySignature(filePath, expectedPublisher, opts) {
+      return verifyFileAuthenticode(filePath, expectedPublisher, opts);
     },
 
     async exportCurrentDriver(infName, destDir) {
@@ -291,6 +301,7 @@ export class DriversCenterService {
     items: []
   };
   private activeRunPromise: Promise<void> | null = null;
+  private readonly backupManager: DriverBackupManager;
 
   constructor(
     private readonly db: CoreDatabase,
@@ -298,8 +309,51 @@ export class DriversCenterService {
     private readonly logger?: AppLogger,
     private readonly onQueueChanged?: (state: DriverQueueState) => void,
     private readonly motherboardCatalog: readonly MotherboardComponentPackage[] = MOTHERBOARD_COMPONENT_CATALOG,
-    private readonly discoveryProvider: DriverDiscoveryProvider = new DefaultDriverDiscoveryProvider()
-  ) {}
+    private readonly discoveryProvider: DriverDiscoveryProvider = new DefaultDriverDiscoveryProvider(),
+    backupBaseDir?: string,
+    legacyBackupTempDir?: string
+  ) {
+    this.backupManager = new DriverBackupManager(backupBaseDir, logger, legacyBackupTempDir);
+    // Migra backups legados de %TEMP%\coreshift-drivers-backup na primeira execução (sem sobrescrever)
+    this.backupManager.migrateLegacyTempBackups();
+  }
+
+  getBackupBaseDir(): string {
+    return this.backupManager.getBaseDir();
+  }
+
+  migrateLegacyBackups(force = false): DriverBackupMigrationResult {
+    return this.backupManager.migrateLegacyTempBackups(force);
+  }
+
+  listBackups(): DriverBackupRecord[] {
+    return this.backupManager.listBackups();
+  }
+
+  getBackupRecord(backupId: string): DriverBackupRecord | null {
+    return this.backupManager.getBackupById(backupId);
+  }
+
+  removeBackup(
+    backupId: string,
+    confirmed: true
+  ): { removed: boolean; record: DriverBackupRecord | null; message: string } {
+    const res = this.backupManager.removeBackup(backupId, confirmed);
+    if (res.removed && res.record) {
+      try {
+        this.db.recordOperation({
+          id: `op-drv-bkp-rm-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+          ts: Date.now(),
+          kind: 'apply',
+          optimizationIds: [res.record.deviceId],
+          summary: `Backup de driver removido (${res.record.deviceName}; instanceId=${res.record.instanceId}; inf=${res.record.infName})`
+        });
+      } catch {
+        // ignore
+      }
+    }
+    return res;
+  }
 
   cancelDiscovery(): { canceled: boolean } {
     if (this.activeDiscoveryAbort) {
@@ -615,7 +669,7 @@ export class DriversCenterService {
     }
 
     const stagingDir = await createRestrictedStagingDir('coreshift-drv');
-    const backupRoot = path.join(os.tmpdir(), 'coreshift-drivers-backup', this.queue.runId ?? 'run');
+    const runId = this.queue.runId ?? `drv-${Date.now()}`;
 
     try {
       for (let idx = 0; idx < pairs.length; idx++) {
@@ -705,14 +759,30 @@ export class DriversCenterService {
             signatureTargetPath = resolvedInfPkg.catPath;
           }
 
-          const sig = await this.adapters.verifySignature(signatureTargetPath, offer.expectedPublisher);
-          sigAudit = formatSignatureAuditNote(sig);
+          const hasPinnedSha256Match = Boolean(
+            offer.expectedSha256 && verifiedSha256 === offer.expectedSha256.trim().toLowerCase()
+          );
+          const trustOpts: PackageSignatureTrustOptions = {
+            trustMode: offer.signatureTrustMode ?? 'vendor',
+            hasPinnedSha256Match,
+            infProvider: resolvedInfPkg?.provider ?? null
+          };
+
+          const sig = await this.adapters.verifySignature(
+            signatureTargetPath,
+            offer.expectedPublisher,
+            trustOpts
+          );
+          const appliedTrust: AppliedSignatureTrust =
+            sig.appliedTrustType ?? (sig.valid ? 'vendor' : 'rejected');
+          item.appliedTrustType = appliedTrust;
+          sigAudit = formatSignatureAuditNote({ ...sig, appliedTrustType: appliedTrust });
           if (!sig.valid) {
             item.status = 'failed';
             item.fallbackManualUrl = offer.sourceUrl;
             item.message = isInfPackage
-              ? `Assinatura digital do catálogo (${resolvedInfPkg?.catalogFileName ?? '.cat'}) inválida ou publicador divergente (status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`
-              : `Assinatura digital inválida ou publicador divergente (status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`;
+              ? `Assinatura digital do catálogo (${resolvedInfPkg?.catalogFileName ?? '.cat'}) rejeitada (confiança=${appliedTrust}; status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). ${sig.reason ?? ''} Execução bloqueada; consulte a página oficial.`
+              : `Assinatura digital inválida ou publicador divergente (confiança=${appliedTrust}; status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`;
             item.finishedAt = Date.now();
             this.recordHistory(item, sigAudit);
             this.emitChange();
@@ -731,11 +801,25 @@ export class DriversCenterService {
             this.emitChange();
 
             if (dev.driverInfName) {
-              const backupDir = path.join(backupRoot, dev.deviceId);
+              const backupDir = this.backupManager.resolveBackupTargetDir(runId, dev.deviceId);
               const exp = await this.adapters.exportCurrentDriver(dev.driverInfName, backupDir);
               item.backupExported = exp.exported;
               item.backupPath = exp.backupPath;
               item.backupDetail = exp.detail;
+              if (exp.exported && exp.backupPath && this.backupManager.isManagedBackupPath(exp.backupPath)) {
+                try {
+                  await this.backupManager.recordBackupMetadata(exp.backupPath, {
+                    runId,
+                    deviceId: dev.deviceId,
+                    instanceId: dev.instanceId,
+                    deviceName: dev.displayName,
+                    infName: dev.driverInfName
+                  });
+                  this.backupManager.enforceRetention();
+                } catch {
+                  // Não interrompe a instalação caso a gravação de metadados auxiliares falhe
+                }
+              }
             } else {
               item.backupExported = false;
               item.backupDetail = 'Nenhum INF anterior associado ao dispositivo; reversão não aplicável.';
@@ -880,14 +964,18 @@ export class DriversCenterService {
   private recordHistory(item: DriverQueueItemState, sigAudit?: string | null): void {
     const ts = Date.now();
     const auditSuffix = sigAudit ? ` | ${sigAudit}` : '';
-    this.logger?.info('drivers-center', `${item.deviceName} (${item.offerId}): ${item.status}${auditSuffix}`);
+    const backupSuffix = item.backupPath ? ` | backup=${item.backupPath}` : '';
+    this.logger?.info(
+      'drivers-center',
+      `${item.deviceName} (deviceId=${item.deviceId}; instanceId=${item.instanceId}; offer=${item.offerId}): ${item.status}${backupSuffix}${auditSuffix}`
+    );
     try {
       this.db.recordOperation({
         id: `op-drv-${ts}-${crypto.randomBytes(3).toString('hex')}`,
         ts,
         kind: 'apply',
-        optimizationIds: [item.offerId],
-        summary: `Drivers (${item.deviceName}): ${item.status}${item.message ? ` — ${item.message.slice(0, 180)}` : ''}${auditSuffix}`
+        optimizationIds: [item.offerId, item.deviceId],
+        summary: `Drivers (${item.deviceName} [${item.instanceId}]): ${item.status}${item.message ? ` — ${item.message.slice(0, 180)}` : ''}${backupSuffix}${auditSuffix}`
       });
     } catch {
       // ignore
