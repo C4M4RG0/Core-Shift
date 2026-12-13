@@ -5,6 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { HardwareCollector } from '@core/hardware/collector';
+import {
+  formatSignatureAuditNote,
+  verifyFileAuthenticode
+} from '@core/security/authenticode';
+import {
+  cleanupStagingDir,
+  computeFileSha256,
+  createRestrictedStagingDir,
+  FILE_TAMPERED_REASON,
+  verifySha256BeforeExecution
+} from '@core/security/verified-staging';
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
@@ -27,6 +38,10 @@ export interface SignatureVerificationResult {
   valid: boolean;
   status: string;
   signerSubject: string | null;
+  thumbprint?: string | null;
+  issuer?: string | null;
+  organization?: string | null;
+  reason?: string;
 }
 
 export interface GpuInstallerAdapters {
@@ -36,6 +51,7 @@ export interface GpuInstallerAdapters {
     destPath: string,
     onProgress?: (pct: number | null) => void
   ): Promise<void>;
+  computeSha256?(filePath: string): Promise<string>;
   verifySignature(filePath: string, expectedPublisher: string): Promise<SignatureVerificationResult>;
   runInteractiveInstaller(filePath: string, args: readonly string[]): Promise<{ exitCode: number }>;
   openExternalUrl(url: string): Promise<void>;
@@ -74,16 +90,12 @@ export function createDefaultGpuAdapters(
       await downloadWithValidatedRedirects(url, destPath, 5, onProgress);
     },
 
+    computeSha256(filePath) {
+      return computeFileSha256(filePath);
+    },
+
     async verifySignature(filePath, expectedPublisher) {
-      const res = await runScriptJson<{ status: string; signerSubject: string | null }>(
-        'verify-signature',
-        { FilePath: filePath },
-        20000
-      );
-      const valid =
-        res.status === 'Valid' &&
-        Boolean(res.signerSubject && res.signerSubject.toLowerCase().includes(expectedPublisher.toLowerCase()));
-      return { valid, status: res.status, signerSubject: res.signerSubject };
+      return verifyFileAuthenticode(filePath, expectedPublisher);
     },
 
     runInteractiveInstaller(filePath, args) {
@@ -320,12 +332,16 @@ export class GpuDriversService {
     gpuReport: GpuAdapterDriverReport,
     pkg: OfficialPackageDescriptor
   ): Promise<void> {
-    const tempFile = path.join(
-      os.tmpdir(),
-      `coreshift-gpu-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.exe`
-    );
+    let stagingDir: string | null = null;
+    let sigAudit: string | null = null;
 
     try {
+      stagingDir = await createRestrictedStagingDir('coreshift-gpu');
+      const tempFile = path.join(stagingDir, 'installer.exe');
+      const computeSha = this.adapters.computeSha256
+        ? (p: string) => this.adapters.computeSha256!(p)
+        : computeFileSha256;
+
       // 1. Download oficial validado
       if (!pkg.downloadUrl || !isOfficialGpuDownloadUrl(pkg.downloadUrl)) {
         throw new Error('URL de download fora da allowlist oficial.');
@@ -337,7 +353,7 @@ export class GpuDriversService {
         }
       });
 
-      // 2. Verificação de integridade (SHA-256 + Authenticode + publicador esperado)
+      // 2. Verificação de integridade (SHA-256 sempre calculado + Authenticode + publicador esperado)
       this.job = {
         ...this.job,
         status: 'verifying',
@@ -346,23 +362,33 @@ export class GpuDriversService {
       };
       this.emitJob();
 
-      if (pkg.expectedSha256) {
-        const actualSha = crypto.createHash('sha256').update(fs.readFileSync(tempFile)).digest('hex');
-        if (actualSha.toLowerCase() !== pkg.expectedSha256.toLowerCase()) {
-          throw new Error(
-            `SHA256_MISMATCH: Hash SHA-256 divergente do publicado pelo fabricante. Use a página oficial.`
-          );
-        }
+      const verifiedSha256 = (await computeSha(tempFile)).trim().toLowerCase();
+      this.job = { ...this.job, verifiedSha256 };
+      this.emitJob();
+
+      if (pkg.expectedSha256 && verifiedSha256 !== pkg.expectedSha256.trim().toLowerCase()) {
+        throw new Error(
+          'SHA256_MISMATCH: Hash SHA-256 divergente do publicado pelo fabricante. Use a página oficial.'
+        );
       }
 
       const sig = await this.adapters.verifySignature(tempFile, pkg.expectedPublisher);
+      sigAudit = formatSignatureAuditNote(sig);
       if (!sig.valid) {
         throw new Error(
           `SIGNATURE_INVALID: Assinatura Authenticode inválida ou publicador divergente (status=${sig.status}, assinante=${sig.signerSubject ?? 'nenhum'}). Use a página oficial.`
         );
       }
 
-      // 3. Execução interativa do instalador oficial
+      // 3. Revalidação anti-TOCTOU de SHA-256 imediatamente antes de executar o instalador
+      const preExecCheck = await verifySha256BeforeExecution(tempFile, verifiedSha256, computeSha);
+      if (!preExecCheck.ok) {
+        throw new Error(
+          `FILE_TAMPERED: Execução bloqueada (${FILE_TAMPERED_REASON}). Use a página oficial.`
+        );
+      }
+
+      // 4. Execução interativa do instalador oficial
       this.job = {
         ...this.job,
         status: 'installer-opened',
@@ -395,7 +421,7 @@ export class GpuDriversService {
             'Reinicialização necessária para concluir a atualização. O CoreShift verificará automaticamente a nova versão na próxima abertura.',
           finishedAt: Date.now()
         };
-        this.recordHistory(gpuReport, pkg, 'reboot-required', this.job.message ?? '');
+        this.recordHistory(gpuReport, pkg, 'reboot-required', this.job.message ?? '', sigAudit);
         this.emitJob();
         return;
       }
@@ -421,7 +447,7 @@ export class GpuDriversService {
           message: `Atualização confirmada para ${gpuReport.name}.`,
           finishedAt: Date.now()
         };
-        this.recordHistory(gpuReport, pkg, 'confirmed', this.job.message ?? '');
+        this.recordHistory(gpuReport, pkg, 'confirmed', this.job.message ?? '', sigAudit);
       } else if (execRes.exitCode === 0) {
         this.job = {
           ...this.job,
@@ -430,7 +456,7 @@ export class GpuDriversService {
             'O instalador encerrou com código 0, mas a nova versão ainda não foi detectada. Caso tenha optado por reiniciar depois, reabra o CoreShift após reiniciar.',
           finishedAt: Date.now()
         };
-        this.recordHistory(gpuReport, pkg, 'inconclusive', this.job.message ?? '');
+        this.recordHistory(gpuReport, pkg, 'inconclusive', this.job.message ?? '', sigAudit);
       } else {
         this.job = {
           ...this.job,
@@ -438,7 +464,7 @@ export class GpuDriversService {
           message: `O instalador encerrou com código ${execRes.exitCode}. Você pode consultar a página oficial manualmente.`,
           finishedAt: Date.now()
         };
-        this.recordHistory(gpuReport, pkg, 'failed', this.job.message ?? '');
+        this.recordHistory(gpuReport, pkg, 'failed', this.job.message ?? '', sigAudit);
       }
       this.emitJob();
     } catch (err) {
@@ -450,14 +476,10 @@ export class GpuDriversService {
         message: msg,
         finishedAt: Date.now()
       };
-      this.recordHistory(gpuReport, pkg, 'failed', msg);
+      this.recordHistory(gpuReport, pkg, 'failed', msg, sigAudit);
       this.emitJob();
     } finally {
-      try {
-        fs.rmSync(tempFile, { force: true });
-      } catch {
-        // ignore
-      }
+      cleanupStagingDir(stagingDir);
     }
   }
 
@@ -509,16 +531,18 @@ export class GpuDriversService {
     gpu: GpuAdapterDriverReport,
     pkg: OfficialPackageDescriptor,
     result: string,
-    message: string
+    message: string,
+    sigAudit?: string | null
   ): void {
-    this.logger?.info('gpu-drivers', `${gpu.name} [${pkg.title}]: ${result} — ${message}`);
+    const auditSuffix = sigAudit ? ` | ${sigAudit}` : '';
+    this.logger?.info('gpu-drivers', `${gpu.name} [${pkg.title}]: ${result} — ${message}${auditSuffix}`);
     try {
       this.db.recordOperation({
         id: `op-gpudrv-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         ts: Date.now(),
         kind: 'apply',
         optimizationIds: [gpu.gpuId, pkg.offerId],
-        summary: `Driver de vídeo (${gpu.name}): ${pkg.title} [${pkg.sourceLabel}] — ${result}`
+        summary: `Driver de vídeo (${gpu.name}): ${pkg.title} [${pkg.sourceLabel}] — ${result}${auditSuffix}`
       });
     } catch {
       // ignore

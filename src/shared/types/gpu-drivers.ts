@@ -106,6 +106,8 @@ export interface GpuInstallJobState {
   startedAt: number | null;
   finishedAt: number | null;
   officialFallbackUrl: string | null;
+  /** Hash SHA-256 calculado na verificação e revalidado imediatamente antes da execução. */
+  verifiedSha256?: string | null;
 }
 
 export interface PendingGpuUpdateRecord {

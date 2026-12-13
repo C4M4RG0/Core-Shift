@@ -33,3 +33,9 @@ O CoreShift **nunca** implementará:
 ## 3. Princípio do menor privilégio
 
 O instalador e o executável operam como `asInvoker`. Elevação administrativa só será solicitada de forma explícita e pontual em versões futuras quando o usuário confirmar uma operação que exija privilégios elevados.
+
+## 4. Assinatura digital dos instaladores e política de releases
+
+- Os instaladores NSIS atuais ainda não possuem assinatura digital Authenticode com certificado público; a verificação de integridade é fornecida por `SHA256SUMS.txt` em cada release.
+- O workflow `.github/workflows/release.yml` publica releases em rascunho (`draft: true`) com o nome padronizado `CoreShift <tag>` para revisão manual antes da publicação.
+- O roteiro completo para habilitar code signing no Windows (certificado OV/EV ou Azure Trusted Signing, configuração do `electron-builder` e secrets do GitHub Actions) está documentado em [docs/CODE-SIGNING-WINDOWS.md](docs/CODE-SIGNING-WINDOWS.md).

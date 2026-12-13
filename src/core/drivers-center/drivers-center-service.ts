@@ -4,6 +4,17 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import {
+  formatSignatureAuditNote,
+  verifyFileAuthenticode
+} from '@core/security/authenticode';
+import {
+  cleanupStagingDir,
+  computeFileSha256,
+  createRestrictedStagingDir,
+  FILE_TAMPERED_REASON,
+  verifySha256BeforeExecution
+} from '@core/security/verified-staging';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
@@ -18,6 +29,11 @@ import type {
   PnpScanRawPayload,
   ResolvedDriverDevice
 } from '@shared/types/drivers-center';
+import {
+  extractZipSafely,
+  resolveExtractedInfAndCatalog,
+  type ResolvedInfPackage
+} from './inf-package';
 import {
   MOTHERBOARD_COMPONENT_CATALOG,
   type MotherboardComponentPackage
@@ -65,6 +81,10 @@ export interface DriverSignatureCheck {
   valid: boolean;
   status: string;
   signerSubject: string | null;
+  thumbprint?: string | null;
+  issuer?: string | null;
+  organization?: string | null;
+  reason?: string;
 }
 
 export interface DriverBackupExportResult {
@@ -165,23 +185,12 @@ export function createDefaultDriversCenterAdapters(
       await downloadWithValidatedRedirects(url, destPath, 5, onProgress);
     },
 
-    async computeSha256(filePath) {
-      const hash = crypto.createHash('sha256');
-      const data = await fs.promises.readFile(filePath);
-      hash.update(data);
-      return hash.digest('hex').toLowerCase();
+    computeSha256(filePath) {
+      return computeFileSha256(filePath);
     },
 
     async verifySignature(filePath, expectedPublisher) {
-      const res = await runScriptJson<{ status: string; signerSubject: string | null }>(
-        'verify-signature',
-        { FilePath: filePath },
-        20000
-      );
-      const valid =
-        res.status === 'Valid' &&
-        Boolean(res.signerSubject && res.signerSubject.toLowerCase().includes(expectedPublisher.toLowerCase()));
-      return { valid, status: res.status, signerSubject: res.signerSubject };
+      return verifyFileAuthenticode(filePath, expectedPublisher);
     },
 
     async exportCurrentDriver(infName, destDir) {
@@ -605,50 +614,71 @@ export class DriversCenterService {
       this.emitChange();
     }
 
-    const tempRoot = path.join(os.tmpdir(), 'coreshift-drivers', this.queue.runId ?? 'run');
-    await fs.promises.mkdir(tempRoot, { recursive: true });
+    const stagingDir = await createRestrictedStagingDir('coreshift-drv');
+    const backupRoot = path.join(os.tmpdir(), 'coreshift-drivers-backup', this.queue.runId ?? 'run');
 
-    for (let idx = 0; idx < pairs.length; idx++) {
-      const { dev, offer } = pairs[idx]!;
-      const item = this.queue.items[idx]!;
+    try {
+      for (let idx = 0; idx < pairs.length; idx++) {
+        const { dev, offer } = pairs[idx]!;
+        const item = this.queue.items[idx]!;
 
-      if (this.queue.stopAfterCurrent && idx > 0) {
-        item.status = 'not-started';
-        item.message = 'Não iniciado a pedido do usuário (Parar após o item atual).';
-        this.emitChange();
-        continue;
-      }
-
-      item.startedAt = Date.now();
-      this.emitChange();
-
-      try {
-        if (!offer.downloadUrl || !offer.expectedPublisher) {
-          throw new Error('Pacote sem URL oficial ou publicador verificável.');
+        if (this.queue.stopAfterCurrent && idx > 0) {
+          item.status = 'not-started';
+          item.message = 'Não iniciado a pedido do usuário (Parar após o item atual).';
+          this.emitChange();
+          continue;
         }
 
-        // 1. Download oficial (sempre antes de qualquer alteração — obrigatório especialmente para rede)
-        item.status = 'downloading';
-        item.message = offer.isNetworkDisruptive
-          ? 'Baixando pacote oficial antes de alterar adaptador de rede (perda temporária de conexão é esperada durante a instalação)...'
-          : 'Baixando pacote oficial verificado...';
+        item.startedAt = Date.now();
         this.emitChange();
+        let sigAudit: string | null = null;
 
-        const ext = offer.delivery === 'assisted-inf' ? '.inf' : '.exe';
-        const localFile = path.join(tempRoot, `${offer.offerId}${ext}`);
-        await this.adapters.downloadOfficialFile(offer.downloadUrl, localFile, (pct) => {
-          item.progressPct = pct;
+        try {
+          if (!offer.downloadUrl || !offer.expectedPublisher) {
+            throw new Error('Pacote sem URL oficial ou publicador verificável.');
+          }
+
+          // 1. Download oficial em diretório temporário restrito e imprevisível
+          item.status = 'downloading';
+          item.message = offer.isNetworkDisruptive
+            ? 'Baixando pacote oficial antes de alterar adaptador de rede (perda temporária de conexão é esperada durante a instalação)...'
+            : 'Baixando pacote oficial verificado...';
           this.emitChange();
-        });
 
-        // 2. Validação de hash SHA-256 (quando publicado) + Assinatura Authenticode + Publicador
-        item.status = 'verifying';
-        item.message = 'Validando integridade (SHA-256) e assinatura digital oficial...';
-        this.emitChange();
+          const isInfPackage = offer.delivery === 'assisted-inf';
+          if (isInfPackage) {
+            const urlPath = new URL(offer.downloadUrl).pathname.toLowerCase();
+            if (!urlPath.endsWith('.zip')) {
+              item.status = 'failed';
+              item.fallbackManualUrl = offer.sourceUrl;
+              item.message =
+                'Pacote INF requer arquivo completo (.zip) contendo o .inf e o catálogo assinado (.cat). Utilize a página oficial para consulta manual.';
+              item.finishedAt = Date.now();
+              this.recordHistory(item);
+              this.emitChange();
+              continue;
+            }
+          }
 
-        if (offer.expectedSha256) {
-          const actualSha = await this.adapters.computeSha256(localFile);
-          if (actualSha.toLowerCase() !== offer.expectedSha256.toLowerCase()) {
+          const ext = isInfPackage ? '.zip' : '.exe';
+          const localFile = path.join(stagingDir, `${offer.offerId}${ext}`);
+          await this.adapters.downloadOfficialFile(offer.downloadUrl, localFile, (pct) => {
+            item.progressPct = pct;
+            this.emitChange();
+          });
+
+          // 2. Validação de hash SHA-256 (sempre calculado e vinculado ao item) + Assinatura Authenticode
+          item.status = 'verifying';
+          item.message = isInfPackage
+            ? 'Validando integridade (SHA-256), extraindo pacote INF e verificando catálogo (.cat)...'
+            : 'Validando integridade (SHA-256) e assinatura digital oficial...';
+          this.emitChange();
+
+          const verifiedSha256 = (await this.adapters.computeSha256(localFile)).trim().toLowerCase();
+          item.verifiedSha256 = verifiedSha256;
+          this.emitChange();
+
+          if (offer.expectedSha256 && verifiedSha256 !== offer.expectedSha256.trim().toLowerCase()) {
             item.status = 'failed';
             item.fallbackManualUrl = offer.sourceUrl;
             item.message =
@@ -658,109 +688,155 @@ export class DriversCenterService {
             this.emitChange();
             continue;
           }
-        }
 
-        const sig = await this.adapters.verifySignature(localFile, offer.expectedPublisher);
-        if (!sig.valid) {
-          item.status = 'failed';
-          item.fallbackManualUrl = offer.sourceUrl;
-          item.message = `Assinatura digital inválida ou publicador divergente (status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`;
-          item.finishedAt = Date.now();
-          this.recordHistory(item);
-          this.emitChange();
-          continue;
-        }
+          let resolvedInfPkg: ResolvedInfPackage | null = null;
+          let verifiedInfSha: string | null = null;
+          let verifiedCatSha: string | null = null;
+          let signatureTargetPath = localFile;
 
-        // 3. Registro e exportação do pacote anterior quando aplicável (recuperação)
-        if (offer.kind === 'device-driver') {
-          item.status = 'backing-up';
-          item.message = 'Registrando driver atual e tentando exportar pacote anterior...';
-          this.emitChange();
-
-          if (dev.driverInfName) {
-            const backupDir = path.join(tempRoot, 'backup', dev.deviceId);
-            const exp = await this.adapters.exportCurrentDriver(dev.driverInfName, backupDir);
-            item.backupExported = exp.exported;
-            item.backupPath = exp.backupPath;
-            item.backupDetail = exp.detail;
-          } else {
-            item.backupExported = false;
-            item.backupDetail = 'Nenhum INF anterior associado ao dispositivo; reversão não aplicável.';
+          if (isInfPackage) {
+            const extractDir = path.join(stagingDir, `pkg-${idx}`);
+            const extracted = await extractZipSafely(localFile, extractDir);
+            const arch =
+              (this.lastReport?.platform.windowsArch ?? (process.arch === 'arm64' ? 'arm64' : 'x64')) === 'arm64'
+                ? 'arm64'
+                : 'x64';
+            resolvedInfPkg = await resolveExtractedInfAndCatalog(extractDir, extracted.files, arch);
+            signatureTargetPath = resolvedInfPkg.catPath;
           }
-          this.emitChange();
-        }
 
-        // 4. Instalação oficial (INF via PnPUtil sem /force, ou EXE/MSI oficial)
-        item.status = 'installing';
-        item.message =
-          offer.delivery === 'assisted-inf'
-            ? 'Instalando pacote INF via PnPUtil (o Windows avalia a classificação de compatibilidade)...'
-            : 'Executando instalador oficial do fabricante...';
-        this.emitChange();
-
-        if (offer.delivery === 'assisted-inf') {
-          const res = await this.adapters.installInfDriver(localFile);
-          if (res.exitCode !== 0 && res.exitCode !== 3010) {
+          const sig = await this.adapters.verifySignature(signatureTargetPath, offer.expectedPublisher);
+          sigAudit = formatSignatureAuditNote(sig);
+          if (!sig.valid) {
             item.status = 'failed';
             item.fallbackManualUrl = offer.sourceUrl;
-            item.message = `PnPUtil encerrou com código ${res.exitCode}: ${(res.stderr || res.stdout).slice(0, 220)}`;
-          } else if (res.rebootRequired) {
-            item.status = 'reboot-required';
-            item.message =
-              'Pacote instalado no Windows, mas a ativação depende de reinicialização. O CoreShift verificará o driver automaticamente na próxima abertura.';
-            this.savePendingReboot(dev, offer);
-          } else {
-            // 5. Confirma qual driver está efetivamente associado ao dispositivo (Driver Store != driver ativo)
-            const postScan = await this.adapters.scanPnp();
-            const postDev = postScan.devices.find(
-              (d) => d.instanceId.toLowerCase() === dev.instanceId.toLowerCase()
-            );
-            item.confirmedVersionAfter = postDev?.driverVersion ?? null;
+            item.message = isInfPackage
+              ? `Assinatura digital do catálogo (${resolvedInfPkg?.catalogFileName ?? '.cat'}) inválida ou publicador divergente (status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`
+              : `Assinatura digital inválida ou publicador divergente (status: ${sig.status}; publicador esperado: ${offer.expectedPublisher}). Execução bloqueada; consulte a página oficial.`;
+            item.finishedAt = Date.now();
+            this.recordHistory(item, sigAudit);
+            this.emitChange();
+            continue;
+          }
 
-            const cmpAfter =
-              postDev?.driverVersion && offer.proposedVersion
-                ? compareVersions(postDev.driverVersion, offer.proposedVersion)
-                : null;
+          if (resolvedInfPkg) {
+            verifiedInfSha = (await this.adapters.computeSha256(resolvedInfPkg.infPath)).trim().toLowerCase();
+            verifiedCatSha = (await this.adapters.computeSha256(resolvedInfPkg.catPath)).trim().toLowerCase();
+          }
 
-            if (res.keptByWindows || (dev.driverVersion && postDev?.driverVersion === dev.driverVersion)) {
-              item.status = 'kept-by-windows';
-              item.message = `O Windows manteve o driver atual (${postDev?.driverVersion ?? dev.driverVersion ?? 'atual'}) por ter melhor classificação de compatibilidade. O pacote foi preservado sem forçar substituição.`;
-            } else if (cmpAfter !== null && cmpAfter >= 0) {
-              item.status = 'installed';
-              item.message = `Driver atualizado e confirmado no dispositivo: ${dev.driverVersion ?? 'anterior'} → ${postDev?.driverVersion}.`;
+          // 3. Registro e exportação do pacote anterior em pasta separada (preservada após limpeza do staging)
+          if (offer.kind === 'device-driver') {
+            item.status = 'backing-up';
+            item.message = 'Registrando driver atual e tentando exportar pacote anterior...';
+            this.emitChange();
+
+            if (dev.driverInfName) {
+              const backupDir = path.join(backupRoot, dev.deviceId);
+              const exp = await this.adapters.exportCurrentDriver(dev.driverInfName, backupDir);
+              item.backupExported = exp.exported;
+              item.backupPath = exp.backupPath;
+              item.backupDetail = exp.detail;
             } else {
-              item.status = 'inconclusive';
-              item.message = `PnPUtil concluiu sem erro, mas a versão ativa confirmada (${postDev?.driverVersion ?? 'indisponível'}) não corresponde à esperada (${offer.proposedVersion ?? 'n/d'}).`;
+              item.backupExported = false;
+              item.backupDetail = 'Nenhum INF anterior associado ao dispositivo; reversão não aplicável.';
+            }
+            this.emitChange();
+          }
+
+          // 4. Revalidação anti-TOCTOU de SHA-256 imediatamente antes de chamar pnputil ou instalador
+          const preExecChecks: Array<Promise<{ ok: boolean; actualSha256: string | null }>> = [
+            verifySha256BeforeExecution(localFile, verifiedSha256, this.adapters.computeSha256)
+          ];
+          if (resolvedInfPkg && verifiedInfSha && verifiedCatSha) {
+            preExecChecks.push(
+              verifySha256BeforeExecution(resolvedInfPkg.infPath, verifiedInfSha, this.adapters.computeSha256),
+              verifySha256BeforeExecution(resolvedInfPkg.catPath, verifiedCatSha, this.adapters.computeSha256)
+            );
+          }
+          const preExecResults = await Promise.all(preExecChecks);
+          if (preExecResults.some((r) => !r.ok)) {
+            item.status = 'failed';
+            item.fallbackManualUrl = offer.sourceUrl;
+            item.message = `Execução bloqueada: ${FILE_TAMPERED_REASON}. Utilize a página oficial para consulta manual.`;
+            item.finishedAt = Date.now();
+            this.recordHistory(item, sigAudit);
+            this.emitChange();
+            continue;
+          }
+
+          // 5. Instalação oficial (INF via PnPUtil sem /force, ou EXE/MSI oficial)
+          item.status = 'installing';
+          item.message =
+            offer.delivery === 'assisted-inf'
+              ? 'Instalando pacote INF via PnPUtil (o Windows avalia a classificação de compatibilidade)...'
+              : 'Executando instalador oficial do fabricante...';
+          this.emitChange();
+
+          if (offer.delivery === 'assisted-inf') {
+            const res = await this.adapters.installInfDriver(resolvedInfPkg!.infPath);
+            if (res.exitCode !== 0 && res.exitCode !== 3010) {
+              item.status = 'failed';
+              item.fallbackManualUrl = offer.sourceUrl;
+              item.message = `PnPUtil encerrou com código ${res.exitCode}: ${(res.stderr || res.stdout).slice(0, 220)}`;
+            } else if (res.rebootRequired) {
+              item.status = 'reboot-required';
+              item.message =
+                'Pacote instalado no Windows, mas a ativação depende de reinicialização. O CoreShift verificará o driver automaticamente na próxima abertura.';
+              this.savePendingReboot(dev, offer);
+            } else {
+              // 6. Confirma qual driver está efetivamente associado ao dispositivo (Driver Store != driver ativo)
+              const postScan = await this.adapters.scanPnp();
+              const postDev = postScan.devices.find(
+                (d) => d.instanceId.toLowerCase() === dev.instanceId.toLowerCase()
+              );
+              item.confirmedVersionAfter = postDev?.driverVersion ?? null;
+
+              const cmpAfter =
+                postDev?.driverVersion && offer.proposedVersion
+                  ? compareVersions(postDev.driverVersion, offer.proposedVersion)
+                  : null;
+
+              if (res.keptByWindows || (dev.driverVersion && postDev?.driverVersion === dev.driverVersion)) {
+                item.status = 'kept-by-windows';
+                item.message = `O Windows manteve o driver atual (${postDev?.driverVersion ?? dev.driverVersion ?? 'atual'}) por ter melhor classificação de compatibilidade. O pacote foi preservado sem forçar substituição.`;
+              } else if (cmpAfter !== null && cmpAfter >= 0) {
+                item.status = 'installed';
+                item.message = `Driver atualizado e confirmado no dispositivo: ${dev.driverVersion ?? 'anterior'} → ${postDev?.driverVersion}.`;
+              } else {
+                item.status = 'inconclusive';
+                item.message = `PnPUtil concluiu sem erro, mas a versão ativa confirmada (${postDev?.driverVersion ?? 'indisponível'}) não corresponde à esperada (${offer.proposedVersion ?? 'n/d'}).`;
+              }
+            }
+          } else {
+            const res = await this.adapters.runOfficialInstaller(localFile, offer.installerArgs);
+            if (res.exitCode === 3010 || res.exitCode === 1641) {
+              item.status = 'reboot-required';
+              item.message = 'Instalador oficial concluído; reinicialização necessária.';
+              this.savePendingReboot(dev, offer);
+            } else if (res.exitCode === 0) {
+              item.status = 'installed';
+              item.message = 'Instalador oficial concluído com sucesso.';
+            } else {
+              item.status = 'failed';
+              item.fallbackManualUrl = offer.sourceUrl;
+              item.message = `Instalador oficial encerrou com código ${res.exitCode}.`;
             }
           }
-        } else {
-          const res = await this.adapters.runOfficialInstaller(localFile, offer.installerArgs);
-          if (res.exitCode === 3010 || res.exitCode === 1641) {
-            item.status = 'reboot-required';
-            item.message = 'Instalador oficial concluído; reinicialização necessária.';
-            this.savePendingReboot(dev, offer);
-          } else if (res.exitCode === 0) {
-            item.status = 'installed';
-            item.message = 'Instalador oficial concluído com sucesso.';
-          } else {
-            item.status = 'failed';
-            item.fallbackManualUrl = offer.sourceUrl;
-            item.message = `Instalador oficial encerrou com código ${res.exitCode}.`;
-          }
+        } catch (err) {
+          item.status = 'failed';
+          item.fallbackManualUrl = offer.sourceUrl;
+          item.message = err instanceof Error ? err.message : String(err);
         }
-      } catch (err) {
-        item.status = 'failed';
-        item.fallbackManualUrl = offer.sourceUrl;
-        item.message = err instanceof Error ? err.message : String(err);
-      }
 
-      item.finishedAt = Date.now();
-      this.recordHistory(item);
+        item.finishedAt = Date.now();
+        this.recordHistory(item, sigAudit);
+        this.emitChange();
+      }
+    } finally {
+      cleanupStagingDir(stagingDir);
+      this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
       this.emitChange();
     }
-
-    this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
-    this.emitChange();
   }
 
   private savePendingReboot(dev: ResolvedDriverDevice, offer: DriverOffer): void {
@@ -801,16 +877,17 @@ export class DriversCenterService {
     }
   }
 
-  private recordHistory(item: DriverQueueItemState): void {
+  private recordHistory(item: DriverQueueItemState, sigAudit?: string | null): void {
     const ts = Date.now();
-    this.logger?.info('drivers-center', `${item.deviceName} (${item.offerId}): ${item.status}`);
+    const auditSuffix = sigAudit ? ` | ${sigAudit}` : '';
+    this.logger?.info('drivers-center', `${item.deviceName} (${item.offerId}): ${item.status}${auditSuffix}`);
     try {
       this.db.recordOperation({
         id: `op-drv-${ts}-${crypto.randomBytes(3).toString('hex')}`,
         ts,
         kind: 'apply',
         optimizationIds: [item.offerId],
-        summary: `Drivers (${item.deviceName}): ${item.status}${item.message ? ` — ${item.message.slice(0, 180)}` : ''}`
+        summary: `Drivers (${item.deviceName}): ${item.status}${item.message ? ` — ${item.message.slice(0, 180)}` : ''}${auditSuffix}`
       });
     } catch {
       // ignore

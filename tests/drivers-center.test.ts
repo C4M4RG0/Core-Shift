@@ -7,6 +7,7 @@ import {
   DriversCenterService,
   type DriversCenterAdapters
 } from '@core/drivers-center/drivers-center-service';
+import { buildZipBuffer } from '@core/drivers-center/inf-package';
 import type { MotherboardComponentPackage } from '@core/drivers-center/motherboard-catalog';
 import type {
   ComputerPlatformIdentity,
@@ -92,7 +93,13 @@ function makeBaseAdapters(
       return getPayload();
     },
     async downloadOfficialFile(_url, destPath) {
-      writeFileSync(destPath, 'mock-driver-package', 'utf8');
+      writeFileSync(
+        destPath,
+        buildZipBuffer({
+          'Netwtw08.INF': '[Version]\r\nSignature="$WINDOWS NT$"\r\nCatalogFile=netwtw08.cat\r\n',
+          'netwtw08.cat': 'mock-signed-catalog'
+        })
+      );
     },
     async computeSha256() {
       return 'abc123';

@@ -3,6 +3,30 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.8.2] - 2026-12-13
+
+### Alterado
+- **Releases e Assinatura Digital — Etapa 4 (Padronização do workflow de release e roteiro de code signing)** (`.github/workflows/release.yml`, `docs/CODE-SIGNING-WINDOWS.md`, `SECURITY.md`, `tests/release-audit.test.ts`):
+  - Definido explicitamente `name: CoreShift ${{ github.ref_name }}` no passo de publicação do workflow `release.yml`, evitando divergências de nomenclatura.
+  - Mantido `draft: true` com comentário explicando a política de publicação manual após revisão e indicando a alternativa (`draft: false`) ao mantenedor.
+  - Documentado em `docs/CODE-SIGNING-WINDOWS.md` (e referenciado em `SECURITY.md`) o caminho completo para assinatura digital do instalador Windows (Azure Trusted Signing / OV-EV em HSM, configuração do `electron-builder` e secrets do GitHub Actions), sem implementar assinatura nesta etapa (**201 testes em 46 suítes**).
+
+### Corrigido
+- **Validação de Instaladores de Drivers — Etapa 3 (Correção da entrega `assisted-inf` com extração segura `.zip` e verificação do catálogo `.cat`)** (`src/core/drivers-center/inf-package.ts`, `src/core/drivers-center/drivers-center-service.ts`, `src/core/drivers-center/compatibility-evaluator.ts`, `tests/assisted-inf-package-etapa3.test.ts`):
+  - Evidenciado que as 3 ofertas `assisted-inf` do catálogo Intel apontam para pacotes completos `.zip` (antes salvos com extensão `.inf` e verificados diretamente sem extração). Ofertas sem pacote completo `.zip` são rebaixadas para consulta manual (`manual-link`).
+  - Criado extrator `.zip` seguro sem shell (`extractZipSafely`) com limites de quantidade de entradas, tamanho total/por arquivo (anti-zip-bomb), comprimento de caminho e bloqueio contra Zip-Slip e symlinks.
+  - Parser de diretiva `CatalogFile` / `CatalogFile.NTamd64` / `CatalogFile.NTarm64` / `CatalogFile.NT` na seção `[Version]` do `.inf` (UTF-8 e UTF-16LE com BOM), verificando a assinatura Authenticode no arquivo `.cat` via função compartilhada da Etapa 1 e revalidando SHA-256 antes de chamar `pnputil /add-driver <inf> /install` sem `/force` (**200 testes em 46 suítes**).
+- **Validação de Instaladores de Drivers — Etapa 2 (Garantia anti-TOCTOU entre verificação e execução)** (`src/core/security/verified-staging.ts`, `src/core/security/exec.ts`, `src/core/drivers-center/drivers-center-service.ts`, `src/core/gpu-drivers/gpu-drivers-service.ts`, `tests/verified-execution-etapa2.test.ts`):
+  - Criado diretório temporário de staging com nome criptograficamente imprevisível por execução e restrição de ACL no Windows via `icacls` (sem shell, usando SIDs `*S-1-5-18` e `*S-1-5-32-544`).
+  - Hash SHA-256 em streaming agora é calculado sempre na verificação (mesmo quando o fabricante não publica hash) e vinculado ao item da fila (`verifiedSha256`).
+  - Revalidação obrigatória de SHA-256 imediatamente antes de chamar o instalador ou `pnputil`: em caso de divergência, a execução é bloqueada com o motivo **arquivo alterado após a verificação**, registrada no histórico e encaminhada à página oficial.
+  - Remoção garantida do diretório temporário de staging em todos os desfechos (sucesso, falha ou cancelamento), preservando a pasta separada de backup do driver anterior (**198 testes em 45 suítes**).
+- **Validação de Instaladores de Drivers — Etapa 1 (Publicador exato `O=` na assinatura Authenticode)** (`src/core/security/authenticode.ts`, `scripts/powershell/verify-signature.ps1`, `src/core/gpu-drivers/gpu-drivers-service.ts`, `src/core/drivers-center/drivers-center-service.ts`, `tests/authenticode-signature-etapa1.test.ts`):
+  - Eliminada a validação por substring (`signerSubject.includes(...)`) duplicada entre **Drivers de vídeo** e **Placa-mãe e componentes**.
+  - Criado parser compartilhado de Distinguished Name (`parseDistinguishedName` / `evaluateAuthenticodeSignature` / `verifyFileAuthenticode`) respeitando valores entre aspas (ex.: `O="Advanced Micro Devices, Inc."`) e vírgulas escapadas (`\,`).
+  - Assinatura aceita somente quando `status === 'Valid'` **e** o atributo `O=` (Organization) corresponde exatamente ao publicador esperado (case-insensitive após trim); `CN=` nunca substitui `O=` e Subject ausente/vazio é rejeitado.
+  - `verify-signature.ps1` ampliado para devolver também o campo `issuer` (emissor do certificado), com gravação do **thumbprint** e do **emissor** no histórico de operações para todo instalador aceito ou rejeitado (**196 testes em 44 suítes**).
+
 ## [1.8.1] - 2026-12-05
 
 ### Adicionado

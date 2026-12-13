@@ -89,4 +89,16 @@ describe('v1.0.0 — Auditoria final de segurança, Fuses e scripts', () => {
     expect(nsh).toMatch(/ExecWait/);
     expect(nsh).toMatch(/Abort/);
   });
+
+  it('padroniza o nome da release e mantém draft: true com documentação de assinatura em release.yml', () => {
+    const yml = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/release.yml'), 'utf8');
+    expect(yml).toContain('name: CoreShift ${{ github.ref_name }}');
+    expect(yml).toMatch(/^\s*draft:\s*true\s*$/m);
+    expect(yml).toMatch(/publica[çc][ãa]o manual/i);
+
+    const signingDoc = fs.readFileSync(path.resolve(process.cwd(), 'docs/CODE-SIGNING-WINDOWS.md'), 'utf8');
+    expect(signingDoc).toContain('Azure Trusted Signing');
+    expect(signingDoc).toContain('electron-builder');
+    expect(signingDoc).toContain('GitHub Actions');
+  });
 });

@@ -41,6 +41,10 @@ jobs:
       - name: Publicar Release no GitHub
         uses: softprops/action-gh-release@v2
         with:
+          name: CoreShift ${{ github.ref_name }}
+          # Publicação manual intencional: o workflow cria um rascunho para revisão dos artefatos,
+          # notas e SHA256SUMS.txt antes de tornar a release pública.
+          # Alternativa para o mantenedor: alterar para `draft: false` caso deseje publicação automática ao enviar a tag.
           draft: true
           generate_release_notes: true
           files: |

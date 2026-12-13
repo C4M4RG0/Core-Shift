@@ -649,10 +649,14 @@ export function evaluateMotherboardDevices(ctx: MotherboardEvaluationContext): R
           i.version === (cand.version ?? 'manual')
       );
 
+      const hasCompleteZipPackage = Boolean(
+        cand.downloadUrl && cand.downloadUrl.toLowerCase().split('?')[0]?.endsWith('.zip')
+      );
       const canAssist =
         !ignored &&
         cand.infMetadataValidated &&
-        Boolean(cand.downloadUrl && cand.expectedPublisher);
+        hasCompleteZipPackage &&
+        Boolean(cand.expectedPublisher);
 
       bestMatchKind = ev.matchKind;
       bestMatchedHwId = ev.matchedHardwareId;

@@ -304,6 +304,8 @@ export interface DriverQueueItemState {
   backupExported: boolean;
   backupPath: string | null;
   backupDetail: string | null;
+  /** Hash SHA-256 calculado na verificação e revalidado imediatamente antes da execução. */
+  verifiedSha256?: string | null;
   status: DriverQueueItemStatus;
   progressPct: number | null;
   message: string | null;

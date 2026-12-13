@@ -26,7 +26,8 @@ export type AllowedBinary =
   | 'dism'
   | 'chkdsk'
   | 'pnputil'
-  | 'explorer';
+  | 'explorer'
+  | 'icacls';
 
 const SYSTEM_ROOT = (): string => {
   const env = process.env.SystemRoot || process.env.windir;
@@ -48,7 +49,8 @@ const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   dism: ['System32', 'dism.exe'],
   chkdsk: ['System32', 'chkdsk.exe'],
   pnputil: ['System32', 'pnputil.exe'],
-  explorer: ['explorer.exe']
+  explorer: ['explorer.exe'],
+  icacls: ['System32', 'icacls.exe']
 };
 
 export function resolveBinary(id: AllowedBinary): string {
