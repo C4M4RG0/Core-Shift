@@ -1,95 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  CheckSquare,
-  Cpu,
   Download,
-  ExternalLink,
-  EyeOff,
   Filter,
   FolderOpen,
   Globe,
-  HardDrive,
-  HelpCircle,
   Loader2,
   Monitor,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
-  Square,
-  Trash2,
-  Usb,
-  Wifi,
-  XCircle
+  Usb
 } from 'lucide-react';
 import type {
   DriverAreaTab,
   DriverBackupRecord,
-  DriverDeviceStatus,
-  DriverOfferKind,
-  DriverQueueItemStatus,
   DriverQueueState,
   DriversCenterScanReport,
   ResolvedDriverDevice
 } from '@shared/types/drivers-center';
 import { useAppStore } from '@renderer/stores/useAppStore';
-
-const DEVICE_STATUS_META: Record<DriverDeviceStatus, { label: string; color: string }> = {
-  'awaiting-query': { label: 'Aguardando consulta', color: 'var(--text-secondary)' },
-  'update-available': { label: 'Atualização compatível encontrada', color: 'var(--accent)' },
-  'up-to-date': { label: 'Atualizado', color: 'var(--ok)' },
-  'no-update-found': { label: 'Sem atualização nas fontes consultadas', color: 'var(--ok)' },
-  'windows-native-driver': { label: 'Driver nativo do Windows em uso', color: 'var(--ok)' },
-  'gpu-audio-redirect': { label: 'Áudio da GPU — Drivers de vídeo', color: 'var(--accent)' },
-  'incompatible-candidate': { label: 'Candidato incompatível', color: 'var(--danger)' },
-  'source-unavailable': { label: 'Fonte indisponível', color: 'var(--warn)' },
-  'missing-driver': { label: 'Driver ausente / com erro', color: 'var(--danger)' },
-  'working-windows-hid': { label: 'Funcionando com driver do Windows', color: 'var(--ok)' },
-  'model-unconfirmed': { label: 'Modelo não confirmado', color: 'var(--warn)' },
-  inconclusive: { label: 'Compatibilidade inconclusiva', color: 'var(--warn)' },
-  'inventory-only': { label: 'Somente inventário (boot/armazenamento)', color: 'var(--text-muted)' }
-};
-
-const SOURCE_STATUS_LABEL: Record<string, { label: string; color: string }> = {
-  ok: { label: 'Respondido', color: 'var(--ok)' },
-  'no-results': { label: 'Sem ofertas', color: 'var(--ok)' },
-  'policy-blocked': { label: 'Bloqueado por política', color: 'var(--warn)' },
-  timeout: { label: 'Timeout', color: 'var(--warn)' },
-  unavailable: { label: 'Indisponível', color: 'var(--danger)' },
-  inconclusive: { label: 'Inconclusivo', color: 'var(--warn)' },
-  'not-consulted': { label: 'Não consultado', color: 'var(--text-muted)' },
-  canceled: { label: 'Cancelado', color: 'var(--text-muted)' }
-};
-
-const OFFER_KIND_LABEL: Record<DriverOfferKind, string> = {
-  'device-driver': 'Driver do dispositivo',
-  'config-app': 'Aplicativo de configuração',
-  'web-configurator': 'Configurador web',
-  firmware: 'Firmware (somente consulta)'
-};
-
-const QUEUE_STATUS_META: Record<DriverQueueItemStatus, { label: string; color: string }> = {
-  queued: { label: 'Na fila', color: 'var(--text-secondary)' },
-  downloading: { label: 'Baixando pacote oficial', color: 'var(--accent)' },
-  verifying: { label: 'Validando hash e assinatura', color: 'var(--accent)' },
-  'backing-up': { label: 'Exportando driver atual', color: 'var(--accent)' },
-  installing: { label: 'Instalando', color: 'var(--accent)' },
-  installed: { label: 'Instalado e confirmado', color: 'var(--ok)' },
-  'kept-by-windows': { label: 'Mantido pelo Windows', color: 'var(--warn)' },
-  'reboot-required': { label: 'Reinicialização necessária', color: 'var(--warn)' },
-  failed: { label: 'Falhou', color: 'var(--danger)' },
-  inconclusive: { label: 'Resultado inconclusivo', color: 'var(--warn)' },
-  'not-started': { label: 'Não iniciado', color: 'var(--text-muted)' },
-  'manual-opened': { label: 'Página oficial aberta', color: 'var(--text-secondary)' }
-};
-
-const PLATFORM_LABEL = {
-  'oem-laptop': 'Notebook OEM',
-  'oem-desktop': 'Desktop OEM',
-  'custom-desktop': 'PC montado (placa-mãe avulsa)',
-  unknown: 'Plataforma não identificada'
-} as const;
+import { PLATFORM_LABEL } from '@renderer/components/drivers/drivers-ui-constants';
+import { DriversBackupsPanel } from '@renderer/components/drivers/DriversBackupsPanel';
+import { DriversQueuePanel, DriversReviewPanel } from '@renderer/components/drivers/DriversQueuePanel';
+import { DriverDeviceCard } from '@renderer/components/drivers/DriverDeviceCard';
 
 export function DriversPage() {
   const setRoute = useAppStore((s) => s.setRoute);
@@ -313,9 +246,9 @@ export function DriversPage() {
     }
   };
 
-  const handleRemoveBackup = async (backupId: string) => {
+  const handleRemoveBackup = async (backupId: string, confirmOriginal = false) => {
     try {
-      const res = await window.coreshift.driversCenter.removeBackup(backupId);
+      const res = await window.coreshift.driversCenter.removeBackup(backupId, confirmOriginal);
       setConfirmRemoveBackupId(null);
       if (res.removed) {
         setExportMsg(res.message);
@@ -330,81 +263,14 @@ export function DriversPage() {
 
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto">
-      {/* Painel de Backups persistentes de drivers (fora de %TEMP%) */}
       {showBackups && (
-        <div className="card p-4 space-y-2.5 text-xs border-[var(--accent)]/40">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="font-semibold text-sm flex items-center gap-2">
-              <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
-              Backups persistentes de drivers ({backups.length})
-            </div>
-            <span className="text-[11px] text-[var(--text-muted)]">
-              Armazenados fora de %TEMP% (protegidos contra a Limpeza). Retenção automática preserva sempre o único ponto de recuperação.
-            </span>
-          </div>
-          {backups.length === 0 ? (
-            <div className="text-[var(--text-muted)] py-2">Nenhum backup de driver exportado até o momento.</div>
-          ) : (
-            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-              {backups.map((b) => (
-                <div
-                  key={b.backupId}
-                  className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-[var(--text-primary)]">{b.deviceName}</span>
-                      <span className="text-[10.5px] mono-num text-[var(--text-muted)]">{b.infName}</span>
-                      {b.isOnlyRecoveryPoint && (
-                        <span className="px-1.5 py-0.2 rounded bg-[var(--bg-surface)] text-[var(--warn)] text-[10px]">
-                          Único ponto de recuperação
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10.5px] mono-num text-[var(--text-muted)] break-all">{b.backupPath}</div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenBackup(b.backupId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] cursor-pointer"
-                    >
-                      <FolderOpen className="w-3 h-3" />
-                      Abrir pasta
-                    </button>
-                    {confirmRemoveBackupId === b.backupId ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveBackup(b.backupId)}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
-                        >
-                          Confirmar remoção
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemoveBackupId(null)}
-                          className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRemoveBackupId(b.backupId)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--danger)] text-[var(--danger)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        Remover
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <DriversBackupsPanel
+          backups={backups}
+          confirmRemoveBackupId={confirmRemoveBackupId}
+          onRequestRemove={setConfirmRemoveBackupId}
+          onOpenBackup={(id) => void handleOpenBackup(id)}
+          onConfirmRemove={(id, confirmOrig) => void handleRemoveBackup(id, confirmOrig)}
+        />
       )}
 
       {/* Cabeçalho e identidade do computador */}
@@ -551,12 +417,9 @@ export function DriversPage() {
       )}
 
       {exportMsg && (
-        <div className="card p-3 text-xs text-[var(--ok)] border-[var(--ok)] selectable">
-          {exportMsg}
-        </div>
+        <div className="card p-3 text-xs text-[var(--ok)] border-[var(--ok)] selectable">{exportMsg}</div>
       )}
 
-      {/* Pendências pós-reinicialização */}
       {report && report.pendingReboots.length > 0 && (
         <div className="card p-3.5 border-[var(--warn)] space-y-1.5 text-xs">
           <div className="font-semibold flex items-center gap-2 text-[var(--warn)]">
@@ -641,133 +504,26 @@ export function DriversPage() {
         </div>
       </div>
 
-      {/* Painel de revisão antes da fila */}
       {reviewing && selectedPairs.length > 0 && (
-        <div className="card p-4 border-[var(--accent)] space-y-3 text-xs">
-          <div className="font-semibold text-sm">
-            Revisão da fila de drivers ({selectedPairs.length} item(ns))
-          </div>
-          <p className="text-[11px] text-[var(--text-secondary)]">
-            Cada pacote será baixado de domínio oficial, validado por assinatura digital/publicador (e SHA-256 quando publicado), terá o driver anterior exportado quando suportado e será executado um por vez.
-          </p>
-          <ul className="space-y-1 text-[11px]">
-            {selectedPairs.map(({ device, offer }) => (
-              <li key={`${device.deviceId}::${offer.offerId}`} className="flex items-center justify-between gap-2 flex-wrap">
-                <span>
-                  <strong>{device.displayName}</strong> — {offer.title} ({offer.sourceLabel})
-                </span>
-                <span className="mono-num text-[var(--accent-text)]">
-                  {offer.currentVersion ?? 'Não instalado'} → {offer.proposedVersion ?? 'Oficial'}
-                  {offer.isNetworkDisruptive ? ' • Rede (queda temporária esperada)' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={createRestorePoint}
-              onChange={(e) => setCreateRestorePoint(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            <span>Criar ponto de restauração do Windows antes de iniciar (quando permitido)</span>
-          </label>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={starting || isRunning}
-              onClick={() => void handleConfirmStart()}
-              className="px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-            >
-              {starting ? 'Iniciando...' : 'Confirmar e iniciar instalação'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setReviewing(false)}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-            >
-              Voltar
-            </button>
-          </div>
-        </div>
+        <DriversReviewPanel
+          selectedPairs={selectedPairs}
+          createRestorePoint={createRestorePoint}
+          starting={starting}
+          isRunning={isRunning}
+          onChangeRestorePoint={setCreateRestorePoint}
+          onConfirmStart={() => void handleConfirmStart()}
+          onCancel={() => setReviewing(false)}
+        />
       )}
 
-      {/* Fila ativa / recente */}
       {queue && queue.items.length > 0 && (
-        <div className="card p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2 font-semibold">
-              {isRunning ? (
-                <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
-              ) : (
-                <ShieldCheck className="w-4 h-4 text-[var(--ok)]" />
-              )}
-              <span>{isRunning ? 'Fila de drivers em andamento' : 'Última fila de drivers concluída'}</span>
-            </div>
-            {isRunning && !queue.stopAfterCurrent && (
-              <button
-                type="button"
-                onClick={() => void handleStopAfterCurrent()}
-                className="px-3 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] bg-[var(--bg-elevated)] cursor-pointer"
-              >
-                Parar após o item atual
-              </button>
-            )}
-          </div>
-
-          {queue.restorePointMessage && (
-            <div className="text-[11px] text-[var(--text-secondary)]">{queue.restorePointMessage}</div>
-          )}
-
-          <div className="space-y-1.5">
-            {queue.items.map((item) => {
-              const meta = QUEUE_STATUS_META[item.status];
-              return (
-                <div
-                  key={`${item.deviceId}::${item.offerId}`}
-                  className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      {item.status === 'installed' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" />}
-                      {item.status === 'failed' && <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" />}
-                      {(item.status === 'kept-by-windows' ||
-                        item.status === 'reboot-required' ||
-                        item.status === 'inconclusive') && <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)]" />}
-                      <span className="font-semibold">{item.deviceName}</span>
-                      <span className="text-[11px] text-[var(--text-muted)]">{item.offerTitle}</span>
-                    </div>
-                    <span className="font-medium" style={{ color: meta.color }}>
-                      {meta.label}
-                    </span>
-                  </div>
-                  {item.backupDetail && (
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      Recuperação: {item.backupDetail}
-                    </div>
-                  )}
-                  {item.message && <div className="text-[11px] text-[var(--text-secondary)]">{item.message}</div>}
-                  {item.fallbackManualUrl && (
-                    <button
-                      type="button"
-                      onClick={() => void window.coreshift.app.openExternal(item.fallbackManualUrl!)}
-                      className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-text)] hover:underline cursor-pointer"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      Abrir página oficial para consulta manual
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <DriversQueuePanel
+          queue={queue}
+          isRunning={isRunning}
+          onStopAfterCurrent={() => void handleStopAfterCurrent()}
+        />
       )}
 
-      {/* Lista de dispositivos da guia ativa */}
       <div className="space-y-3">
         {activeDevices.length === 0 && !scanning && (
           <div className="card p-6 text-center text-xs text-[var(--text-secondary)]">
@@ -777,250 +533,20 @@ export function DriversPage() {
           </div>
         )}
 
-        {activeDevices.map((dev) => {
-          const stMeta = DEVICE_STATUS_META[dev.status];
-          return (
-            <div key={dev.deviceId} className="card p-4 space-y-3 text-xs">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {dev.category === 'storage' ? (
-                      <HardDrive className="w-4 h-4 text-[var(--text-muted)]" />
-                    ) : dev.category === 'wifi' || dev.category === 'ethernet' || dev.category === 'bluetooth' ? (
-                      <Wifi className="w-4 h-4 text-[var(--accent)]" />
-                    ) : dev.tab === 'motherboard' ? (
-                      <Cpu className="w-4 h-4 text-[var(--accent)]" />
-                    ) : (
-                      <Usb className="w-4 h-4 text-[var(--accent)]" />
-                    )}
-                    <span className="font-semibold text-sm">{dev.displayName}</span>
-                    {dev.brand && (
-                      <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px]">{dev.brand}</span>
-                    )}
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] mono-num">
-                      {dev.busType}
-                    </span>
-                  </div>
-                  <div className="text-[11px] mono-num text-[var(--text-muted)]">
-                    {dev.hardwareIdSummary} • Driver: {dev.driverVersion ?? 'Não instalado'} ({dev.driverProvider ?? 'n/d'}
-                    {dev.driverInfName ? ` / ${dev.driverInfName}` : ''})
-                  </div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">{dev.statusSummary}</div>
-
-                  {/* Painel explicável de evidências e fontes consultadas */}
-                  {dev.analysis && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5 text-[11px]">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[var(--text-muted)]">Fontes:</span>
-                        {dev.analysis.consultedSources.map((src) => {
-                          const sMeta = SOURCE_STATUS_LABEL[src.status] ?? {
-                            label: src.status,
-                            color: 'var(--text-muted)'
-                          };
-                          return (
-                            <span
-                              key={src.source}
-                              title={`${src.detail} (${new Date(src.consultedAt).toLocaleTimeString('pt-BR')})`}
-                              className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] inline-flex items-center gap-1"
-                            >
-                              <span>{src.label}:</span>
-                              <strong style={{ color: sMeta.color }}>{sMeta.label}</strong>
-                              {src.fromCache && <span className="text-[10px] text-[var(--text-muted)]">(cache)</span>}
-                            </span>
-                          );
-                        })}
-                      </div>
-
-                      {dev.analysis.matchedHardwareId && (
-                        <div className="text-[var(--text-muted)] mono-num">
-                          ID de correspondência: <span className="text-[var(--text-primary)]">{dev.analysis.matchedHardwareId}</span>
-                        </div>
-                      )}
-
-                      {dev.analysis.versionScopeNote && (
-                        <div className="text-[var(--accent-text)]">
-                          <strong>Versão da suíte vs. driver individual:</strong> {dev.analysis.versionScopeNote}
-                        </div>
-                      )}
-
-                      {dev.status === 'gpu-audio-redirect' && (
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setRoute('gpu')}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--accent)] text-[var(--accent-text)] bg-[var(--bg-surface)] cursor-pointer"
-                          >
-                            <Monitor className="w-3 h-3" />
-                            Abrir Drivers de vídeo (GPU)
-                          </button>
-                        </div>
-                      )}
-
-                      {dev.analysis.missingEvidence && (
-                        <div className="text-[var(--warn)]">
-                          <strong>Evidência ausente:</strong> {dev.analysis.missingEvidence}
-                        </div>
-                      )}
-
-                      {dev.analysis.recommendedAction && (
-                        <div className="text-[var(--text-secondary)]">
-                          <strong>Ação recomendada:</strong> {dev.analysis.recommendedAction}
-                        </div>
-                      )}
-
-                      {dev.analysis.rejectedCandidates.length > 0 && (
-                        <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
-                          <div className="font-medium text-[var(--danger)]">
-                            Candidatos rejeitados ({dev.analysis.rejectedCandidates.length}):
-                          </div>
-                          {dev.analysis.rejectedCandidates.map((rej, idx) => (
-                            <div key={idx} className="text-[10px] text-[var(--text-secondary)]">
-                              • <strong>{rej.title}</strong>
-                              {rej.proposedVersion ? ` (${rej.proposedVersion})` : ''} — {rej.reason}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <span
-                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] font-medium shrink-0"
-                  style={{ color: stMeta.color }}
-                >
-                  {stMeta.label}
-                </span>
-              </div>
-
-              {/* Confirmação de modelo para receptores/IDs compartilhados */}
-              {dev.requiresModelConfirmation && dev.ambiguousModelOptions.length > 0 && (
-                <div className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--warn)] flex items-center justify-between gap-3 flex-wrap">
-                  <span className="text-[11px] text-[var(--warn)] font-medium">
-                    Selecione o modelo exato conectado a este receptor para validar as ofertas oficiais:
-                  </span>
-                  <select
-                    defaultValue=""
-                    onChange={(e) => void handleConfirmModel(dev.instanceId, e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
-                  >
-                    <option value="" disabled>
-                      Escolher modelo exato...
-                    </option>
-                    {dev.ambiguousModelOptions.map((opt) => (
-                      <option key={opt.modelId} value={opt.modelId}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* Ofertas associadas ao dispositivo */}
-              {dev.offers.length > 0 && (
-                <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
-                  {dev.offers.map((offer) => {
-                    const key = `${dev.deviceId}::${offer.offerId}`;
-                    const checked = selectedKeys.has(key);
-                    return (
-                      <div
-                        key={offer.offerId}
-                        className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5"
-                      >
-                        <div className="flex items-start justify-between gap-3 flex-wrap">
-                          <div className="flex items-start gap-2 min-w-0 flex-1">
-                            {offer.selectable ? (
-                              <button
-                                type="button"
-                                disabled={isRunning}
-                                onClick={() => toggleOffer(dev.deviceId, offer.offerId, offer.selectable)}
-                                className="mt-0.5 cursor-pointer disabled:opacity-50"
-                              >
-                                {checked ? (
-                                  <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                                ) : (
-                                  <Square className="w-4 h-4 text-[var(--text-muted)]" />
-                                )}
-                              </button>
-                            ) : offer.kind === 'web-configurator' ? (
-                              <Globe className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
-                            ) : (
-                              <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
-                            )}
-
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-semibold">{offer.title}</span>
-                                <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[10px]">
-                                  {OFFER_KIND_LABEL[offer.kind]}
-                                </span>
-                                {offer.requiresReboot && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--warn)] text-[10px]">
-                                    Requer reinicialização
-                                  </span>
-                                )}
-                                {offer.ignored && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-muted)] text-[10px]">
-                                    Versão ignorada
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-muted)]">
-                                Fonte: {offer.sourceLabel}
-                                {offer.proposedVersion && (
-                                  <span className="ml-2 mono-num">
-                                    ({offer.currentVersion ?? 'Não instalado'} → {offer.proposedVersion})
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-secondary)]">
-                                {offer.compatibilityReason}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                            {(offer.delivery === 'manual-link' || offer.delivery === 'web-link') && (
-                              <button
-                                type="button"
-                                onClick={() => void handleOpenOfferUrl(dev.deviceId, offer.offerId)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] text-[11px] cursor-pointer"
-                              >
-                                <ExternalLink className="w-3 h-3" />
-                                {offer.actionLabel}
-                              </button>
-                            )}
-
-                            {offer.selectable && !offer.ignored && (
-                              <button
-                                type="button"
-                                onClick={() => void handleIgnoreVersion(dev.deviceId, offer.offerId)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                              >
-                                <EyeOff className="w-3 h-3" />
-                                Ignorar esta versão
-                              </button>
-                            )}
-
-                            {offer.ignored && (
-                              <button
-                                type="button"
-                                onClick={() => void handleUnignoreVersion(dev.deviceId, offer.offerId)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] cursor-pointer"
-                              >
-                                Restaurar
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {activeDevices.map((dev) => (
+          <DriverDeviceCard
+            key={dev.deviceId}
+            device={dev}
+            selectedKeys={selectedKeys}
+            isRunning={isRunning}
+            onOpenGpuRoute={() => setRoute('gpu')}
+            onConfirmModel={(instId, modelId) => void handleConfirmModel(instId, modelId)}
+            onToggleOffer={toggleOffer}
+            onOpenOfferUrl={(devId, offerId) => void handleOpenOfferUrl(devId, offerId)}
+            onIgnoreVersion={(devId, offerId) => void handleIgnoreVersion(devId, offerId)}
+            onUnignoreVersion={(devId, offerId) => void handleUnignoreVersion(devId, offerId)}
+          />
+        ))}
       </div>
     </div>
   );

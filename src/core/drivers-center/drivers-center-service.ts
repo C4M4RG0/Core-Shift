@@ -336,9 +336,10 @@ export class DriversCenterService {
 
   removeBackup(
     backupId: string,
-    confirmed: true
+    confirmed: true,
+    opts?: { confirmOriginal?: boolean }
   ): { removed: boolean; record: DriverBackupRecord | null; message: string } {
-    const res = this.backupManager.removeBackup(backupId, confirmed);
+    const res = this.backupManager.removeBackup(backupId, confirmed, opts);
     if (res.removed && res.record) {
       try {
         this.db.recordOperation({
@@ -346,7 +347,7 @@ export class DriversCenterService {
           ts: Date.now(),
           kind: 'apply',
           optimizationIds: [res.record.deviceId],
-          summary: `Backup de driver removido (${res.record.deviceName}; instanceId=${res.record.instanceId}; inf=${res.record.infName})`
+          summary: `Backup${res.record.isOriginal ? ' Original' : ''} de driver removido (${res.record.deviceName}; instanceId=${res.record.instanceId}; inf=${res.record.infName})`
         });
       } catch {
         // ignore

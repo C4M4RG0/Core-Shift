@@ -664,6 +664,7 @@ export const driversCenterBackupIdArgsSchema = z
 export const driversCenterRemoveBackupArgsSchema = z
   .object({
     backupId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
-    confirmed: z.literal(true)
+    confirmed: z.literal(true),
+    confirmOriginal: z.boolean().optional()
   })
   .strict();

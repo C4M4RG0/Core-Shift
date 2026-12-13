@@ -309,8 +309,9 @@ describe('v1.8.3 Etapa 1 — Proteção persistente de backups de drivers e defe
     expect(soleRec).toBeTruthy();
     expect(soleRec.isOnlyRecoveryPoint).toBe(true);
 
-    // 4. Remoção explícita sob confirmação funciona
-    const rmRes = mgr.removeBackup(soleRec.backupId, true);
+    // 4. Remoção explícita do backup Original exige confirmação adicional e funciona quando confirmada
+    expect(() => mgr.removeBackup(soleRec.backupId, true)).toThrow(/ORIGINAL_BACKUP_CONFIRMATION_REQUIRED/);
+    const rmRes = mgr.removeBackup(soleRec.backupId, true, { confirmOriginal: true });
     expect(rmRes.removed).toBe(true);
     expect(existsSync(soleDir)).toBe(false);
   });

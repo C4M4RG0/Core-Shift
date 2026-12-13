@@ -101,4 +101,56 @@ describe('v1.0.0 — Auditoria final de segurança, Fuses e scripts', () => {
     expect(signingDoc).toContain('electron-builder');
     expect(signingDoc).toContain('GitHub Actions');
   });
+
+  it('fixa todas as GitHub Actions por SHA completo (40 hex) com comentário de versão e permissões mínimas', () => {
+    const workflowsDir = path.resolve(process.cwd(), '.github/workflows');
+    const workflowFiles = fs.readdirSync(workflowsDir).filter((f) => /\.ya?ml$/.test(f)).sort();
+    expect(workflowFiles).toEqual(['ci.yml', 'codeql.yml', 'release.yml']);
+
+    const usesRegex = /^\s*(?:-\s*)?uses:\s*([^\s]+)(?:\s+#\s*(.+))?$/gm;
+    const pinnedShaRegex = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/;
+
+    for (const file of workflowFiles) {
+      const content = fs.readFileSync(path.join(workflowsDir, file), 'utf8');
+      expect(content, `${file} deve declarar permissions explícitas`).toMatch(/^permissions:/m);
+
+      const matches = [...content.matchAll(usesRegex)];
+      expect(matches.length, `${file} deve referenciar ao menos uma Action`).toBeGreaterThan(0);
+
+      for (const match of matches) {
+        const ref = match[1];
+        const versionComment = match[2]?.trim() ?? '';
+        expect(ref, `${file} contém action não fixada por SHA completo: ${ref}`).toMatch(pinnedShaRegex);
+        expect(versionComment.length, `${file} deve comentar a versão ao lado de ${ref}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('gera atestação de proveniência SLSA em release.yml e documenta verificação em SECURITY.md', () => {
+    const releaseYml = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/release.yml'), 'utf8');
+    expect(releaseYml).toContain('actions/attest-build-provenance@');
+    expect(releaseYml).toMatch(/^\s*id-token:\s*write\s*$/m);
+    expect(releaseYml).toMatch(/^\s*attestations:\s*write\s*$/m);
+    expect(releaseYml).toContain('CoreShift-Setup-*-x64.exe');
+    expect(releaseYml).toContain('SHA256SUMS.txt');
+
+    const securityMd = fs.readFileSync(path.resolve(process.cwd(), 'SECURITY.md'), 'utf8');
+    expect(securityMd).toContain('gh attestation verify');
+    expect(securityMd).toContain('--repo C4M4RG0/Core-Shift');
+    expect(securityMd).toContain('npm audit fix --force');
+    expect(securityMd).toContain('electron-builder');
+  });
+
+  it('mantém Dependabot (npm e github-actions) e CodeQL (JS/TS) configurados', () => {
+    const dependabot = fs.readFileSync(path.resolve(process.cwd(), '.github/dependabot.yml'), 'utf8');
+    expect(dependabot).toMatch(/package-ecosystem:\s*['"]?npm['"]?/);
+    expect(dependabot).toMatch(/package-ecosystem:\s*['"]?github-actions['"]?/);
+    expect(dependabot).toMatch(/interval:\s*['"]?weekly['"]?/);
+
+    const codeql = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/codeql.yml'), 'utf8');
+    expect(codeql).toContain('github/codeql-action/init@');
+    expect(codeql).toContain('github/codeql-action/analyze@');
+    expect(codeql).toContain('javascript-typescript');
+    expect(codeql).toMatch(/security-events:\s*write/);
+  });
 });

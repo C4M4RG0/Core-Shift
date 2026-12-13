@@ -40,6 +40,13 @@ export interface MotherboardComponentPackage {
 /**
  * Catálogo explícito de componentes de placa-mãe com validação por VEN/DEV/SUBSYS,
  * plataforma (OEM vs placa-mãe avulsa), revisão e ramo de versão.
+ *
+ * Decisão v1.9.0 (Etapa 3): a entrega assistida `assisted-inf` está **sem ofertas ativas**
+ * porque nenhuma fonte oficial verificada oferece link direto `.zip` estável e baixável sem
+ * bloqueio WAF/HTTP 403 (Intel) ou formulário/CAPTCHA interativo (Realtek). O pipeline de
+ * extração segura `.zip`, verificação `.cat` e confiança WHQL é mantido intacto e coberto por
+ * testes; qualquer oferta `assisted-inf` futura exigirá fonte oficial direta estável,
+ * `expectedSha256` fixado, `signatureTrustMode` explícito e versão conferida no INF.
  */
 export const MOTHERBOARD_COMPONENT_CATALOG: readonly MotherboardComponentPackage[] = [
   // ==================== WI-FI (variantes na mesma placa-mãe) ====================

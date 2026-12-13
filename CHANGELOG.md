@@ -3,6 +3,38 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.9.0] - 2026-12-13
+
+### Alterado
+- **Refatoração estrutural dos 6 maiores arquivos — Etapa 5 (Sem alteração de comportamento, IPC ou migrações)** (`src/main/ipc/register.ts`, `src/optimizations/catalog.ts`, `src/core/storage/database.ts`, `src/core/deep-clean/session-controller.ts`, `src/renderer/pages/DriversPage.tsx`, `src/renderer/components/DeepCleanPreviewTab.tsx`):
+  - `src/main/ipc/register.ts` (916 → 389 linhas) dividido com `src/main/ipc/handlers/{types,dialogs,subscriptions}.ts`, mantendo todos os 135 canais `IPC_INVOKE` e schemas Zod idênticos.
+  - `src/optimizations/catalog.ts` (1.461 → 22 linhas) dividido por categoria em `src/optimizations/categories/{visual-desktop,privacy-suggestions-search,gaming-power-background,system-explorer}.ts`.
+  - `src/core/storage/database.ts` (1.272 → 292 linhas) dividido em `src/core/storage/migrations.ts` (ordem v1..v9 preservada) e `src/core/storage/repositories/{diagnostics-repo,gaming-drivers-repo,deep-clean-repo}.ts`.
+  - `src/core/deep-clean/session-controller.ts` (1.223 → 397 linhas) dividido em `session-types.ts`, `session-plan-runner.ts` e `session-scan-runner.ts`.
+  - `src/renderer/pages/DriversPage.tsx` (1.050 → 554 linhas) dividido em `src/renderer/components/drivers/{drivers-ui-constants,DriversBackupsPanel,DriversQueuePanel,DriverDeviceCard}.tsx`.
+  - `src/renderer/components/DeepCleanPreviewTab.tsx` (1.721 → 606 linhas) dividido em `src/renderer/components/deep-clean/{deep-clean-ui-constants,useDeepCleanVolumes,DeepCleanControlsPanel,DeepCleanSecondaryPanels,DeepCleanPlanReviewPanel,DeepCleanCandidatesPanel}.tsx`.
+  - Nenhum teste foi alterado; todos os **233 testes em 54 suítes**, `typecheck` e `build` passaram.
+- **Testes e configuração do Vitest — Etapa 4 (Eliminação do aviso ESM/CJS, ampliação de 5 módulos e cobertura não bloqueante no CI)** (`vitest.config.mts`, `tsconfig.node.json`, `package.json`, `.github/workflows/ci.yml`, `tests/benchmarks-expanded.test.ts`, `tests/gaming-expanded.test.ts`, `tests/network-expanded.test.ts`, `tests/processes-expanded.test.ts`, `tests/services-expanded.test.ts`):
+  - Configuração migrada de `vitest.config.ts` para `vitest.config.mts` (usando `fileURLToPath(new URL('.', import.meta.url))`), eliminando o aviso do Vite sobre sintaxe ESM em pacote CommonJS sem alterar o comportamento dos testes.
+  - Adicionadas 5 novas suítes ampliando `benchmarks`, `gaming`, `network`, `processes` e `services` com fixtures sanitizadas de saída PowerShell, JSON malformado, saída vazia, `exitCode != 0`, timeout (`ExecError('TIMEOUT')`), validação estrita dos schemas Zod de IPC e mensagens de erro exibidas ao usuário (**233 testes em 54 suítes**).
+  - Habilitado `@vitest/coverage-v8` (`npm run test:coverage`, sem introduzir novos alertas no `npm audit`) com passo de relatório de cobertura não bloqueante (`continue-on-error: true`) em `.github/workflows/ci.yml`.
+- **Pipeline de pacotes `.inf` — Etapa 3 (Decisão documentada: `assisted-inf` sem ofertas ativas)** (`src/core/drivers-center/motherboard-catalog.ts`, `docs/PROJECT-STATUS.md`):
+  - Verificação direta das fontes oficiais em 2026-12-13 confirmou que as páginas oficiais de pacotes `.zip` IT Admin da Intel (`18231`, `16807`, `15084`) e `downloadmirror.intel.com` retornam `HTTP 403` (WAF), a Realtek exige formulário/CAPTCHA com token temporário e não há link direto `.zip` estável verificável nas demais fontes do catálogo.
+  - Decisão registrada: o pipeline completo de extração segura `.zip`, verificação `.cat` e confiança WHQL permanece intacto e coberto por testes (`tests/assisted-inf-package-etapa3.test.ts` e `tests/whql-catalog-trust-etapa2.test.ts`), mas a entrega `assisted-inf` segue formalmente **sem ofertas ativas** até que exista fonte oficial direta e estável com SHA-256 fixável.
+- **Retenção de backups de drivers — Etapa 2 (Preservação do driver Original e do último backup)** (`src/core/drivers-center/driver-backup-manager.ts`, `src/core/drivers-center/drivers-center-service.ts`, `src/shared/types/drivers-center.ts`, `src/shared/schemas/ipc.ts`, `src/main/ipc/register.ts`, `src/preload/index.ts`, `src/renderer/pages/DriversPage.tsx`, `tests/driver-backup-original-etapa2.test.ts`):
+  - Política de retenção atualizada para **sempre preservar o primeiro (Original) e o último (mais recente)** backup de cada dispositivo, aplicando os limites de quantidade (`maxPerDevice`) e idade (`maxAgeDays`) apenas aos backups intermediários e mantendo a proteção contra remoção automática do único ponto de recuperação.
+  - Agrupamento por identidade estável do dispositivo (`instanceId`, com `deviceId` como alternativa) e tratamento de backups legados migrados sem data confiável como candidatos a **Original**, com registro da inferência em metadados, log e interface.
+  - Painel **Backups persistentes de drivers** na Central de Drivers atualizado com selo **Original** (e **Original (legado)** quando inferido), além de aviso adicional e confirmação explícita (`confirmOriginal: true`, validado no backend/IPC com `ORIGINAL_BACKUP_CONFIRMATION_REQUIRED`) ao remover manualmente o backup Original (**215 testes em 49 suítes**).
+
+### Segurança
+- **Cadeia de build e release — Etapa 1 (Pinning por SHA, SLSA Provenance, Dependabot, CodeQL e `npm audit`)** (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/codeql.yml`, `.github/dependabot.yml`, `package.json`, `package-lock.json`, `SECURITY.md`, `docs/PROJECT-STATUS.md`, `tests/release-audit.test.ts`):
+  - Todas as GitHub Actions nos workflows foram fixadas por hash SHA completo de 40 caracteres com comentário de versão e permissões mínimas (`permissions` no topo e por job).
+  - Adicionada atestação de proveniência de build SLSA (`actions/attest-build-provenance`) ao workflow de release para o instalador `.exe` e `SHA256SUMS.txt`, com instruções de verificação via `gh attestation verify` em `SECURITY.md`.
+  - Adicionados `.github/dependabot.yml` (monitoramento semanal agrupado para `npm` e `github-actions`) e `.github/workflows/codeql.yml` (análise estática JS/TS em `push`, `pull_request` e cron semanal).
+  - Eliminada a vulnerabilidade **high** em `tar` (`<=8.0.1`) via `overrides.tar: "^8.1.8"` em `package.json` sem `--force` e sem rebaixar `electron-builder@^26.18.0`; os 11 alertas moderados remanescentes (`glob`/`minimatch` exclusivos de build em `devDependencies`) foram documentados com plano de acompanhamento em `SECURITY.md`.
+  - Documentadas em `docs/PROJECT-STATUS.md` as pendências de decisão exclusiva do mantenedor (assinatura de código, licença do repositório, identidade/assinatura de commits Git e limpeza local de `release/`).
+  - Adicionados testes automatizados em `tests/release-audit.test.ts` validando SHA pinning, atestação SLSA, Dependabot, CodeQL e documentação de segurança (**210 testes em 48 suítes**).
+
 ## [1.8.3] - 2026-12-13
 
 ### Corrigido

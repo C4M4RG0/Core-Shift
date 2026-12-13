@@ -521,9 +521,16 @@ const api = {
     openBackup: (backupId: string): Promise<{ opened: boolean; path: string | null }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterOpenBackup, { backupId })),
     removeBackup: (
-      backupId: string
+      backupId: string,
+      confirmOriginal?: boolean
     ): Promise<{ removed: boolean; record: DriverBackupRecord | null; message: string }> =>
-      unwrap(ipcRenderer.invoke(IPC_INVOKE.driversCenterRemoveBackup, { backupId, confirmed: true })),
+      unwrap(
+        ipcRenderer.invoke(IPC_INVOKE.driversCenterRemoveBackup, {
+          backupId,
+          confirmed: true,
+          ...(confirmOriginal ? { confirmOriginal: true } : {})
+        })
+      ),
     onQueueChanged: (handler: (state: DriverQueueState) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, state: DriverQueueState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.driversCenterQueueChanged, listener);

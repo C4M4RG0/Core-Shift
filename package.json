@@ -1,7 +1,7 @@
 {
   "name": "coreshift",
   "productName": "CoreShift",
-  "version": "1.8.3",
+  "version": "1.9.0",
   "description": "CoreShift — central de monitoramento, gerenciamento e otimização segura para Windows.",
   "author": "CoreShift",
   "license": "UNLICENSED",
@@ -17,6 +17,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "icons": "node build/make-icon.mjs",
     "dist": "npm run icons && npm run build && electron-builder --win nsis --x64 --publish never",
@@ -30,6 +31,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
@@ -43,5 +45,8 @@
     "vitest": "^5.1.2",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
+  },
+  "overrides": {
+    "tar": "^8.1.8"
   }
 }

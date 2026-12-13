@@ -12,11 +12,14 @@ const META_FILENAME = 'backup-meta.json';
 const WINDOWS_RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 export const DEFAULT_BACKUP_RETENTION = {
-  /** Quantidade máxima de backups mantidos automaticamente por dispositivo. */
+  /** Quantidade máxima de backups mantidos automaticamente por dispositivo (sempre preserva primeiro/Original e último). */
   maxPerDevice: 3,
-  /** Idade máxima em dias para limpeza automática (nunca apaga o único ponto de recuperação). */
+  /** Idade máxima em dias para limpeza automática de backups intermediários (nunca apaga o Original nem o último). */
   maxAgeDays: 90
 } as const;
+
+const LEGACY_ORIGINAL_INFERENCE_NOTE =
+  'Backup legado migrado sem data confiável; preservado como candidato a Original.';
 
 interface BackupMetaFile {
   backupId: string;
@@ -26,6 +29,17 @@ interface BackupMetaFile {
   deviceName: string;
   infName: string;
   createdAt: number;
+  legacyMigrated?: boolean;
+  unreliableTimestamp?: boolean;
+  originalInferredReason?: string | null;
+}
+
+/**
+ * Agrupa backups por identidade estável do dispositivo (`instanceId`, com `deviceId` como alternativa).
+ */
+export function resolveDeviceGroupKey(rec: { instanceId?: string | null; deviceId: string }): string {
+  const inst = rec.instanceId?.trim();
+  return (inst || rec.deviceId.trim()).toLowerCase();
 }
 
 /**
@@ -130,7 +144,12 @@ export class DriverBackupManager {
       ...payload,
       backupPath: resolved,
       sizeBytes: computeDirSizeSync(resolved),
-      isOnlyRecoveryPoint: true
+      isOnlyRecoveryPoint: true,
+      isOriginal: true,
+      isLatest: true,
+      isLegacyMigrated: false,
+      originalInferred: false,
+      originalInferenceNote: null
     };
   }
 
@@ -179,7 +198,7 @@ export class DriverBackupManager {
             fs.mkdirSync(path.dirname(destDir), { recursive: true });
             fs.cpSync(legacyDevDir, destDir, { recursive: true, errorOnExist: true, force: false });
 
-            // Garante backup-meta.json para backups legados migrados
+            // Garante backup-meta.json para backups legados migrados, registrando ausência de data confiável
             const metaPath = path.join(destDir, META_FILENAME);
             if (!fs.existsSync(metaPath)) {
               const st = fs.statSync(destDir);
@@ -190,9 +209,16 @@ export class DriverBackupManager {
                 instanceId: devEntry.name,
                 deviceName: devEntry.name,
                 infName: findFirstInfNameSync(destDir) ?? 'legado.inf',
-                createdAt: Math.round(st.mtimeMs) || Date.now()
+                createdAt: Math.round(st.mtimeMs) || Date.now(),
+                legacyMigrated: true,
+                unreliableTimestamp: true,
+                originalInferredReason: LEGACY_ORIGINAL_INFERENCE_NOTE
               };
               fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+              this.logger?.info(
+                'drivers-backup',
+                `Backup legado migrado sem data confiável (${runEntry.name}/${devEntry.name}): marcado como candidato a Original.`
+              );
             }
 
             fs.rmSync(legacyDevDir, { recursive: true, force: true });
@@ -237,13 +263,31 @@ export class DriverBackupManager {
   }
 
   /**
-   * Lista todos os backups persistentes disponíveis, sinalizando quando um backup é o
-   * único ponto de recuperação de um dispositivo.
+   * Lista todos os backups persistentes disponíveis, agrupados por identidade estável
+   * (`instanceId`, com `deviceId` como alternativa), sinalizando:
+   * - `isOriginal`: primeiro backup (ou legado sem data confiável inferido como Original);
+   * - `isLatest`: backup mais recente;
+   * - `isOnlyRecoveryPoint`: único ponto de recuperação do dispositivo.
    */
   listBackups(): DriverBackupRecord[] {
     if (!fs.existsSync(this.baseDir)) return [];
 
-    const raw: Array<Omit<DriverBackupRecord, 'isOnlyRecoveryPoint'>> = [];
+    interface RawBackupEntry {
+      backupId: string;
+      runId: string;
+      deviceId: string;
+      instanceId: string;
+      deviceName: string;
+      infName: string;
+      backupPath: string;
+      createdAt: number;
+      sizeBytes: number;
+      isLegacyMigrated: boolean;
+      unreliableTimestamp: boolean;
+      originalInferredReason: string | null;
+    }
+
+    const raw: RawBackupEntry[] = [];
 
     for (const runEntry of safeReadDir(this.baseDir)) {
       if (!runEntry.isDirectory()) continue;
@@ -264,6 +308,12 @@ export class DriverBackupManager {
         }
 
         const st = fs.statSync(devDir);
+        const hasReliableTimestamp =
+          typeof parsed?.createdAt === 'number' &&
+          Number.isFinite(parsed.createdAt) &&
+          parsed.unreliableTimestamp !== true;
+        const isLegacyMigrated = parsed === null || parsed.legacyMigrated === true;
+        const unreliableTimestamp = !hasReliableTimestamp;
         const backupId =
           parsed?.backupId ||
           `drv-bkp-${crypto.createHash('sha1').update(devDir.toLowerCase()).digest('hex').slice(0, 16)}`;
@@ -277,23 +327,77 @@ export class DriverBackupManager {
           infName: parsed?.infName || findFirstInfNameSync(devDir) || 'desconhecido.inf',
           backupPath: devDir,
           createdAt: typeof parsed?.createdAt === 'number' ? parsed.createdAt : Math.round(st.mtimeMs),
-          sizeBytes: computeDirSizeSync(devDir)
+          sizeBytes: computeDirSizeSync(devDir),
+          isLegacyMigrated,
+          unreliableTimestamp,
+          originalInferredReason:
+            parsed?.originalInferredReason ??
+            (unreliableTimestamp ? LEGACY_ORIGINAL_INFERENCE_NOTE : null)
         });
       }
     }
 
-    const countByDevice = new Map<string, number>();
-    for (const r of raw) {
-      const key = (r.instanceId || r.deviceId).toLowerCase();
-      countByDevice.set(key, (countByDevice.get(key) ?? 0) + 1);
+    const grouped = new Map<string, RawBackupEntry[]>();
+    for (const entry of raw) {
+      const key = resolveDeviceGroupKey(entry);
+      const list = grouped.get(key) ?? [];
+      list.push(entry);
+      grouped.set(key, list);
     }
 
-    return raw
-      .map((r) => ({
-        ...r,
-        isOnlyRecoveryPoint: (countByDevice.get((r.instanceId || r.deviceId).toLowerCase()) ?? 0) <= 1
-      }))
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const records: DriverBackupRecord[] = [];
+    for (const items of grouped.values()) {
+      const isOnly = items.length <= 1;
+
+      // Original: backups legados sem data confiável têm prioridade como candidatos a Original;
+      // entre backups do mesmo nível, o mais antigo (menor createdAt) é o Original.
+      const originalSorted = [...items].sort((a, b) => {
+        if (a.unreliableTimestamp !== b.unreliableTimestamp) {
+          return a.unreliableTimestamp ? -1 : 1;
+        }
+        if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+        return a.backupId.localeCompare(b.backupId);
+      });
+      const originalId = originalSorted[0]!.backupId;
+
+      // Último (mais recente): prefere timestamps confiáveis sobre legados sem data confiável;
+      // entre backups do mesmo nível, o mais recente (maior createdAt) vence.
+      const latestSorted = [...items].sort((a, b) => {
+        if (a.unreliableTimestamp !== b.unreliableTimestamp) {
+          return a.unreliableTimestamp ? 1 : -1;
+        }
+        if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
+        return b.backupId.localeCompare(a.backupId);
+      });
+      const latestId = latestSorted[0]!.backupId;
+
+      for (const item of items) {
+        const isOriginal = item.backupId === originalId;
+        const isLatest = item.backupId === latestId;
+        const originalInferred = isOriginal && item.unreliableTimestamp;
+        records.push({
+          backupId: item.backupId,
+          runId: item.runId,
+          deviceId: item.deviceId,
+          instanceId: item.instanceId,
+          deviceName: item.deviceName,
+          infName: item.infName,
+          backupPath: item.backupPath,
+          createdAt: item.createdAt,
+          sizeBytes: item.sizeBytes,
+          isOnlyRecoveryPoint: isOnly,
+          isOriginal,
+          isLatest,
+          isLegacyMigrated: item.isLegacyMigrated,
+          originalInferred,
+          originalInferenceNote: originalInferred
+            ? (item.originalInferredReason || LEGACY_ORIGINAL_INFERENCE_NOTE)
+            : null
+        });
+      }
+    }
+
+    return records.sort((a, b) => b.createdAt - a.createdAt);
   }
 
   getBackupById(backupId: string): DriverBackupRecord | null {
@@ -301,8 +405,9 @@ export class DriverBackupManager {
   }
 
   /**
-   * Aplica política explícita de retenção (por quantidade e por idade), mas
-   * NUNCA apaga automaticamente um backup enquanto ele for o único ponto de recuperação do dispositivo.
+   * Aplica política explícita de retenção (por quantidade e por idade) somente aos
+   * backups intermediários: SEMPRE preserva o primeiro (Original) e o último (mais recente)
+   * backup de cada dispositivo, além de nunca apagar automaticamente um único ponto de recuperação.
    */
   enforceRetention(opts?: { maxPerDevice?: number; maxAgeDays?: number; nowMs?: number }): number {
     const maxPerDevice = Math.max(1, opts?.maxPerDevice ?? DEFAULT_BACKUP_RETENTION.maxPerDevice);
@@ -311,7 +416,7 @@ export class DriverBackupManager {
 
     const byDevice = new Map<string, DriverBackupRecord[]>();
     for (const rec of this.listBackups()) {
-      const key = (rec.instanceId || rec.deviceId).toLowerCase();
+      const key = resolveDeviceGroupKey(rec);
       const arr = byDevice.get(key) ?? [];
       arr.push(rec);
       byDevice.set(key, arr);
@@ -319,13 +424,28 @@ export class DriverBackupManager {
 
     let pruned = 0;
     for (const list of byDevice.values()) {
-      // Ordenado do mais recente para o mais antigo
-      list.sort((a, b) => b.createdAt - a.createdAt);
-      if (list.length <= 1) continue; // Único ponto de recuperação: nunca apagar automaticamente
+      // 1 backup (único ponto de recuperação) ou 2 backups (Original + último): nunca apagar automaticamente
+      if (list.length <= 2) continue;
 
-      for (let i = 1; i < list.length; i += 1) {
-        const rec = list[i]!;
-        const exceedsCount = i >= maxPerDevice;
+      const protectedIds = new Set<string>();
+      for (const rec of list) {
+        if (rec.isOriginal || rec.isLatest) {
+          protectedIds.add(rec.backupId);
+        }
+      }
+
+      const intermediates = list
+        .filter((rec) => !protectedIds.has(rec.backupId))
+        .sort((a, b) => {
+          if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
+          return b.backupId.localeCompare(a.backupId);
+        });
+
+      const maxIntermediates = Math.max(0, maxPerDevice - protectedIds.size);
+
+      for (let i = 0; i < intermediates.length; i += 1) {
+        const rec = intermediates[i]!;
+        const exceedsCount = i >= maxIntermediates;
         const exceedsAge = now - rec.createdAt > maxAgeMs;
         if (exceedsCount || exceedsAge) {
           if (this.deleteDirSafe(rec.backupPath)) {
@@ -336,17 +456,22 @@ export class DriverBackupManager {
     }
 
     if (pruned > 0) {
-      this.logger?.info('drivers-backup', `Retenção de backups aplicada: ${pruned} backup(s) antigo(s) removido(s).`);
+      this.logger?.info(
+        'drivers-backup',
+        `Retenção de backups aplicada: ${pruned} backup(s) intermediário(s) removido(s) (Original e mais recente preservados).`
+      );
     }
     return pruned;
   }
 
   /**
    * Remove um backup específico mediante confirmação explícita do usuário.
+   * Quando o alvo é o backup Original do dispositivo, exige `opts.confirmOriginal === true`.
    */
   removeBackup(
     backupId: string,
-    confirmed: true
+    confirmed: true,
+    opts?: { confirmOriginal?: boolean }
   ): { removed: boolean; record: DriverBackupRecord | null; message: string } {
     if (confirmed !== true) {
       throw new Error('CONFIRMATION_REQUIRED: Confirmação explícita obrigatória para remover backup de driver.');
@@ -357,13 +482,19 @@ export class DriverBackupManager {
       return { removed: false, record: null, message: 'Backup não encontrado.' };
     }
 
+    if (record.isOriginal && opts?.confirmOriginal !== true) {
+      throw new Error(
+        'ORIGINAL_BACKUP_CONFIRMATION_REQUIRED: Este é o backup Original do dispositivo. Confirme explicitamente a remoção do driver Original.'
+      );
+    }
+
     this.assertInsideBase(record.backupPath);
     const ok = this.deleteDirSafe(record.backupPath);
     return {
       removed: ok,
       record,
       message: ok
-        ? `Backup de ${record.deviceName} (${record.infName}) removido.`
+        ? `Backup${record.isOriginal ? ' Original' : ''} de ${record.deviceName} (${record.infName}) removido.`
         : 'Não foi possível remover a pasta de backup.'
     };
   }

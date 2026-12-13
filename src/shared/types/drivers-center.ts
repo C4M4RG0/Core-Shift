@@ -349,6 +349,16 @@ export interface DriverBackupRecord {
   sizeBytes: number;
   /** True quando este é o único ponto de recuperação disponível para o dispositivo. */
   isOnlyRecoveryPoint: boolean;
+  /** True quando este é o primeiro backup (driver Original) do dispositivo — preservado pela retenção. */
+  isOriginal: boolean;
+  /** True quando este é o backup mais recente do dispositivo — preservado pela retenção. */
+  isLatest: boolean;
+  /** True quando o backup veio de migração legada (%TEMP%) ou pasta sem metadados completos. */
+  isLegacyMigrated?: boolean;
+  /** True quando o papel de Original foi inferido por ausência de data confiável em backup legado. */
+  originalInferred?: boolean;
+  /** Nota explicativa da inferência de backup Original em backups legados sem data confiável. */
+  originalInferenceNote?: string | null;
 }
 
 export interface DriverBackupMigrationResult {

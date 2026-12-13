@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-13  
-> **Versão atual**: `1.8.3` (22/22 módulos ativos + Deep Clean completo + validação estrita Authenticode + backup persistente de drivers fora de `%TEMP%`)  
+> **Versão atual**: `1.9.0` (22/22 módulos ativos + Deep Clean completo + validação estrita Authenticode + backup persistente de drivers fora de `%TEMP%` + cadeia de build/release endurecida)  
 > **Schema SQLite**: versão `9` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -36,21 +36,31 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
   - Auditoria final automatizada de segurança, Fuses, scripts somente leitura e contratos em `tests/release-audit.test.ts`.
   - Checklist formal de release documentado em `docs/RELEASE-CHECKLIST-1.0.0.md` e `README.md` atualizado.
   - **Melhorias pós-1.0.0**: desmarcação e bloqueio de seleção pós-aplicação em *Otimizações*/*Privacidade*, novo menu lateral interativo independente (`Sidebar.tsx` + `AppShell.tsx`), aba **Instalar essenciais** via WinGet em *Aplicativos* (16 pacotes verificados + scanner híbrido), aba **Atualizar aplicativos** via WinGet seletivo com trava de concorrência compartilhada (`WinGetQueueLock`), aba **Manutenção do sistema** em *Ferramentas*, aba **Drivers de vídeo** em *Placa de vídeo* (`src/core/gpu-drivers/`, SQLite v7), área **Drivers** (*Periféricos* e *Placa-mãe e componentes*, `src/core/drivers-center/`, `pnp-devices.ps1`, `pnputil` sem shell e SQLite v8) e identidade visual em 2 níveis com resolução segura de ícones e metadados nas 4 telas de aplicativos (`AppListItemCard.tsx`, `app-icon-resolver.ts`, `apps-list.ps1`).
-  - **Testes automatizados**: 207 testes passando em 48 suítes (`npm run typecheck`, `npm test` e `npm run build` verdes). Documentação completa em `docs/DRIVERS-COVERAGE-MATRIX.md`, `docs/DEBLOAT-COVERAGE.md` (v1.7.0), `docs/DEEP-CLEAN-AUDIT.md`, `docs/DEEP-CLEAN-PLAN.md`, `docs/DEEP-CLEAN-DRIVERS-BOUNDARY.md` e `docs/CODE-SIGNING-WINDOWS.md` (v1.8.3 Etapas 1–2: backup persistente de drivers em `userData/drivers-backup`, exclusões `coreshift-*` + `minAgeHours: 24` na Limpeza, confiança explícita Fabricante vs WHQL em `.cat` e rebaixamento dos links Intel 403 para consulta manual).
+  - **Testes automatizados**: 233 testes passando em 54 suítes (`npm run typecheck`, `npm test`, `npm run test:coverage` e `npm run build` verdes, sem aviso CJS/ESM do Vite). Documentação completa em `docs/DRIVERS-COVERAGE-MATRIX.md`, `docs/DEBLOAT-COVERAGE.md` (v1.7.0), `docs/DEEP-CLEAN-AUDIT.md`, `docs/DEEP-CLEAN-PLAN.md`, `docs/DEEP-CLEAN-DRIVERS-BOUNDARY.md` e `docs/CODE-SIGNING-WINDOWS.md` (v1.9.0 Etapas 1–5 concluídas: Actions fixadas por SHA completo, SLSA Build Provenance, Dependabot, CodeQL, `tar` corrigido, retenção de backups preservando Original + último, decisão do pipeline `assisted-inf`, `vitest.config.mts`, cobertura v8 não bloqueante no CI, testes ampliados para `benchmarks`/`gaming`/`network`/`processes`/`services` e divisão estrutural dos 6 maiores arquivos sem alteração de comportamento).
+  - **Estado do pipeline `assisted-inf` (decisão v1.9.0 Etapa 3)**: mantido intacto e coberto por testes (`tests/assisted-inf-package-etapa3.test.ts` e `tests/whql-catalog-trust-etapa2.test.ts`), porém **sem ofertas ativas** em `src/core/drivers-center/motherboard-catalog.ts`. Em verificação direta em 2026-12-13, as páginas oficiais de pacotes `.zip` IT Admin da Intel (`18231`, `16807`, `15084`) e `downloadmirror.intel.com` retornam HTTP 403 (WAF/anti-bot), a Realtek exige formulário/CAPTCHA com token temporário, a AMD distribui `.exe` e os demais fabricantes dependem de OEM ou Microsoft Update Catalog (`.cab`). O código não foi removido e permanecerá pronto caso algum fabricante disponibilize link direto `.zip` estável com SHA-256 verificável.
 
 ## 2. Limitações conhecidas da v0.1.0
 
 1. **Aplicação real bloqueada**: propositalmente desativada até a entrega do módulo de Backup e Restauração na v0.2.0.
 2. **Temperatura de CPU/GPU e sensores proprietários**: na v0.1.0 são lidas apenas zonas térmicas ACPI expostas pelo Windows (muitos desktops retornam `null` / *"Não disponível"*). Sensores detalhados por núcleo e de GPU (temperatura/clocks/ventoinhas) exigem agente nativo opcional (ex.: integração auditada com LibreHardwareMonitor ou NVML/ADL/IGCL), planejado para a v0.4.0.
 3. **Assinatura digital do instalador**: o instalador v0.1.0 ainda não é assinado com certificado EV/OV (Windows SmartScreen pode exibir aviso em máquinas novas até a assinatura de release).
-4. **Vulnerabilidades transitivas em `devDependencies`**: `npm audit` reporta avisos transitivos apenas em `electron-builder` (`minimatch`/`tar` usados exclusivamente em tempo de empacotamento, nunca empacotados no aplicativo final).
+4. **Vulnerabilidades transitivas em `devDependencies`**: `npm audit` apresenta 0 vulnerabilidades críticas/altas (alerta alto em `tar` corrigido via override `^8.1.8`) e 11 avisos moderados apenas na árvore de empacotamento de `electron-builder@26.18.1` (`glob`/`minimatch`, usados exclusivamente em tempo de build e nunca empacotados no aplicativo final).
 
-## 3. Ambiente de desenvolvimento local
+## 3. Pendências do mantenedor (fora do escopo automatizado)
+
+As decisões abaixo dependem diretamente do mantenedor do projeto e não são alteradas automaticamente por agentes:
+
+1. **Assinatura de código do instalador Windows**: requer decisão de custo e contratação de certificado (Azure Trusted Signing ou certificado OV/EV em HSM) conforme o roteiro em `docs/CODE-SIGNING-WINDOWS.md`.
+2. **Licença do repositório**: o repositório no GitHub é público e não possui arquivo `LICENSE`, enquanto `package.json` declara `"license": "UNLICENSED"`. Cabe ao mantenedor decidir entre licença open source ou termos proprietários explícitos.
+3. **Identidade e assinatura dos commits Git**: os commits históricos utilizam `dev@coreshift.local` (não vinculado a uma conta GitHub e sem assinatura GPG/SSH). Recomenda-se configurar e-mail verificado no GitHub e assinatura de commits localmente.
+4. **Espaço em disco local em `release/`**: o diretório local `release/` acumula ~13 GB de instaladores e artefatos de versões anteriores já publicadas no GitHub Releases; a remoção de builds antigos fica a critério do mantenedor.
+
+## 4. Ambiente de desenvolvimento local
 
 - Git portátil (MinGit 2.56.1) disponível em `f:\Teste\.tools\mingit\cmd\git.exe` (caso `git` não esteja no PATH).
 - Use `npm.cmd` no PowerShell 5.1 se `npm.ps1` estiver bloqueado pela ExecutionPolicy.
 
-## 4. Próximos passos (v0.2.0)
+## 5. Próximos passos históricos (referência v0.2.0)
 
 1. Implementar `src/core/backup/` com captura completa do estado original de Registro (existência, tipo, valor), serviços e energia, gravando snapshots em SQLite com SHA-256.
 2. Implementar exportação/importação validada de backups e criação opcional de ponto de restauração do Windows.
