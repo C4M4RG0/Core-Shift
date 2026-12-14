@@ -22,7 +22,7 @@ export class WindowsRegistryReader implements RegistryReader {
     const fullPath = `${hive}\\${key}`;
     try {
       const queryArgs = isDefaultValue ? ['query', fullPath, '/ve'] : ['query', fullPath, '/v', valueName];
-      const res = await runBinary('reg', queryArgs, { timeoutMs: 5000 });
+      const res = await runBinary('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
       if (res.exitCode !== 0) {
         // exitCode 1 no reg.exe normalmente indica chave ou valor inexistente
         return { exists: false, type: null, value: null };
@@ -41,16 +41,24 @@ export class WindowsRegistryReader implements RegistryReader {
 
 export function parseRegQueryOutput(stdout: string, expectedName: string): RegistryReadResult {
   const lines = stdout.split(/\r?\n/);
-  const pattern =
-    expectedName === ''
-      ? /^\s+\((?:Default|Padr[aã]o)\)\s+(REG_[A-Z_]+)\s*(.*)$/i
-      : new RegExp(`^\\s+${expectedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(REG_[A-Z_]+)\\s*(.*)$`, 'i');
+  const isDefault = expectedName === '';
+  // Para o valor padrão (''), reconhece a estrutura "(rótulo_localizado)    REG_<TIPO>    <valor>"
+  // sem depender de lista de traduções (funciona em pt-BR, en-US, es-ES, de-DE, etc.).
+  const pattern = isDefault
+    ? /^\s+\([^)]+\)\s+(REG_[A-Z_]+)(?:\s+(.*))?$/i
+    : new RegExp(`^\\s+${expectedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(REG_[A-Z_]+)(?:\\s+(.*))?$`, 'i');
 
   for (const line of lines) {
     const match = line.match(pattern);
     if (!match) continue;
     const rawType = (match[1] ?? '').toUpperCase() as RegistryValueType;
     const rawVal = (match[2] ?? '').trim();
+
+    // Quando a chave existe mas o valor padrão não tem dados definidos, o reg.exe escreve
+    // um marcador traduzido entre parênteses como "(valor não definido)" ou "(value not set)".
+    if (isDefault && rawType === 'REG_SZ' && /^\([^)]+\)$/.test(rawVal)) {
+      return { exists: false, type: null, value: null };
+    }
 
     if (rawType === 'REG_DWORD' || rawType === 'REG_QWORD') {
       const num = rawVal.startsWith('0x') || rawVal.startsWith('0X')

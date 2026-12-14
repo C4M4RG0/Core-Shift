@@ -49,7 +49,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
       const args = isDefaultValue
         ? ['add', fullPath, '/ve', '/t', valueType, '/d', String(value), '/f']
         : ['add', fullPath, '/v', valueName, '/t', valueType, '/d', String(value), '/f'];
-      const res = await runBinary('reg', args, { timeoutMs: 8000 });
+      const res = await runBinary('reg', args, { timeoutMs: 8000, encoding: 'oem' });
       if (res.exitCode !== 0) {
         return { ok: false, error: res.stderr.trim() || `reg.exe retornou código ${res.exitCode}` };
       }
@@ -69,7 +69,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
       const args = isDefaultValue
         ? ['delete', fullPath, '/ve', '/f']
         : ['delete', fullPath, '/v', valueName, '/f'];
-      const res = await runBinary('reg', args, { timeoutMs: 8000 });
+      const res = await runBinary('reg', args, { timeoutMs: 8000, encoding: 'oem' });
       // exitCode 1 quando o valor já não existe é considerado ok na reversão
       if (res.exitCode !== 0 && !/unable to find|não pôde localizar|nao foi possivel localizar/i.test(res.stderr)) {
         return { ok: false, error: res.stderr.trim() || `reg.exe delete retornou código ${res.exitCode}` };
@@ -87,7 +87,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
     }
     const fullPath = `${hive}\\${key}`;
     try {
-      const res = await runBinary('reg', ['delete', fullPath, '/f'], { timeoutMs: 8000 });
+      const res = await runBinary('reg', ['delete', fullPath, '/f'], { timeoutMs: 8000, encoding: 'oem' });
       if (res.exitCode !== 0 && !/unable to find|não pôde localizar|nao foi possivel localizar/i.test(res.stderr)) {
         return { ok: false, error: res.stderr.trim() || `reg.exe delete key retornou código ${res.exitCode}` };
       }

@@ -64,7 +64,8 @@ export class StartupManager {
     const hexData = enabled ? '020000000000000000000000' : '030000000000000000000000';
     const key = 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
     const res = await runBinary('reg', ['add', key, '/v', name, '/t', 'REG_BINARY', '/d', hexData, '/f'], {
-      timeoutMs: 8000
+      timeoutMs: 8000,
+      encoding: 'oem'
     });
     if (res.exitCode !== 0) {
       throw new Error(res.stderr.trim() || `Falha ao atualizar estado de inicialização (código ${res.exitCode}).`);

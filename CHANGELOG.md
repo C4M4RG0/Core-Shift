@@ -3,6 +3,15 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.0.2] - 2026-12-14
+
+### Corrigido
+- **Etapa 1 — Leitor de Registro independente do idioma e decodificação OEM CP850** (`src/core/optimization-engine/registry-reader.ts`, `src/core/optimization-engine/registry-writer.ts`, `src/core/windows-mgmt/startup-manager.ts`, `tests/registry-reader-etapa1-v202.test.ts`):
+  - Adicionado `encoding: 'oem'` em todas as chamadas de `reg.exe` em `registry-reader.ts`, `registry-writer.ts` e `startup-manager.ts`, evitando corrupção do byte `0xC6` (`ã`) em Windows pt-BR (CP850) que causava falha na verificação pós-aplicação e rollback indevido de *"Restaurar menu de contexto clássico no Windows 11"*.
+  - Removida a dependência de rótulos traduzidos (`Default|Padrão`) em `parseRegQueryOutput`: o valor padrão (`''`) agora é reconhecido estruturalmente por `^\s+\([^)]+\)\s+(REG_[A-Z_]+)(?:\s+(.*))?$`, funcionando em qualquer idioma do Windows.
+  - Tratado o valor padrão não definido (`(valor não definido)`, `(value not set)`, `(Wert nicht festgelegt)` etc. em `REG_SZ` na consulta `/ve`) como `{ exists: false, type: null, value: null }`.
+  - Adicionada suíte `tests/registry-reader-etapa1-v202.test.ts` com fixtures reais em `Buffer` (CP850, CP437, alemão e UTF-8 65001) e fluxo completo aplicar/verificar/reverter no `OptimizationEngine` (**280 testes em 66 suítes**).
+
 ## [2.0.1] - 2026-12-13
 
 ### Corrigido
