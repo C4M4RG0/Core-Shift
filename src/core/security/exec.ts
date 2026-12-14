@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { decodeOemConsoleBuffer } from '@core/security/console-encoding';
 
 /**
  * Execução controlada de processos do sistema.
@@ -74,6 +75,7 @@ export interface ExecOptions {
   timeoutMs?: number;
   maxBufferBytes?: number;
   input?: string;
+  encoding?: 'utf8' | 'oem';
 }
 
 export interface ExecResult {
@@ -109,12 +111,19 @@ export function runBinary(id: AllowedBinary, args: readonly string[], opts: Exec
   const timeout = Math.min(Math.max(opts.timeoutMs ?? 15000, 500), 120000);
   const maxBuffer = Math.min(opts.maxBufferBytes ?? 8 * 1024 * 1024, 64 * 1024 * 1024);
 
+  const decodeBuf = (b: Buffer | string): string => {
+    if (typeof b === 'string') return b;
+    return opts.encoding === 'oem' ? decodeOemConsoleBuffer(b, 850) : b.toString('utf8');
+  };
+
   return new Promise((resolve, reject) => {
     const child = execFile(
       file,
       safeArgs,
-      { timeout, maxBuffer, windowsHide: true, shell: false, encoding: 'utf8', killSignal: 'SIGKILL' },
-      (error, stdout, stderr) => {
+      { timeout, maxBuffer, windowsHide: true, shell: false, encoding: 'buffer', killSignal: 'SIGKILL' },
+      (error, stdoutBuf, stderrBuf) => {
+        const stdout = decodeBuf(stdoutBuf);
+        const stderr = decodeBuf(stderrBuf);
         const exitCode = typeof child.exitCode === 'number' ? child.exitCode : -1;
         if (error) {
           const anyErr = error as NodeJS.ErrnoException & { killed?: boolean; code?: unknown };

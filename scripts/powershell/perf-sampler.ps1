@@ -117,8 +117,11 @@ function Sample-Once {
     if ($tz.Count -gt 0) {
       $valid = @()
       foreach ($z in $tz) {
-        if ($z.Temperature -and [double]$z.Temperature -gt 200 -and [double]$z.Temperature -lt 420) {
-          $valid += ([double]$z.Temperature - 273.15)
+        if ($z.Temperature) {
+          $c = [double]$z.Temperature - 273.15
+          if ($c -ge 20 -and $c -le 110) {
+            $valid += $c
+          }
         }
       }
       if ($valid.Count -gt 0) {

@@ -12,6 +12,7 @@ interface RawHardwarePayload {
   memory: SystemInfo['memory'];
   disks: SystemInfo['disks'];
   volumes: SystemInfo['volumes'];
+  powerPlan?: { guid: string | null; name: string | null };
   warnings: string[];
 }
 
@@ -19,6 +20,7 @@ export type DisplayProvider = () => DisplayInfo[];
 
 export class HardwareCollector {
   private cache: SystemInfo | null = null;
+  private cachedPowerPlan: { guid: string | null; name: string | null } | null = null;
   private inflight: Promise<SystemInfo> | null = null;
 
   constructor(
@@ -79,6 +81,12 @@ export class HardwareCollector {
         warnings: Array.isArray(raw.warnings) ? raw.warnings : []
       };
       this.cache = info;
+      if (raw.powerPlan && (raw.powerPlan.guid || raw.powerPlan.name)) {
+        this.cachedPowerPlan = {
+          guid: raw.powerPlan.guid ?? null,
+          name: raw.powerPlan.name ?? null
+        };
+      }
       this.logger?.info('hardware', `Inventário coletado em ${info.collectionMs} ms`, {
         build: info.os.build,
         gpus: info.gpus.length,
@@ -158,17 +166,20 @@ export class HardwareCollector {
   }
 
   async getCpuDetails(): Promise<CpuDetails> {
-    let guid: string | null = null;
-    let name: string | null = null;
-    try {
-      const res = await runBinary('powercfg', ['/getactivescheme'], { timeoutMs: 5000 });
-      if (res.exitCode === 0) {
-        const parsed = parsePowerScheme(res.stdout);
-        guid = parsed.guid;
-        name = parsed.name;
+    let guid: string | null = this.cachedPowerPlan?.guid ?? null;
+    let name: string | null = this.cachedPowerPlan?.name ?? null;
+
+    if (!guid || !name) {
+      try {
+        const res = await runBinary('powercfg', ['/getactivescheme'], { timeoutMs: 5000, encoding: 'oem' });
+        if (res.exitCode === 0) {
+          const parsed = parsePowerScheme(res.stdout);
+          guid = guid ?? parsed.guid;
+          name = name ?? parsed.name;
+        }
+      } catch {
+        // Mantém null
       }
-    } catch {
-      // Mantém null
     }
     return {
       powerPlan: { guid, name },
@@ -190,5 +201,39 @@ export function parsePowerScheme(stdout: string): { guid: string | null; name: s
   return {
     guid: guidMatch?.[1] ?? null,
     name: nameMatch?.[1]?.trim() ?? null
+  };
+}
+
+export interface RawWin32Processor {
+  NumberOfCores?: number | null;
+  NumberOfEnabledCore?: number | null;
+  NumberOfLogicalProcessors?: number | null;
+}
+
+/**
+ * Soma núcleos físicos e processadores lógicos a partir de um ou mais objetos Win32_Processor,
+ * usando NumberOfEnabledCore como alternativa quando NumberOfCores vier ausente.
+ */
+export function parseCpuTopology(
+  raw: RawWin32Processor | readonly RawWin32Processor[] | null | undefined,
+  fallbackThreads: number | null = null
+): { cores: number | null; threads: number | null } {
+  const list = raw ? (Array.isArray(raw) ? raw : [raw]) : [];
+  let cSum = 0;
+  let tSum = 0;
+  for (const c of list) {
+    if (!c) continue;
+    if (typeof c.NumberOfCores === 'number' && c.NumberOfCores > 0) {
+      cSum += Math.trunc(c.NumberOfCores);
+    } else if (typeof c.NumberOfEnabledCore === 'number' && c.NumberOfEnabledCore > 0) {
+      cSum += Math.trunc(c.NumberOfEnabledCore);
+    }
+    if (typeof c.NumberOfLogicalProcessors === 'number' && c.NumberOfLogicalProcessors > 0) {
+      tSum += Math.trunc(c.NumberOfLogicalProcessors);
+    }
+  }
+  return {
+    cores: cSum > 0 ? cSum : null,
+    threads: tSum > 0 ? tSum : fallbackThreads && fallbackThreads > 0 ? Math.trunc(fallbackThreads) : null
   };
 }

@@ -68,9 +68,8 @@ export function AppShell({ children }: AppShellProps) {
           <div className="mx-auto w-full max-w-[1440px] flex flex-col gap-[var(--space-header-to-tabs)]">
             <div className="space-y-1">
               {systemInfo && (
-                <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
+                <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-3 flex-wrap">
                   <span className="font-medium text-[var(--text-secondary)]">{systemInfo.os.computerName}</span>
-                  <span aria-hidden="true">•</span>
                   <span>
                     {systemInfo.os.isWindows11 ? 'Windows 11' : 'Windows 10'}
                     {systemInfo.os.displayVersion ? ` ${systemInfo.os.displayVersion}` : ''}

@@ -339,7 +339,7 @@ export function OverviewPage() {
             unit={latest && latest.cpu.usagePct !== null ? '%' : ''}
             detail={
               latest
-                ? `Freq: ${formatFreqMHz(latest.cpu.freqMHz)} • Temp: ${formatTempC(latest.thermalZoneC)}`
+                ? `Frequência: ${formatFreqMHz(latest.cpu.freqMHz)}`
                 : 'Aguardando amostra…'
             }
             sparkValues={cpuSpark}
@@ -412,7 +412,15 @@ export function OverviewPage() {
           <MiniStat
             icon={<Thermometer className="w-3.5 h-3.5" aria-hidden="true" />}
             label="Zona térmica ACPI"
-            value={latest ? formatTempC(latest.thermalZoneC) : UNAVAILABLE}
+            value={
+              latest &&
+              latest.thermalZoneC !== null &&
+              latest.thermalZoneC >= 20 &&
+              latest.thermalZoneC <= 110
+                ? formatTempC(latest.thermalZoneC)
+                : UNAVAILABLE
+            }
+            detail="Sensor da placa-mãe, não é a temperatura do processador"
           />
           <MiniStat
             icon={<Activity className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -668,15 +676,34 @@ export function OverviewPage() {
   );
 }
 
-function MiniStat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function MiniStat({
+  icon,
+  label,
+  value,
+  detail
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  detail?: string;
+}) {
   return (
     <div className="px-4 py-2.5 flex items-center gap-3 min-w-0">
       <div className="text-[var(--text-muted)] shrink-0">{icon}</div>
       <div className="min-w-0">
         <div className="text-[11px] text-[var(--text-secondary)] truncate">{label}</div>
-        <div className="text-[12.5px] font-medium text-[var(--text-primary)] tabular-nums truncate">
+        <div
+          className={`text-[12.5px] font-medium tabular-nums truncate ${
+            value === UNAVAILABLE ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
+          }`}
+        >
           {value}
         </div>
+        {detail && (
+          <div className="text-[11px] text-[var(--text-muted)] truncate" title={detail}>
+            {detail}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -56,17 +56,61 @@ $osOut = [ordered]@{
 }
 
 # ---------------- Processador ----------------
-$cpus = Get-Cim 'Win32_Processor'
+$cpus = @(Get-Cim 'Win32_Processor')
 $cpu = $cpus | Select-Object -First 1
 $cores = $null; $threads = $null
 if ($cpus.Count -gt 0) {
   $cSum = 0; $tSum = 0
   foreach ($c in $cpus) {
-    if ($c.NumberOfCores) { $cSum += [int]$c.NumberOfCores }
-    if ($c.NumberOfLogicalProcessors) { $tSum += [int]$c.NumberOfLogicalProcessors }
+    if ($c.NumberOfCores -and [int]$c.NumberOfCores -gt 0) {
+      $cSum += [int]$c.NumberOfCores
+    } elseif ($c.NumberOfEnabledCore -and [int]$c.NumberOfEnabledCore -gt 0) {
+      $cSum += [int]$c.NumberOfEnabledCore
+    }
+    if ($c.NumberOfLogicalProcessors -and [int]$c.NumberOfLogicalProcessors -gt 0) {
+      $tSum += [int]$c.NumberOfLogicalProcessors
+    }
   }
   if ($cSum -gt 0) { $cores = $cSum }
   if ($tSum -gt 0) { $threads = $tSum }
+}
+# Alternativa somente leitura via GetLogicalProcessorInformationEx caso CIM nao retorne NumberOfCores
+if ($null -eq $cores) {
+  try {
+    $typeDef = @"
+using System;
+using System.Runtime.InteropServices;
+public static class CoreShiftCpuTopology {
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool GetLogicalProcessorInformationEx(int relationshipType, IntPtr buffer, ref uint returnedLength);
+  public static int CountPhysicalCores() {
+    uint len = 0;
+    GetLogicalProcessorInformationEx(0, IntPtr.Zero, ref len);
+    if (len == 0) return 0;
+    IntPtr buf = Marshal.AllocHGlobal((int)len);
+    try {
+      if (!GetLogicalProcessorInformationEx(0, buf, ref len)) return 0;
+      int count = 0;
+      long offset = 0;
+      while (offset < len) {
+        int size = Marshal.ReadInt32(new IntPtr(buf.ToInt64() + offset + 4));
+        if (size <= 0) break;
+        count++;
+        offset += size;
+      }
+      return count;
+    } finally {
+      Marshal.FreeHGlobal(buf);
+    }
+  }
+}
+"@
+    if (-not ('CoreShiftCpuTopology' -as [type])) {
+      Add-Type -TypeDefinition $typeDef -ErrorAction Stop | Out-Null
+    }
+    $phys = [CoreShiftCpuTopology]::CountPhysicalCores()
+    if ($phys -gt 0) { $cores = $phys }
+  } catch {}
 }
 $cpuOut = [ordered]@{
   name                  = if ($cpu) { Clean $cpu.Name } else { $null }
@@ -229,14 +273,28 @@ foreach ($v in (Get-Cim 'Win32_LogicalDisk' -Filter 'DriveType=3')) {
   }
 }
 
+# ---------------- Plano de energia ativo (Unicode via Win32_PowerPlan) ----------------
+$powerPlanOut = [ordered]@{ guid = $null; name = $null }
+try {
+  $activePlan = @(Get-Cim 'Win32_PowerPlan' 'root/cimv2/power' 'IsActive=True') | Select-Object -First 1
+  if ($activePlan) {
+    $idStr = [string]$activePlan.InstanceID
+    if ($idStr -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+      $powerPlanOut.guid = $Matches[1].ToLower()
+    }
+    $powerPlanOut.name = Clean $activePlan.ElementName
+  }
+} catch {}
+
 $out = [ordered]@{
-  os       = $osOut
-  cpu      = $cpuOut
-  gpus     = @($gpus)
-  board    = $boardOut
-  memory   = $memOut
-  disks    = @($disks)
-  volumes  = @($volumes)
-  warnings = @($warnings)
+  os        = $osOut
+  cpu       = $cpuOut
+  gpus      = @($gpus)
+  board     = $boardOut
+  memory    = $memOut
+  disks     = @($disks)
+  volumes   = @($volumes)
+  powerPlan = $powerPlanOut
+  warnings  = @($warnings)
 }
 [Console]::Out.Write(($out | ConvertTo-Json -Depth 6 -Compress))

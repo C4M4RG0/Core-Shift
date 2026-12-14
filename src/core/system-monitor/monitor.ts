@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
+import { sanitizeThermalZoneC } from '@core/security/console-encoding';
 import type { ChildProcess } from 'node:child_process';
 import { spawnScript } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -245,7 +246,7 @@ export class SystemMonitor extends EventEmitter {
       },
       processes: p.processes,
       threads: p.threads,
-      thermalZoneC: p.thermalZoneC,
+      thermalZoneC: sanitizeThermalZoneC(p.thermalZoneC),
       uptimeSec: Math.floor(os.uptime())
     };
   }

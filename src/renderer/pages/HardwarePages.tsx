@@ -45,6 +45,56 @@ function StatCell({ label, value, detail }: { label: string; value: string; deta
   );
 }
 
+export function formatCoresThreads(cores: number | null | undefined, threads: number | null | undefined): string {
+  const hasCores = typeof cores === 'number' && cores > 0;
+  const hasThreads = typeof threads === 'number' && threads > 0;
+  if (hasCores && hasThreads) {
+    return `${cores} ${cores === 1 ? 'núcleo' : 'núcleos'}, ${threads} ${threads === 1 ? 'thread' : 'threads'}`;
+  }
+  if (hasThreads) {
+    return `${threads} ${threads === 1 ? 'thread' : 'threads'}`;
+  }
+  if (hasCores) {
+    return `${cores} ${cores === 1 ? 'núcleo' : 'núcleos'}`;
+  }
+  return UNAVAILABLE;
+}
+
+export function pickCoreGridColumns(count: number): number {
+  if (count <= 0) return 4;
+  if (count <= 4) return count;
+  for (const cols of [8, 6, 5, 4, 3, 2]) {
+    if (cols <= count && count % cols === 0) return cols;
+  }
+  return Math.min(6, count);
+}
+
+function coreGridClass(count: number): string {
+  const cols = pickCoreGridColumns(count);
+  switch (cols) {
+    case 2:
+      return 'grid-cols-2';
+    case 3:
+      return 'grid-cols-2 sm:grid-cols-3';
+    case 4:
+      return 'grid-cols-2 sm:grid-cols-4';
+    case 5:
+      return 'grid-cols-2 sm:grid-cols-5';
+    case 6:
+      return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6';
+    case 8:
+      return 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-8';
+    default:
+      return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6';
+  }
+}
+
+function sanitizeAcpiThermalC(tempC: number | null | undefined): number | null {
+  if (tempC === null || tempC === undefined || !Number.isFinite(tempC)) return null;
+  if (tempC < 20 || tempC > 110) return null;
+  return tempC;
+}
+
 export function CpuPage() {
   const systemInfo = useAppStore((s) => s.systemInfo);
   const samples = useAppStore((s) => s.samples);
@@ -57,6 +107,18 @@ export function CpuPage() {
 
   const cpu = systemInfo?.cpu;
   const perCore = latest?.cpu.perCorePct ?? [];
+  const nominalClockMHz = cpu?.maxClockMHz ?? cpu?.baseClockMHz ?? null;
+  const observedFreqs = samples
+    .map((s) => s.cpu.freqMHz)
+    .filter((f): f is number => typeof f === 'number' && Number.isFinite(f) && f > 0);
+  const maxObservedMHz = observedFreqs.length > 0 ? Math.max(...observedFreqs) : null;
+  const freqDetail = (() => {
+    const parts: string[] = [];
+    if (nominalClockMHz) parts.push(`Nominal ${formatFreqMHz(nominalClockMHz)}`);
+    if (maxObservedMHz) parts.push(`Máxima observada ${formatFreqMHz(maxObservedMHz)}`);
+    return parts.length > 0 ? parts.join(', ') : undefined;
+  })();
+  const validThermalC = sanitizeAcpiThermalC(latest?.thermalZoneC);
 
   return (
     <div className="flex flex-col gap-[var(--space-panel-gap)]">
@@ -70,36 +132,33 @@ export function CpuPage() {
           <StatCell
             label="Frequência atual"
             value={latest ? formatFreqMHz(latest.cpu.freqMHz) : UNAVAILABLE}
-            detail={`Base: ${formatFreqMHz(cpu?.baseClockMHz)} • Máx: ${formatFreqMHz(cpu?.maxClockMHz)}`}
+            detail={freqDetail}
           />
           <StatCell
-            label="Núcleos / Threads"
-            value={cpu?.cores && cpu.threads ? `${cpu.cores}C / ${cpu.threads}T` : UNAVAILABLE}
-            detail={`Soquete: ${textOrUnavailable(cpu?.socket)}`}
+            label="Núcleos e threads"
+            value={formatCoresThreads(cpu?.cores, cpu?.threads)}
+            detail={cpu?.socket ? `Soquete ${cpu.socket}` : undefined}
           />
           <StatCell
             label="Plano de energia ativo"
             value={textOrUnavailable(details?.powerPlan.name)}
-            detail={`Zona térmica: ${latest ? formatTempC(latest.thermalZoneC) : UNAVAILABLE}`}
+            detail={details?.powerPlan.guid ? 'Plano de energia do Windows' : undefined}
           />
         </div>
       </Panel>
 
       <Panel title="Utilização por núcleo lógico">
         {perCore.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-2.5">
+          <div className={`grid ${coreGridClass(perCore.length)} gap-x-5 gap-y-3`}>
             {perCore.map((pct, i) => (
-              <div
-                key={i}
-                className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5"
-              >
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)] tabular-nums">CPU {i}</span>
-                  <span className="tabular-nums font-medium">{formatPercent(pct, 0)}</span>
+              <div key={i} className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <span className="text-[var(--text-secondary)] tabular-nums">CPU {i}</span>
+                  <span className="tabular-nums font-medium text-[var(--text-primary)]">{formatPercent(pct, 0)}</span>
                 </div>
-                <div className="h-1.5 rounded-full bg-[var(--bg-base)] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${pct > 85 ? 'bg-[var(--warn)]' : 'bg-[var(--accent)]'}`}
+                    className={`h-full rounded-full ${pct > 85 ? 'bg-[var(--risk-moderate)]' : 'bg-[var(--accent)]'}`}
                     style={{ width: `${Math.min(100, pct)}%` }}
                   />
                 </div>
@@ -111,21 +170,58 @@ export function CpuPage() {
         )}
       </Panel>
 
-      <Panel>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[12.5px]">
-          <InfoTile label="Cache L2" value={cpu?.l2CacheKB ? formatBytes(cpu.l2CacheKB * 1024, 1) : UNAVAILABLE} />
-          <InfoTile label="Cache L3" value={cpu?.l3CacheKB ? formatBytes(cpu.l3CacheKB * 1024, 1) : UNAVAILABLE} />
-          <InfoTile
-            label="Virtualização (Firmware)"
-            value={
-              cpu?.virtualizationEnabled === null || cpu?.virtualizationEnabled === undefined
+      <Panel title="Detalhes" padded={false}>
+        <List ariaLabel="Detalhes do processador" className="border-0">
+          <ListRow className="justify-between gap-4 py-2.5 px-4 text-[12.5px]">
+            <span className="text-[var(--text-secondary)]">Cache L2</span>
+            <span
+              className={`tabular-nums font-medium ${
+                cpu?.l2CacheKB ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              {cpu?.l2CacheKB ? formatBytes(cpu.l2CacheKB * 1024, 1) : UNAVAILABLE}
+            </span>
+          </ListRow>
+          <ListRow className="justify-between gap-4 py-2.5 px-4 text-[12.5px]">
+            <span className="text-[var(--text-secondary)]">Cache L3</span>
+            <span
+              className={`tabular-nums font-medium ${
+                cpu?.l3CacheKB ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              {cpu?.l3CacheKB ? formatBytes(cpu.l3CacheKB * 1024, 1) : UNAVAILABLE}
+            </span>
+          </ListRow>
+          <ListRow className="justify-between gap-4 py-2.5 px-4 text-[12.5px]">
+            <span className="text-[var(--text-secondary)]">Virtualização no firmware</span>
+            <span
+              className={`font-medium ${
+                cpu?.virtualizationEnabled === null || cpu?.virtualizationEnabled === undefined
+                  ? 'text-[var(--text-muted)]'
+                  : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {cpu?.virtualizationEnabled === null || cpu?.virtualizationEnabled === undefined
                 ? UNAVAILABLE
                 : cpu.virtualizationEnabled
                   ? 'Habilitada'
-                  : 'Desabilitada'
-            }
-          />
-        </div>
+                  : 'Desabilitada'}
+            </span>
+          </ListRow>
+          {validThermalC !== null && (
+            <ListRow className="justify-between gap-4 py-2.5 px-4 text-[12.5px]">
+              <div className="min-w-0">
+                <div className="text-[var(--text-secondary)]">Zona térmica ACPI</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Sensor da placa-mãe, não é a temperatura do processador
+                </div>
+              </div>
+              <span className="tabular-nums font-medium text-[var(--text-primary)] shrink-0">
+                {formatTempC(validThermalC)}
+              </span>
+            </ListRow>
+          )}
+        </List>
       </Panel>
     </div>
   );

@@ -67,7 +67,7 @@ export function DiagnosticsPage() {
         ]}
       />
       <div className="text-[11px] text-[var(--text-muted)] -mt-2">
-        Operação 100% em modo de leitura • Sem alterações no Windows
+        Operação 100% em modo de leitura, sem alterações no Windows.
       </div>
 
       {tab === 'reliability' ? (

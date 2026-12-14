@@ -111,7 +111,7 @@ export class GamingService {
       this.previousPowerPlanGuid = currentGuid;
     }
 
-    const res = await runBinary('powercfg', ['/setactive', guid], { timeoutMs: 8000 });
+    const res = await runBinary('powercfg', ['/setactive', guid], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
       throw new Error(res.stderr.trim() || `powercfg retornou código ${res.exitCode}.`);
     }
@@ -124,7 +124,7 @@ export class GamingService {
       throw new Error('Nenhum plano de energia anterior registrado nesta sessão.');
     }
     const target = this.previousPowerPlanGuid;
-    const res = await runBinary('powercfg', ['/setactive', target], { timeoutMs: 8000 });
+    const res = await runBinary('powercfg', ['/setactive', target], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
       throw new Error(res.stderr.trim() || `Falha ao restaurar plano de energia (código ${res.exitCode}).`);
     }

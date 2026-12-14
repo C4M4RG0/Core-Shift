@@ -135,20 +135,35 @@ try {
   }
 } catch {}
 
-# Planos de energia disponiveis (powercfg /list)
+# Planos de energia disponiveis (Unicode via Win32_PowerPlan, fallback powercfg /list)
 $plans = New-Object System.Collections.Generic.List[object]
 try {
-  $lines = @(powercfg.exe /list 2>$null)
-  foreach ($line in $lines) {
-    if ($line -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s+\(([^)]+)\)\s*(\*)?') {
+  $cimPlans = @(Get-CimInstance -Namespace 'root\cimv2\power' -ClassName 'Win32_PowerPlan' -OperationTimeoutSec 5 -ErrorAction Stop)
+  foreach ($p in $cimPlans) {
+    $idStr = [string]$p.InstanceID
+    if ($idStr -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
       $plans.Add([PSCustomObject]@{
         guid   = $Matches[1].ToLower()
-        name   = $Matches[2].Trim()
-        active = ($Matches[3] -eq '*')
+        name   = ([string]$p.ElementName).Trim()
+        active = [bool]$p.IsActive
       })
     }
   }
 } catch {}
+if ($plans.Count -eq 0) {
+  try {
+    $lines = @(powercfg.exe /list 2>$null)
+    foreach ($line in $lines) {
+      if ($line -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s+\(([^)]+)\)\s*(\*)?') {
+        $plans.Add([PSCustomObject]@{
+          guid   = $Matches[1].ToLower()
+          name   = $Matches[2].Trim()
+          active = ($Matches[3] -eq '*')
+        })
+      }
+    }
+  } catch {}
+}
 
 $out = [PSCustomObject]@{
   games      = @($games.ToArray())
