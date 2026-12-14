@@ -33,7 +33,7 @@ export function TextField({
         id={inputId}
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={describedBy}
-        className={`cs-focus-ring w-full px-3 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none ${
+        className={`cs-focus-ring h-[32px] w-full px-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none ${
           error ? 'border-[var(--risk-experimental)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent)]'
         } ${className}`.trim()}
         {...rest}

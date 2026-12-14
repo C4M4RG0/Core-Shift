@@ -11,6 +11,7 @@ import {
   GitCompare,
   Info,
   Layers,
+  Loader2,
   Package,
   RefreshCw,
   ShieldAlert,
@@ -40,6 +41,7 @@ import {
   List,
   ListRow,
   Panel,
+  SegmentedControl,
   Select,
   Tabs,
   TextField,
@@ -66,9 +68,6 @@ export function DiagnosticsPage() {
           { id: 'support', label: 'Pacote de suporte', icon: <FileArchive className="w-3.5 h-3.5" /> }
         ]}
       />
-      <div className="text-[11px] text-[var(--text-muted)] -mt-2">
-        Operação 100% em modo de leitura, sem alterações no Windows.
-      </div>
 
       {tab === 'reliability' ? (
         <ReliabilityTab />
@@ -183,12 +182,11 @@ function ReliabilityTab() {
       {/* Nota epistemológica */}
       <Panel>
         <div className="flex items-start gap-3 text-xs">
-          <Info className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
-          <div className="text-[var(--text-secondary)]">
-            <strong className="text-[var(--text-primary)]">Fato observado vs. causa:</strong> eventos do Log do Windows
-            (como <code>Kernel-Power 41</code> ou <code>Application Error 1000</code>) comprovam o que ocorreu e quando,
-            mas proximidade temporal entre dois eventos <strong>não comprova causalidade</strong>.
-          </div>
+          <Info className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <p className="text-[var(--text-secondary)]">
+            Os eventos do Windows mostram o que aconteceu e quando. Dois eventos próximos no tempo não provam que um
+            causou o outro.
+          </p>
         </div>
       </Panel>
 
@@ -197,32 +195,77 @@ function ReliabilityTab() {
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Falhas / travamentos de apps</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
-              {report ? String(report.summaryCounts.appCrash) : '…'}
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando falhas de aplicativos"
+              />
+            ) : (
+              <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)]">
+                {String(report.summaryCounts.appCrash)}
+              </div>
+            )}
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Application Error (<span className="mono-num">1000</span>) / Hang (<span className="mono-num">1002</span>)
             </div>
-            <div className="text-[11px] text-[var(--text-muted)]">Application Error (1000) / Hang (1002)</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Reinicializações inesperadas</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--danger)]">
-              {report ? String(report.summaryCounts.unexpectedShutdown) : '…'}
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando reinicializações inesperadas"
+              />
+            ) : (
+              <div
+                className={`cs-display text-[22px] leading-tight font-semibold ${
+                  report.summaryCounts.unexpectedShutdown > 0
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {String(report.summaryCounts.unexpectedShutdown)}
+              </div>
+            )}
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Kernel-Power (<span className="mono-num">41</span>) / EventLog (<span className="mono-num">6008</span>) /
+              BugCheck
             </div>
-            <div className="text-[11px] text-[var(--text-muted)]">Kernel-Power (41) / EventLog (6008) / BugCheck</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Hardware e armazenamento</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--warn)]">
-              {report ? String(report.summaryCounts.hardwareStorage) : '…'}
-            </div>
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando eventos de hardware e armazenamento"
+              />
+            ) : (
+              <div
+                className={`cs-display text-[22px] leading-tight font-semibold ${
+                  report.summaryCounts.hardwareStorage > 0 ? 'text-[var(--warn)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {String(report.summaryCounts.hardwareStorage)}
+              </div>
+            )}
             <div className="text-[11px] text-[var(--text-muted)]">Disk / NTFS / NVMe / AHCI / WHEA</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Fontes consultadas</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
-              {report
-                ? `${report.sources.filter((s) => s.status === 'ok').length}/${report.sources.length} OK`
-                : '…'}
-            </div>
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-16 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando fontes consultadas"
+              />
+            ) : (
+              <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)]">
+                {`${report.sources.filter((s) => s.status === 'ok').length}/${report.sources.length} OK`}
+              </div>
+            )}
             <div className="text-[11px] text-[var(--text-muted)]">Janela: últimos {days} dia(s)</div>
           </div>
         </div>
@@ -231,13 +274,12 @@ function ReliabilityTab() {
       {/* Filtros e ações */}
       <Panel>
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-2">
-            <Tabs
-              variant="inline"
-              ariaLabel="Período de consulta"
-              activeId={String(days)}
-              onChange={(id) => setDays(Number(id))}
-              items={[1, 7, 14, 30].map((d) => ({ id: String(d), label: `${d}d` }))}
+          <div className="flex flex-wrap items-end gap-2.5">
+            <SegmentedControl
+              label="Período"
+              value={String(days)}
+              onChange={(val) => setDays(Number(val))}
+              options={[1, 7, 14, 30].map((d) => ({ value: String(d), label: `${d}d` }))}
             />
 
             <div className="w-48">
@@ -282,15 +324,22 @@ function ReliabilityTab() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Tabs
-              variant="inline"
-              ariaLabel="Modo de visualização"
-              activeId={viewMode}
-              onChange={(id) => setViewMode(id as 'grouped' | 'timeline')}
-              items={[
-                { id: 'grouped', label: 'Agrupados', count: report?.totalGroups ?? 0 },
-                { id: 'timeline', label: 'Linha do tempo', count: report?.totalEvents ?? 0 }
+          <div className="flex flex-wrap items-end gap-2.5">
+            <SegmentedControl
+              label="Exibição"
+              value={viewMode}
+              onChange={(val) => setViewMode(val as 'grouped' | 'timeline')}
+              options={[
+                {
+                  value: 'grouped',
+                  label: 'Agrupados',
+                  count: !loading && report ? report.totalGroups : undefined
+                },
+                {
+                  value: 'timeline',
+                  label: 'Linha do tempo',
+                  count: !loading && report ? report.totalEvents : undefined
+                }
               ]}
             />
 
@@ -301,7 +350,7 @@ function ReliabilityTab() {
               icon={<RefreshCw className="w-3.5 h-3.5" />}
               onClick={() => void load(page)}
             >
-              Atualizar
+              {loading ? 'Atualizando…' : 'Atualizar'}
             </Button>
 
             <Button
@@ -488,17 +537,26 @@ function ReliabilityTab() {
                 );
               })}
             </List>
+          ) : loading ? (
+            <div className="py-10 px-4 flex flex-col items-center justify-center gap-2.5 text-center" aria-busy="true">
+              <Loader2 className="w-5 h-5 text-[var(--accent)] animate-spin" aria-hidden="true" />
+              <div className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+                Lendo os logs de eventos do Windows…
+              </div>
+            </div>
           ) : (
             <div className="p-4">
               <EmptyState
-                title={loading ? 'Consultando logs de eventos do Windows…' : 'Nenhum evento encontrado'}
-                description={
-                  loading
-                    ? 'Aguarde enquanto os registros locais são lidos.'
-                    : 'Nenhum evento de falha encontrado no período e filtros selecionados.'
-                }
-                actionLabel={!loading ? 'Atualizar' : undefined}
-                onAction={!loading ? () => void load(1) : undefined}
+                title={`Nenhum evento nos últimos ${days} ${days === 1 ? 'dia' : 'dias'}`}
+                description="Nenhum registro de falha corresponde aos filtros selecionados."
+                actionLabel={days < 30 ? 'Ampliar para 30 dias' : 'Atualizar'}
+                onAction={() => {
+                  if (days < 30) {
+                    setDays(30);
+                  } else {
+                    void load(1);
+                  }
+                }}
               />
             </div>
           )}
@@ -570,11 +628,20 @@ function ReliabilityTab() {
                 </div>
               </div>
             </div>
+          ) : loading ? (
+            <div className="py-10 px-4 flex flex-col items-center justify-center gap-2.5 text-center" aria-busy="true">
+              <Loader2 className="w-5 h-5 text-[var(--accent)] animate-spin" aria-hidden="true" />
+              <div className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+                Lendo os logs de eventos do Windows…
+              </div>
+            </div>
           ) : (
             <div className="p-4">
               <EmptyState
-                title={loading ? 'Carregando linha do tempo…' : 'Nenhum evento nesta página'}
+                title={`Nenhum evento nos últimos ${days} ${days === 1 ? 'dia' : 'dias'}`}
                 description="Altere o período ou os filtros para consultar outros registros."
+                actionLabel={days < 30 ? 'Ampliar para 30 dias' : undefined}
+                onAction={days < 30 ? () => setDays(30) : undefined}
               />
             </div>
           )}

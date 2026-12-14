@@ -77,7 +77,10 @@ export function AppShell({ children }: AppShellProps) {
                   </span>
                 </div>
               )}
-              <PageHeader title={activeItem.label} />
+              <PageHeader
+                title={activeItem.label}
+                description={route === 'diagnostics' ? 'Só leitura: nada é alterado no Windows.' : undefined}
+              />
             </div>
 
             {children}

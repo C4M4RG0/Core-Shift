@@ -4,6 +4,12 @@ export { Select, type SelectOption, type SelectProps } from './Select';
 export { Checkbox, type CheckboxProps } from './Checkbox';
 export { Switch, type SwitchProps } from './Switch';
 export { Tabs, resolveNextTabIndex, type TabItem, type TabsProps } from './Tabs';
+export {
+  SegmentedControl,
+  resolveNextSegmentIndex,
+  type SegmentedControlProps,
+  type SegmentedOption
+} from './SegmentedControl';
 export { RiskMeter, type RiskMeterProps } from './RiskMeter';
 export { ChangeNote, type ChangeNoteProps } from './ChangeNote';
 export { StateBadge, type StateBadgeProps } from './StateBadge';

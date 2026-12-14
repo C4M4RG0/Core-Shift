@@ -13,8 +13,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1 text-[12.5px] gap-1.5',
-  md: 'px-3.5 py-1.5 text-[12.5px] gap-1.5'
+  sm: 'h-[32px] px-2.5 text-[12.5px] gap-1.5',
+  md: 'h-[34px] px-3.5 text-[12.5px] gap-1.5'
 };
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
@@ -50,7 +50,9 @@ export function Button({
       disabled={isDisabled}
       aria-busy={loading || undefined}
       title={resolvedTitle}
-      className={`cs-focus-ring inline-flex items-center justify-center rounded-[var(--radius-control)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`.trim()}
+      className={`cs-focus-ring inline-flex items-center justify-center rounded-[var(--radius-control)] transition-colors cursor-pointer ${
+        loading ? 'opacity-80 cursor-wait' : 'disabled:opacity-45 disabled:cursor-not-allowed'
+      } ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`.trim()}
       {...rest}
     >
       {loading ? (
