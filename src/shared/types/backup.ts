@@ -43,6 +43,14 @@ export interface BackupSnapshotRecord extends BackupSnapshotSummary {
   payload: BackupSnapshotPayload;
 }
 
+export type SnapshotDriftStatus =
+  | 'matches-applied'
+  | 'matches-original'
+  | 'reverted-matches-original'
+  | 'reverted-reapplied'
+  | 'externally-modified'
+  | 'read-error';
+
 export interface SnapshotDriftItem {
   optimizationId: string;
   optimizationName: string;
@@ -50,7 +58,9 @@ export interface SnapshotDriftItem {
   beforeValue: string;
   appliedValue: string;
   currentValue: string;
-  status: 'matches-applied' | 'matches-original' | 'externally-modified' | 'read-error';
+  status: SnapshotDriftStatus;
+  revertedAt?: number | null;
+  readErrorDetail?: string;
 }
 
 export interface SnapshotComparisonReport {
@@ -60,6 +70,8 @@ export interface SnapshotComparisonReport {
   counts: {
     matchesApplied: number;
     matchesOriginal: number;
+    revertedMatchesOriginal?: number;
+    revertedReapplied?: number;
     externallyModified: number;
     readError: number;
   };

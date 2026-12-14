@@ -6,6 +6,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [2.0.3] - 2026-12-14
 
 ### Corrigido
+- **Etapa 2 — Conteúdo agrupado em "Itens" e "Comparação", formatação legível e comparação ciente de reversão** (`src/shared/lib/registry-format.ts`, `src/shared/types/backup.ts`, `src/core/backup/backup-service.ts`, `src/renderer/components/SnapshotDetailPanels.tsx`, `src/renderer/pages/HistoryPage.tsx`, `tests/snapshot-compare-etapa2-v203.test.ts`):
+  - Criado `src/shared/lib/registry-format.ts` com formatação legível para valor padrão (`(Padrão)` no lugar de `\` no fim da chave), string vazia (`(vazio)`), chave/valor ausente (`Não existe`), `REG_DWORD` em decimal e hexadecimal (`0 (0x0)`), truncamento de textos longos com `title` + botão **Copiar** e resumo pt-BR sem contagens zeradas (`formatComparisonSummaryPt`).
+  - Atualizado `BackupService.compareWithCurrent` para distinguir itens já revertidos: `reverted-matches-original` (*"Revertida, valor original"*) como estado esperado e `reverted-reapplied` (*"Reaplicada depois da reversão"*) como divergência, preservando `readErrorDetail` em erros de leitura.
+  - Reescrita a visão **Itens** agrupada por otimização com `RiskMeter`, selo *"Ativa"* / *"Revertida em DD/MM/AAAA às HH:MM"*, tabela **Chave / Antes / Aplicado** e botão **Copiar ID**.
+  - Reescrita a visão **Comparação** agrupada por otimização com resumo pt-BR no topo, colunas **Antes / Aplicado / Agora / Estado** (badges semânticos) e ação **Restaurar original** exibida apenas para os itens com diferença.
+  - Adicionada suíte `tests/snapshot-compare-etapa2-v203.test.ts` (**298 testes em 70 suítes**).
 - **Etapa 1 — Expansão inline de "Ver itens" e "Comparar atual" na própria linha do snapshot** (`src/renderer/pages/HistoryPage.tsx`, `tests/history-inline-etapa1-v203.test.ts`):
   - Substituídos os dois painéis soltos abaixo da lista de snapshots por uma área expansível única dentro da própria linha do snapshot clicado (com destaque `--bg-elevated`, `aria-expanded`, `aria-controls` e rolagem `scrollIntoView({ block: 'nearest' })` respeitando movimento reduzido).
   - Unificadas as visões **"Itens"** e **"Comparação com o estado atual"** via `SegmentedControl` dentro da área expandida, garantindo apenas um snapshot aberto por vez e eliminando a renderização simultânea dos dois painéis.

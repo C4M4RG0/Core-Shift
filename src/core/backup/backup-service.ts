@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import { valuesMatch, type RegistryReader } from '@core/optimization-engine/registry-reader';
+import { formatRegistryKeyPath, formatRegistryValue } from '@shared/lib/registry-format';
 import type {
   BackupSnapshotPayload,
   BackupSnapshotRecord,
@@ -133,26 +134,39 @@ export class BackupService {
 
     const items: SnapshotDriftItem[] = [];
     for (const entry of snap.payload.entries) {
+      const isReverted = entry.revertedAt !== null;
       for (const ch of entry.changes) {
         const current = await reader.read(ch.change.hive, ch.change.key, ch.change.name);
-        const keyPath = `${ch.change.hive}\\${ch.change.key}\\${ch.change.name}`;
-        const beforeStr = ch.before.exists ? String(ch.before.value) : '(não existia)';
-        const appliedStr = String(ch.afterExpected);
+        const keyPath = formatRegistryKeyPath(ch.change.hive, ch.change.key, ch.change.name);
+        const beforeStr = formatRegistryValue(
+          ch.before.exists,
+          ch.before.value,
+          ch.before.type ?? ch.change.valueType
+        );
+        const appliedStr = formatRegistryValue(true, ch.afterExpected, ch.change.valueType);
         const currentStr = current.error
-          ? `(erro: ${current.error})`
-          : current.exists
-            ? String(current.value)
-            : '(não existe)';
+          ? 'Não foi possível ler'
+          : formatRegistryValue(current.exists, current.value, current.type ?? ch.change.valueType);
+
+        const matchesOriginal =
+          (!ch.before.exists && !current.exists) ||
+          (ch.before.exists && ch.before.value !== null && valuesMatch(current, ch.before.value));
+        const matchesApplied = valuesMatch(current, ch.afterExpected);
 
         let status: SnapshotDriftItem['status'];
         if (current.error) {
           status = 'read-error';
-        } else if (valuesMatch(current, ch.afterExpected)) {
+        } else if (isReverted) {
+          if (matchesOriginal) {
+            status = 'reverted-matches-original';
+          } else if (matchesApplied) {
+            status = 'reverted-reapplied';
+          } else {
+            status = 'externally-modified';
+          }
+        } else if (matchesApplied) {
           status = 'matches-applied';
-        } else if (
-          (!ch.before.exists && !current.exists) ||
-          (ch.before.exists && ch.before.value !== null && valuesMatch(current, ch.before.value))
-        ) {
+        } else if (matchesOriginal) {
           status = 'matches-original';
         } else {
           status = 'externally-modified';
@@ -165,7 +179,9 @@ export class BackupService {
           beforeValue: beforeStr,
           appliedValue: appliedStr,
           currentValue: currentStr,
-          status
+          status,
+          revertedAt: entry.revertedAt,
+          readErrorDetail: current.error
         });
       }
     }
@@ -177,6 +193,8 @@ export class BackupService {
       counts: {
         matchesApplied: items.filter((i) => i.status === 'matches-applied').length,
         matchesOriginal: items.filter((i) => i.status === 'matches-original').length,
+        revertedMatchesOriginal: items.filter((i) => i.status === 'reverted-matches-original').length,
+        revertedReapplied: items.filter((i) => i.status === 'reverted-reapplied').length,
         externallyModified: items.filter((i) => i.status === 'externally-modified').length,
         readError: items.filter((i) => i.status === 'read-error').length
       }

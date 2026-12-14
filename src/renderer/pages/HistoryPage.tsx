@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
@@ -29,6 +29,7 @@ import {
 } from '@renderer/components/ui';
 import { formatRevertSummaryPt, pluralPt } from '@shared/lib/plural-pt';
 import { formatDateTime } from '@renderer/lib/format';
+import { SnapshotCompareView, SnapshotItemsView } from '@renderer/components/SnapshotDetailPanels';
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 type SnapshotDetailView = 'items' | 'compare';
@@ -48,6 +49,11 @@ const LOG_LEVEL_OPTIONS = [
 
 export function HistoryPage() {
   const reducedMotionSetting = useAppStore((s) => s.settings?.reducedMotion ?? false);
+  const optimizations = useAppStore((s) => s.optimizations);
+  const optById = useMemo(
+    () => new Map(optimizations.map((o) => [o.id, o])),
+    [optimizations]
+  );
   const [snapshots, setSnapshots] = useState<BackupSnapshotSummary[]>([]);
   const [openSnapshotId, setOpenSnapshotId] = useState<string | null>(null);
   const [openView, setOpenView] = useState<SnapshotDetailView>('items');
@@ -406,72 +412,17 @@ export function HistoryPage() {
                           </Button>
                         </div>
                       ) : openView === 'items' && openRecord?.id === s.id ? (
-                        <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
-                          <List ariaLabel="Itens do snapshot" className="border-0">
-                            {openRecord.payload.entries.map((e) => (
-                              <ListRow key={e.optimizationId} className="py-2.5 px-3 text-[12.5px]">
-                                <div>
-                                  <div className="font-medium text-[var(--text-primary)]">{e.optimizationName}</div>
-                                  <div className="text-[11px] text-[var(--text-muted)] mono-num">
-                                    {e.optimizationId} • {pluralPt(e.changes.length, 'entrada', 'entradas')} •{' '}
-                                    {e.revertedAt ? `Revertida em ${formatDateTime(e.revertedAt)}` : 'Ativa'}
-                                  </div>
-                                </div>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={e.revertedAt !== null}
-                                  icon={<RotateCcw className="w-3 h-3" />}
-                                  onClick={() => void handleRevert(openRecord.id, e.optimizationId)}
-                                >
-                                  Reverter item
-                                </Button>
-                              </ListRow>
-                            ))}
-                          </List>
-                        </div>
+                        <SnapshotItemsView
+                          record={openRecord}
+                          optById={optById}
+                          onRevertItem={(snapId, optId) => void handleRevert(snapId, optId)}
+                        />
                       ) : openView === 'compare' && openComparison?.snapshotId === s.id ? (
-                        <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3 space-y-2.5">
-                          <div className="text-[12px] font-medium text-[var(--text-secondary)]">
-                            Comparação com estado atual ({openComparison.counts.matchesApplied} aplicada,{' '}
-                            {openComparison.counts.matchesOriginal} original,{' '}
-                            {openComparison.counts.externallyModified} alterada externamente)
-                          </div>
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-[11px]">
-                              <thead>
-                                <tr className="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
-                                  <th className="py-1 pr-3 font-medium">Chave</th>
-                                  <th className="py-1 pr-3 font-medium">Original</th>
-                                  <th className="py-1 pr-3 font-medium">Aplicado</th>
-                                  <th className="py-1 pr-3 font-medium">Atual</th>
-                                  <th className="py-1 font-medium">Estado</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {openComparison.items.map((i, idx) => (
-                                  <tr key={idx} className="border-b border-[var(--border-subtle)] last:border-0">
-                                    <td className="py-1.5 pr-3 mono-num">{i.keyPath}</td>
-                                    <td className="py-1.5 pr-3 mono-num text-[var(--text-secondary)]">
-                                      {i.beforeValue}
-                                    </td>
-                                    <td className="py-1.5 pr-3 mono-num text-[var(--accent)]">{i.appliedValue}</td>
-                                    <td className="py-1.5 pr-3 mono-num">{i.currentValue}</td>
-                                    <td className="py-1.5">
-                                      {i.status === 'externally-modified'
-                                        ? 'Alterada externamente'
-                                        : i.status === 'matches-applied'
-                                          ? 'Conforme aplicada'
-                                          : i.status === 'matches-original'
-                                            ? 'Valor original'
-                                            : 'Erro de leitura'}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
+                        <SnapshotCompareView
+                          comparison={openComparison}
+                          optById={optById}
+                          onRestoreOriginal={(snapId, optId) => void handleRevert(snapId, optId)}
+                        />
                       ) : null}
                     </div>
                   )}
