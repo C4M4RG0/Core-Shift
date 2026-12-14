@@ -1,6 +1,7 @@
 import { AlertTriangle, ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import type { DeepCleanExecutionPlan } from '@shared/types/deep-clean';
 import { Button, Checkbox, List, ListRow, Panel, RiskMeter } from '@renderer/components/ui';
+import { pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes } from '@renderer/lib/format';
 import { CATEGORY_LABELS } from './deep-clean-ui-constants';
 
@@ -64,7 +65,7 @@ export function DeepCleanPlanReviewPanel({
                   <div className="flex items-center gap-3 flex-wrap">
                     <RiskMeter level={group.risk} />
                     <span className="font-medium text-[var(--text-primary)] mono-num">
-                      {group.itemCount} arquivo(s) • {formatBytes(group.totalEstimatedReclaimableBytes)}
+                      {pluralPt(group.itemCount, 'arquivo', 'arquivos')} • {formatBytes(group.totalEstimatedReclaimableBytes)}
                     </span>
                   </div>
                   <Button
@@ -86,7 +87,7 @@ export function DeepCleanPlanReviewPanel({
                       <div className="font-medium text-[var(--text-primary)]">
                         {r.ruleName}{' '}
                         <span className="text-[11px] mono-num text-[var(--text-muted)]">
-                          ({r.ruleId} • {r.itemCount} item(ns))
+                          ({r.ruleId} • {pluralPt(r.itemCount, 'item', 'itens')})
                         </span>
                       </div>
                       <div className="text-[var(--text-secondary)]">
@@ -142,7 +143,7 @@ export function DeepCleanPlanReviewPanel({
         <div>
           <div className="font-semibold text-[14px] text-[var(--warn)] flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            Plano imutável pronto ({plan.itemCount} arquivo(s) • {formatBytes(plan.totalEstimatedReclaimableBytes)})
+            Plano imutável pronto ({pluralPt(plan.itemCount, 'arquivo', 'arquivos')} • {formatBytes(plan.totalEstimatedReclaimableBytes)})
           </div>
           <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5">
             Cada arquivo será revalidado (cadeia sem symlinks + identidade dev/ino/tamanho/mtime) imediatamente
@@ -183,7 +184,7 @@ export function DeepCleanPlanReviewPanel({
       {!useQuarantine && (
         <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--danger)]">
           <Checkbox
-            label={`Confirmo separadamente que a exclusão permanente dos ${plan.itemCount} arquivo(s) é irreversível.`}
+            label={`Confirmo separadamente que a exclusão permanente ${plan.itemCount === 1 ? 'do' : 'dos'} ${pluralPt(plan.itemCount, 'arquivo', 'arquivos')} é irreversível.`}
             checked={confirmedIrreversible}
             onChange={(e) => onChangeConfirmedIrreversible(e.target.checked)}
           />
@@ -192,7 +193,9 @@ export function DeepCleanPlanReviewPanel({
 
       <div className="space-y-1.5">
         <div className="text-[11px] font-medium text-[var(--text-secondary)]">
-          Todos os {plan.items.length} item(ns) incluídos na revisão final:
+          {plan.items.length === 1
+            ? 'Item incluído na revisão final:'
+            : `Todos os ${pluralPt(plan.items.length, 'item', 'itens')} incluídos na revisão final:`}
         </div>
         <div className="max-h-52 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-subtle)]">
           <List ariaLabel="Itens incluídos no plano imutável" className="border-0">

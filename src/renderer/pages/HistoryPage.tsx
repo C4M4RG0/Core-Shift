@@ -15,6 +15,7 @@ import type {
   SnapshotComparisonReport
 } from '@shared/types/backup';
 import { Button, EmptyState, List, ListRow, Panel, Select, Toast } from '@renderer/components/ui';
+import { formatRevertSummaryPt, pluralPt } from '@shared/lib/plural-pt';
 import { formatDateTime } from '@renderer/lib/format';
 
 const LOG_LEVEL_OPTIONS = [
@@ -83,9 +84,7 @@ export function HistoryPage() {
         optimizationId,
         confirmed: true
       });
-      setStatusMessage(
-        `Reversão concluída: ${rep.summary.reverted} revertida(s), ${rep.summary.skipped} já revertida(s), ${rep.summary.failed} falha(s).`
-      );
+      setStatusMessage(`Reversão concluída: ${formatRevertSummaryPt(rep.summary)}`);
       await load();
       if (expandedSnap?.id === snapshotId) {
         const refreshed = await window.coreshift.backup.get(snapshotId);
@@ -173,7 +172,8 @@ export function HistoryPage() {
                       {s.integrityOk ? 'SHA-256 OK' : 'Integridade inválida'}
                     </span>
                     <span className="mono-num text-[11px] text-[var(--text-secondary)]">
-                      {s.revertedCount}/{s.optimizationCount} revertida(s)
+                      {s.revertedCount}/{s.optimizationCount}{' '}
+                      {s.optimizationCount === 1 ? 'revertida' : 'revertidas'}
                     </span>
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] mono-num">
@@ -233,7 +233,7 @@ export function HistoryPage() {
                   <div>
                     <div className="font-medium text-[var(--text-primary)]">{e.optimizationName}</div>
                     <div className="text-[11px] text-[var(--text-muted)] mono-num">
-                      {e.optimizationId} • {e.changes.length} entrada(s) •{' '}
+                      {e.optimizationId} • {pluralPt(e.changes.length, 'entrada', 'entradas')} •{' '}
                       {e.revertedAt ? `Revertida em ${formatDateTime(e.revertedAt)}` : 'Ativa'}
                     </div>
                   </div>
@@ -317,7 +317,7 @@ export function HistoryPage() {
                     <td className="py-1.5 pr-3 text-[11px] font-medium">{op.kind}</td>
                     <td className="py-1.5 pr-3">{op.summary}</td>
                     <td className="py-1.5 mono-num text-[11px] text-[var(--text-secondary)]">
-                      {op.optimizationIds.length} item(ns)
+                      {pluralPt(op.optimizationIds.length, 'item', 'itens')}
                     </td>
                   </tr>
                 ))}

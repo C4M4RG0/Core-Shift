@@ -17,6 +17,7 @@ import type {
   WindowsOfficialDiagnostics
 } from '@shared/types/deep-clean';
 import { Button, EmptyState, List, ListRow, Panel } from '@renderer/components/ui';
+import { formatDeepCleanSummaryPt, pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes, formatDurationSec } from '@renderer/lib/format';
 import { CATEGORY_LABELS, STATUS_META } from './deep-clean-ui-constants';
 
@@ -103,7 +104,7 @@ interface QuarantinePanelProps {
 export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: QuarantinePanelProps) {
   return (
     <Panel
-      title={`Quarentena (${quarantine.activeCount} item(ns) • ${formatBytes(
+      title={`Quarentena (${pluralPt(quarantine.activeCount, 'item', 'itens')} • ${formatBytes(
         quarantine.occupiedBytes
       )} ainda ocupados em disco)`}
       description="A restauração valida SHA-256 e nunca sobrescreve arquivos existentes por padrão."
@@ -177,7 +178,7 @@ export function DeepCleanExecReportPanel({ execReport, onStopPlan }: ExecReportP
               ? execReport.stopAfterCurrent
                 ? 'Parando após o arquivo atual…'
                 : 'Executando plano imutável…'
-              : `Execução concluída: ${execReport.counts.quarantined} em quarentena, ${execReport.counts.deleted} excluído(s), ${execReport.counts.skipped} ignorado(s), ${execReport.counts.failed} falha(s)`}
+              : `Execução concluída: ${formatDeepCleanSummaryPt(execReport.counts)}`}
           </span>
         </div>
         {execReport.running && !execReport.stopAfterCurrent && (

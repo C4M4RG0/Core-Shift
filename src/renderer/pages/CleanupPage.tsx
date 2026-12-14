@@ -17,6 +17,7 @@ import {
   Toast,
   type TabItem
 } from '@renderer/components/ui';
+import { pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes } from '@renderer/lib/format';
 import { DeepCleanPreviewTab } from '@renderer/components/DeepCleanPreviewTab';
 import { StorageAnalyzerTab } from '@renderer/components/StorageAnalyzerTab';
@@ -154,7 +155,7 @@ export function CleanupPage() {
           {execReport && (
             <Toast
               tone="safe"
-              message={`Limpeza concluída: ${execReport.deletedFiles} item(ns) removidos (${formatBytes(
+              message={`Limpeza concluída: ${pluralPt(execReport.deletedFiles, 'item removido', 'itens removidos')} (${formatBytes(
                 execReport.reclaimedBytes
               )} recuperados); ${execReport.skippedFiles} em uso ou ignorados.`}
               onDismiss={() => setExecReport(null)}
@@ -165,12 +166,12 @@ export function CleanupPage() {
             <Panel className="border-[var(--warn)] space-y-2.5 text-[12.5px]">
               <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Confirmar exclusão permanente do plano imutável ({preparedPlan.fileCount} arquivo(s) ·{' '}
+                Confirmar exclusão permanente do plano imutável ({pluralPt(preparedPlan.fileCount, 'arquivo', 'arquivos')} ·{' '}
                 {formatBytes(preparedPlan.totalBytes)})
               </div>
               <p className="text-[var(--text-secondary)]">
-                Apenas os {preparedPlan.fileCount} arquivo(s) efetivamente identificados na prévia das{' '}
-                {preparedPlan.categories.length} categoria(s) selecionada(s) serão removidos após revalidação de
+                Apenas os {pluralPt(preparedPlan.fileCount, 'arquivo', 'arquivos')} efetivamente identificados na prévia das{' '}
+                {pluralPt(preparedPlan.categories.length, 'categoria selecionada', 'categorias selecionadas')} serão removidos após revalidação de
                 identidade, volume e caminho. Pastas só são removidas se estiverem comprovadamente vazias; arquivos
                 novos, alterados, bloqueados ou atrás de junções/links permanecem intactos.
               </p>
@@ -234,7 +235,7 @@ export function CleanupPage() {
                             {formatBytes(cat.reclaimableBytes)}
                           </div>
                           <div className="text-[11px] text-[var(--text-muted)] mono-num">
-                            {cat.fileCount} arquivo(s)
+                            {pluralPt(cat.fileCount, 'arquivo', 'arquivos')}
                           </div>
                         </div>
                       </div>

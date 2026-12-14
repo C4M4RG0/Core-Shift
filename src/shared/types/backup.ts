@@ -65,11 +65,19 @@ export interface SnapshotComparisonReport {
   };
 }
 
+export interface ApplyItemTechnicalDetails {
+  keyPath: string;
+  expectedValue: string;
+  readValue: string;
+  rawError?: string;
+}
+
 export interface ApplyItemResult {
   optimizationId: string;
   optimizationName: string;
   status: 'applied' | 'skipped' | 'failed' | 'rolled-back';
   reason?: string;
+  technicalDetails?: ApplyItemTechnicalDetails;
   verified: boolean;
 }
 

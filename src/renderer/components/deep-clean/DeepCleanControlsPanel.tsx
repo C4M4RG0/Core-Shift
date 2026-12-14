@@ -21,6 +21,7 @@ import type {
   ExternalCatalogStatus
 } from '@shared/types/deep-clean';
 import { Button, Panel, Select } from '@renderer/components/ui';
+import { pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes } from '@renderer/lib/format';
 import { CATEGORY_LABELS } from './deep-clean-ui-constants';
 
@@ -91,7 +92,7 @@ export function DeepCleanControlsPanel({
             Deep Clean — Varredura, plano imutável e quarentena (catálogo v{catalogVersion || '1.0.0'})
           </div>
           <p className="text-[var(--text-secondary)]">
-            {rulesCount} regra(s) declarativas com revalidação anti-TOCTOU, plano imutável por ID e quarentena com
+            {pluralPt(rulesCount, 'regra declarativa', 'regras declarativas')} com revalidação anti-TOCTOU, plano imutável por ID e quarentena com
             restauração sem sobrescrever conflitos.
           </p>
         </div>
@@ -163,7 +164,7 @@ export function DeepCleanControlsPanel({
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="font-medium text-[var(--text-primary)] flex items-center gap-1.5">
             <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-            Discos a escanear ({selectedVolumeIds.size} selecionado(s))
+            Discos a escanear ({pluralPt(selectedVolumeIds.size, 'selecionado', 'selecionados')})
           </div>
           <Button
             size="sm"

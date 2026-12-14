@@ -7,10 +7,19 @@ import {
   Play,
   ScanSearch,
   ShieldCheck,
-  Sliders
+  Sliders,
+  XCircle
 } from 'lucide-react';
+import { formatCountSummaryPt, pluralPt } from '@shared/lib/plural-pt';
 import type { ApplyExecutionReport, OptimizationProfile } from '@shared/types/backup';
 import type { OptimizationCategory, RiskLevel } from '@shared/types/optimization';
+import {
+  formatApplyItemProblemPt,
+  formatApplyPanelHeading,
+  resolveApplyPanelTone,
+  resolveSimulationItemBadgeState,
+  shouldShowRestartExplorerButton
+} from '@renderer/lib/optimization-report';
 import {
   Button,
   ChangeNote,
@@ -302,68 +311,133 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       )}
 
       {/* Resultado da aplicação */}
-      {applyReport && (
-        <Panel className="border-[var(--ok)]">
-          <div className="space-y-2.5 text-[12.5px]">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2 font-semibold text-[var(--ok)]">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Execução concluída: {applyReport.summary.applied} aplicada(s), {applyReport.summary.skipped}{' '}
-                  ignorada(s), {applyReport.summary.rolledBack} revertida(s) por falha, {applyReport.summary.failed}{' '}
-                  erro(s).
-                </span>
+      {applyReport && (() => {
+        const panelTone = resolveApplyPanelTone(applyReport.summary);
+        const borderClass =
+          panelTone === 'success'
+            ? 'border-[var(--ok)]'
+            : panelTone === 'danger'
+              ? 'border-[var(--danger)]'
+              : 'border-[var(--risk-moderate)]';
+        const headerColorClass =
+          panelTone === 'success'
+            ? 'text-[var(--ok)]'
+            : panelTone === 'danger'
+              ? 'text-[var(--danger)]'
+              : 'text-[var(--risk-moderate)]';
+        const showRestartExplorer = shouldShowRestartExplorerButton(applyReport, optimizations);
+        const problemItems = applyReport.items.filter(
+          (i) => i.status === 'failed' || i.status === 'rolled-back'
+        );
+
+        return (
+          <Panel className={borderClass} data-testid="apply-result-panel" data-tone={panelTone}>
+            <div className="space-y-2.5 text-[12.5px]">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className={`flex items-center gap-2 font-semibold ${headerColorClass}`}>
+                  {panelTone === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  ) : panelTone === 'danger' ? (
+                    <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{formatApplyPanelHeading(applyReport.summary)}</span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {showRestartExplorer && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={restartingExplorer}
+                      onClick={async () => {
+                        setRestartingExplorer(true);
+                        setExplorerMsg(null);
+                        try {
+                          const res = await window.coreshift.tools.restartExplorer();
+                          setExplorerMsg(res.message);
+                        } catch {
+                          setExplorerMsg(
+                            'Não foi possível reiniciar o Windows Explorer. Reinicie manualmente pelo Gerenciador de Tarefas.'
+                          );
+                        } finally {
+                          setRestartingExplorer(false);
+                        }
+                      }}
+                    >
+                      {restartingExplorer ? 'Reiniciando Explorer…' : 'Reiniciar Windows Explorer'}
+                    </Button>
+                  )}
+                  {applyReport.snapshotId && (
+                    <Button size="sm" variant="secondary" onClick={() => setRoute('history')}>
+                      Abrir restauração
+                    </Button>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {applyReport.items.some((item) => {
-                  if (item.status !== 'applied') return false;
-                  const def = optimizations.find((o) => o.id === item.optimizationId);
-                  return def?.restart === 'explorer';
-                }) && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    loading={restartingExplorer}
-                    onClick={async () => {
-                      setRestartingExplorer(true);
-                      setExplorerMsg(null);
-                      try {
-                        const res = await window.coreshift.tools.restartExplorer();
-                        setExplorerMsg(res.message);
-                      } catch {
-                        setExplorerMsg(
-                          'Não foi possível reiniciar o Windows Explorer. Reinicie manualmente pelo Gerenciador de Tarefas.'
-                        );
-                      } finally {
-                        setRestartingExplorer(false);
-                      }
-                    }}
-                  >
-                    {restartingExplorer ? 'Reiniciando Explorer…' : 'Reiniciar Windows Explorer'}
-                  </Button>
-                )}
-                {applyReport.snapshotId && (
-                  <Button size="sm" variant="secondary" onClick={() => setRoute('history')}>
-                    Abrir restauração
-                  </Button>
-                )}
-              </div>
+              {explorerMsg && <div className="text-[11px] text-[var(--text-secondary)]">{explorerMsg}</div>}
+              {problemItems.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {problemItems.map((item) => {
+                    const msg = formatApplyItemProblemPt(item);
+                    const hasTechDetails = Boolean(item.technicalDetails || item.reason);
+                    return (
+                      <div
+                        key={item.optimizationId}
+                        className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 space-y-1"
+                      >
+                        <div className={panelTone === 'danger' ? 'text-[var(--danger)] font-medium' : 'text-[var(--risk-moderate)] font-medium'}>
+                          {msg.headline}
+                        </div>
+                        <p className="text-[var(--text-secondary)]">{msg.guidance}</p>
+                        {hasTechDetails && (
+                          <details className="text-[11px] text-[var(--text-muted)] pt-0.5">
+                            <summary className="cursor-pointer select-none text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                              Ver detalhes técnicos
+                            </summary>
+                            <div className="mt-1.5 space-y-1 pl-2 border-l border-[var(--border-subtle)]">
+                              {item.technicalDetails?.keyPath && (
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Chave: </span>
+                                  <span className="mono-num selectable text-[var(--text-secondary)]">
+                                    {item.technicalDetails.keyPath}
+                                  </span>
+                                </div>
+                              )}
+                              {item.technicalDetails?.expectedValue && (
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Valor esperado: </span>
+                                  <span className="mono-num selectable text-[var(--text-secondary)]">
+                                    {item.technicalDetails.expectedValue}
+                                  </span>
+                                </div>
+                              )}
+                              {item.technicalDetails?.readValue && (
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Valor lido: </span>
+                                  <span className="mono-num selectable text-[var(--text-secondary)]">
+                                    {item.technicalDetails.readValue}
+                                  </span>
+                                </div>
+                              )}
+                              {item.reason && (
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Motivo técnico: </span>
+                                  <span className="text-[var(--text-secondary)]">{item.reason}</span>
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            {explorerMsg && <div className="text-[11px] text-[var(--text-secondary)]">{explorerMsg}</div>}
-            {applyReport.items.some((i) => i.status === 'failed' || i.status === 'rolled-back') && (
-              <div className="space-y-1 text-[var(--warn)]">
-                {applyReport.items
-                  .filter((i) => i.status === 'failed' || i.status === 'rolled-back')
-                  .map((i) => (
-                    <div key={i.optimizationId}>
-                      • {i.optimizationName}: {i.status} — {i.reason}
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-        </Panel>
-      )}
+          </Panel>
+        );
+      })()}
 
       {/* Barra de ações e filtros */}
       <Panel>
@@ -439,7 +513,13 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       {simulationPlan && (
         <Panel
           title="Revisão da simulação"
-          description={`${simulationPlan.summary.willApply} aplicável(is) • ${simulationPlan.summary.skipped} ignorada(s) • Risco máximo: ${
+          description={`${formatCountSummaryPt(
+            [
+              { count: simulationPlan.summary.willApply, singular: 'aplicável', plural: 'aplicáveis' },
+              { count: simulationPlan.summary.skipped, singular: 'ignorada', plural: 'ignoradas' }
+            ],
+            'nenhum item elegível'
+          )} • Risco máximo: ${
             RISK_LABELS[simulationPlan.summary.highestRisk as RiskLevel] ?? simulationPlan.summary.highestRisk
           } • ${RESTART_LABELS[simulationPlan.summary.restart]}${
             simulationPlan.summary.requiresAdmin ? ' • Requer administrador' : ''
@@ -478,8 +558,8 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
               </div>
               <p className="text-[var(--text-secondary)]">
                 O CoreShift criará um snapshot SHA-256 de todos os valores originais antes de aplicar{' '}
-                <strong>{simulationPlan.summary.willApply}</strong> otimização(ões). Você poderá reverter
-                individualmente ou restaurar o lote inteiro em <strong>Histórico e restauração</strong>.
+                <strong>{pluralPt(simulationPlan.summary.willApply, 'otimização', 'otimizações')}</strong>. Você poderá
+                reverter individualmente ou restaurar o lote inteiro em <strong>Histórico e restauração</strong>.
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -510,7 +590,7 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <span className="font-semibold text-[12.5px] text-[var(--text-primary)]">{item.name}</span>
                     <RiskMeter level={item.risk as RiskLevel} />
-                    <StateBadge state={item.willApply ? 'applied' : 'not-applied'} />
+                    <StateBadge state={resolveSimulationItemBadgeState(item, detections[item.id])} />
                   </div>
                   <span className="mono-num text-[11px] text-[var(--text-muted)]">{item.id}</span>
                 </div>

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { pluralPt } from '@shared/lib/plural-pt';
 import {
   RESTART_ORDER,
   RISK_ORDER,
@@ -200,6 +201,7 @@ export class OptimizationEngine {
           requiresAdmin: false,
           restart: 'none',
           reversible: true,
+          currentState: 'unknown',
           willApply: false,
           blockedBy: ['UNKNOWN_ID'],
           blockDetails: ['Identificador não existe no catálogo.'],
@@ -284,6 +286,7 @@ export class OptimizationEngine {
         requiresAdmin: def.requiresAdmin,
         restart: def.restart,
         reversible: def.reversible,
+        currentState: det.state,
         willApply,
         blockedBy,
         blockDetails,
@@ -368,7 +371,7 @@ export class OptimizationEngine {
 
     const snapLabel =
       opts?.label?.trim() ||
-      `Backup automático antes de aplicar ${eligible.length} otimização(ões)`;
+      `Backup automático antes de aplicar ${pluralPt(eligible.length, 'otimização', 'otimizações')}`;
     const snapshot = backup.createSnapshot(snapLabel, opts?.sourceProfile ?? null, snapshotEntries);
 
     // 2. Aplica cada otimização com verificação e rollback em falha parcial
@@ -376,8 +379,14 @@ export class OptimizationEngine {
     for (const entry of snapshotEntries) {
       const appliedChanges: SnapshotChangeRecord[] = [];
       let failedReason: string | null = null;
+      let technicalDetails: ApplyItemResult['technicalDetails'];
 
       for (const ch of entry.changes) {
+        const keyPath = ch.change.name
+          ? `${ch.change.hive}\\${ch.change.key}\\${ch.change.name}`
+          : `${ch.change.hive}\\${ch.change.key} (valor padrão)`;
+        const expectedValue = `${String(ch.change.target)} (${ch.change.valueType})`;
+
         const writeRes = await writer.write(
           ch.change.hive,
           ch.change.key,
@@ -387,12 +396,25 @@ export class OptimizationEngine {
         );
         if (!writeRes.ok) {
           failedReason = writeRes.error ?? 'Falha ao gravar entrada no Registro.';
+          technicalDetails = {
+            keyPath,
+            expectedValue,
+            readValue: '(não gravado)',
+            rawError: writeRes.error
+          };
           break;
         }
         // Verificação imediata pós-aplicação
         const verifyRead = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
         if (!valuesMatch(verifyRead, ch.change.target)) {
           failedReason = 'Verificação pós-aplicação falhou: valor lido difere do esperado.';
+          technicalDetails = {
+            keyPath,
+            expectedValue,
+            readValue: verifyRead.exists
+              ? `${String(verifyRead.value)} (${verifyRead.type ?? 'desconhecido'})`
+              : '(valor não encontrado)'
+          };
           appliedChanges.push(ch);
           break;
         }
@@ -412,6 +434,7 @@ export class OptimizationEngine {
           optimizationName: entry.optimizationName,
           status: rollbackOk && appliedChanges.length > 0 ? 'rolled-back' : 'failed',
           reason: failedReason,
+          technicalDetails,
           verified: false
         });
       } else {

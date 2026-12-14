@@ -149,6 +149,8 @@ export interface PlannedOptimization {
   requiresAdmin: boolean;
   restart: RestartRequirement;
   reversible: boolean;
+  /** Estado atual lido do sistema na simulação (ou 'unknown' quando indisponível). */
+  currentState?: OptimizationState;
   willApply: boolean;
   blockedBy: PlanBlockReason[];
   blockDetails: string[];

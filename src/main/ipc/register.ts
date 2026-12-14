@@ -1,6 +1,12 @@
 import { app, shell } from 'electron';
 import { dirname } from 'node:path';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
+import {
+  formatApplySummaryPt,
+  formatCountSummaryPt,
+  formatDeepCleanSummaryPt,
+  formatRevertSummaryPt
+} from '@shared/lib/plural-pt';
 import * as schemas from '@shared/schemas/ipc';
 import type { AppInfo, ProcessResourceUsage } from '@shared/types/app';
 import { OPTIMIZATION_PROFILES } from '@optimizations/profiles';
@@ -118,7 +124,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       ts: report.executedAt,
       kind: 'apply',
       optimizationIds: ids,
-      summary: `Aplicação: ${report.summary.applied} aplicada(s), ${report.summary.skipped} ignorada(s), ${report.summary.rolledBack} revertida(s) por falha, ${report.summary.failed} erro(s)`
+      summary: `Aplicação: ${formatApplySummaryPt(report.summary)}`
     });
     deps.logger.info('optimization', 'Aplicação concluída', report.summary);
     return report;
@@ -136,7 +142,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       ts: report.executedAt,
       kind: 'revert',
       optimizationIds: report.items.map((i) => i.optimizationId),
-      summary: `Reversão (${snapshotId.slice(0, 14)}): ${report.summary.reverted} revertida(s), ${report.summary.failed} falha(s)`
+      summary: `Reversão (${snapshotId.slice(0, 14)}): ${formatRevertSummaryPt(report.summary)}`
     });
     deps.logger.info('backup', `Reversão concluída para ${snapshotId}`, report.summary);
     return report;
@@ -218,7 +224,15 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         ts: finalState.finishedAt ?? Date.now(),
         kind: 'apply',
         optimizationIds: removed.map((i) => `debloat:${i.name}`),
-        summary: `Debloat seletivo (usuário atual): ${removed.length} removido(s), ${failed.length} falha(s), ${blocked.length} protegido(s), ${skipped.length} não iniciado(s)`
+        summary: `Debloat seletivo (usuário atual): ${formatCountSummaryPt(
+          [
+            { count: removed.length, singular: 'removido', plural: 'removidos' },
+            { count: failed.length, singular: 'falha', plural: 'falhas' },
+            { count: blocked.length, singular: 'protegido', plural: 'protegidos' },
+            { count: skipped.length, singular: 'não iniciado', plural: 'não iniciados' }
+          ],
+          'nenhum pacote processado'
+        )}.`
       });
     })
   );
@@ -258,7 +272,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
             ts: report.finishedAt ?? Date.now(),
             kind: 'apply',
             optimizationIds: [`deep-clean:${useQuarantine ? 'quarantine' : 'delete'}`],
-            summary: `Deep Clean (${useQuarantine ? 'quarentena' : 'exclusão'}): ${report.counts.quarantined} em quarentena, ${report.counts.deleted} excluído(s), ${report.counts.skipped} ignorado(s), ${report.counts.failed} falha(s)`
+            summary: `Deep Clean (${useQuarantine ? 'quarentena' : 'exclusão'}): ${formatDeepCleanSummaryPt(report.counts)}`
           });
         }
       )

@@ -33,6 +33,7 @@ import {
   Select,
   TextField
 } from '@renderer/components/ui';
+import { pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes } from '@renderer/lib/format';
 import { CATEGORY_LABELS, PAGE_SIZE } from './deep-clean-ui-constants';
 
@@ -243,7 +244,7 @@ export function DeepCleanCandidatesPanel({
                       >
                         <Checkbox
                           label={CATEGORY_LABELS[cat.category]}
-                          description={`${cat.candidateCount} item(ns) • ${formatBytes(
+                          description={`${pluralPt(cat.candidateCount, 'item', 'itens')} • ${formatBytes(
                             cat.estimatedReclaimableBytes
                           )}`}
                           checked={isFiltered}
@@ -310,7 +311,7 @@ export function DeepCleanCandidatesPanel({
           </Button>
 
           <span className="text-[11px] text-[var(--text-muted)] mono-num pb-1.5">
-            {page?.total ?? 0} exibido(s)
+            {pluralPt(page?.total ?? 0, 'exibido', 'exibidos')}
           </span>
         </div>
 
@@ -379,17 +380,21 @@ export function DeepCleanCandidatesPanel({
           {selectedCandidateIds.size > 0 && selectionSummary ? (
             <span className="mono-num">
               <strong className="text-[var(--text-primary)]">
-                {selectionSummary.selectedCount} item(ns) selecionado(s)
+                {pluralPt(selectionSummary.selectedCount, 'item selecionado', 'itens selecionados')}
               </strong>{' '}
               • estimativa:{' '}
               <strong className="text-[var(--accent)]">
                 {formatBytes(selectionSummary.selectedEstimatedReclaimableBytes)}
               </strong>
               {selectionSummary.byRisk.moderate > 0 && (
-                <span className="ml-2 text-[var(--warn)]">({selectionSummary.byRisk.moderate} moderado(s))</span>
+                <span className="ml-2 text-[var(--warn)]">
+                  ({pluralPt(selectionSummary.byRisk.moderate, 'moderado', 'moderados')})
+                </span>
               )}
               {selectionSummary.byRisk.advanced > 0 && (
-                <span className="ml-2 text-[var(--danger)]">({selectionSummary.byRisk.advanced} avançado(s))</span>
+                <span className="ml-2 text-[var(--danger)]">
+                  ({pluralPt(selectionSummary.byRisk.advanced, 'avançado', 'avançados')})
+                </span>
               )}
             </span>
           ) : (
@@ -405,7 +410,12 @@ export function DeepCleanCandidatesPanel({
           <div className="inline-flex items-center gap-2 text-[var(--warn)] font-medium">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {selectionSummary.hiddenSelectedCount} item(ns) selecionado(s) oculto(s) pelos filtros atuais
+              {pluralPt(
+                selectionSummary.hiddenSelectedCount,
+                'item selecionado oculto',
+                'itens selecionados ocultos'
+              )}{' '}
+              pelos filtros atuais
             </span>
             <Button size="sm" variant="ghost" onClick={onResetAllFilters}>
               Mostrar todos
@@ -437,7 +447,7 @@ export function DeepCleanCandidatesPanel({
                       onClick={() => onToggleGroupCollapse(catId)}
                     >
                       {CATEGORY_LABELS[catId]} ({items.length} na página
-                      {selectedInGroup > 0 ? ` • ${selectedInGroup} selecionado(s)` : ''})
+                      {selectedInGroup > 0 ? ` • ${pluralPt(selectedInGroup, 'selecionado', 'selecionados')}` : ''})
                     </Button>
                     <span className="text-[11px] mono-num text-[var(--text-secondary)]">
                       {formatBytes(items.reduce((acc, i) => acc + i.estimatedReclaimableBytes, 0))}
