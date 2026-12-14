@@ -139,28 +139,28 @@ export function UpdatesDriversTab() {
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Atualizações registradas</div>
-            <div className="text-xl font-semibold mono-num text-[var(--text-primary)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
               {report ? String(report.counts.updatesTotal) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">Windows Update Agent / HotFixes</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Falhas de instalação</div>
-            <div className="text-xl font-semibold mono-num text-[var(--danger)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--danger)]">
               {report ? String(report.counts.updatesFailed) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">ResultCode = Failed</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Drivers inventariados</div>
-            <div className="text-xl font-semibold mono-num text-[var(--text-primary)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
               {report ? String(report.counts.driversTotal) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">Win32_PnPSignedDriver</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Proximidades com falhas</div>
-            <div className="text-xl font-semibold mono-num text-[var(--warn)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--warn)]">
               {report ? String(report.counts.proximitiesTotal) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">Janela de 72h pós-instalação</div>
@@ -210,7 +210,7 @@ export function UpdatesDriversTab() {
                       <Clock className="w-3.5 h-3.5" />
                       Proximidade temporal (+{p.deltaHours}h após instalação)
                     </span>
-                    <span className="mono-num text-[11px] text-[var(--text-muted)]">
+                    <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
                       {formatDateTime(p.updateTime)} → {formatDateTime(p.failureTime)}
                     </span>
                   </div>
@@ -460,7 +460,7 @@ export function UpdatesDriversTab() {
                           {textOrUnavailable(d.driverProvider ?? d.manufacturer)}
                         </td>
                         <td className="py-2 pr-3 mono-num">{textOrUnavailable(d.driverVersion)}</td>
-                        <td className="py-2 pr-3 mono-num text-[var(--text-secondary)]">
+                        <td className="py-2 pr-3 tabular-nums text-[var(--text-secondary)]">
                           {d.driverDate ? new Date(d.driverDate).toLocaleDateString('pt-BR') : 'Não disponível'}
                         </td>
                         <td className="py-2 text-[11px]">

@@ -261,7 +261,7 @@ export function Sidebar({
 
             {!collapsed && version && (
               <span
-                className="text-[11px] text-[var(--text-muted)] mono-num pr-1"
+                className="text-[11px] text-[var(--text-muted)] tabular-nums pr-1"
                 title={`CoreShift v${version}`}
               >
                 v{version}

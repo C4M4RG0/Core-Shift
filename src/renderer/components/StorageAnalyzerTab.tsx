@@ -22,7 +22,7 @@ import {
   Toast,
   type TabItem
 } from '@renderer/components/ui';
-import { formatBytes } from '@renderer/lib/format';
+import { formatBytes, formatDurationSec } from '@renderer/lib/format';
 
 const CAT_LABELS: Record<StorageFileCategory, string> = {
   videos: 'Vídeos',
@@ -224,15 +224,15 @@ export function StorageAnalyzerTab() {
                     }`}
               </span>
             </div>
-            <div className="text-[11px] mono-num text-[var(--text-muted)]">
-              {(report.durationMs / 1000).toFixed(2)}s • {report.scannedFiles} arquivos • {report.scannedDirs} pastas
+            <div className="text-[11px] tabular-nums text-[var(--text-muted)]">
+              {formatDurationSec(report.durationMs, 2)} • {report.scannedFiles} arquivos • {report.scannedDirs} pastas
             </div>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
             <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
               <div className="text-[11px] text-[var(--text-muted)]">Espaço analisado</div>
-              <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+              <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatBytes(report.totalBytes)}
               </div>
             </div>

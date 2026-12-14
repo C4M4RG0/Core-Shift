@@ -1,12 +1,37 @@
 export const UNAVAILABLE = 'Não disponível';
 
+const formatterCache = new Map<string, Intl.NumberFormat>();
+
+function getNumberFormatter(decimals: number): Intl.NumberFormat {
+  const key = `pt-BR:${decimals}`;
+  let fmt = formatterCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('pt-BR', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+    formatterCache.set(key, fmt);
+  }
+  return fmt;
+}
+
+export function formatDecimal(value: number | null | undefined, decimals = 1): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return UNAVAILABLE;
+  return getNumberFormatter(decimals).format(value);
+}
+
+export function formatDurationSec(ms: number | null | undefined, decimals = 1): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return UNAVAILABLE;
+  return `${formatDecimal(ms / 1000, decimals)} s`;
+}
+
 export function formatBytes(bytes: number | null | undefined, decimals = 1): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return UNAVAILABLE;
   if (bytes === 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const val = bytes / Math.pow(1024, idx);
-  return `${val.toFixed(idx === 0 ? 0 : decimals)} ${units[idx]}`;
+  return `${formatDecimal(val, idx === 0 ? 0 : decimals)} ${units[idx]}`;
 }
 
 export function formatBytesPerSec(bps: number | null | undefined): string {
@@ -16,18 +41,18 @@ export function formatBytesPerSec(bps: number | null | undefined): string {
 
 export function formatPercent(pct: number | null | undefined, decimals = 1): string {
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return UNAVAILABLE;
-  return `${pct.toFixed(decimals)}%`;
+  return `${formatDecimal(pct, decimals)}%`;
 }
 
 export function formatFreqMHz(mhz: number | null | undefined): string {
   if (mhz === null || mhz === undefined || !Number.isFinite(mhz) || mhz <= 0) return UNAVAILABLE;
-  if (mhz >= 1000) return `${(mhz / 1000).toFixed(2)} GHz`;
-  return `${Math.round(mhz)} MHz`;
+  if (mhz >= 1000) return `${formatDecimal(mhz / 1000, 2)} GHz`;
+  return `${formatDecimal(Math.round(mhz), 0)} MHz`;
 }
 
 export function formatTempC(c: number | null | undefined): string {
   if (c === null || c === undefined || !Number.isFinite(c)) return UNAVAILABLE;
-  return `${c.toFixed(1)} °C`;
+  return `${formatDecimal(c, 1)} °C`;
 }
 
 export function formatUptime(seconds: number | null | undefined): string {

@@ -24,6 +24,7 @@ import {
   Toast,
   type TabItem
 } from '@renderer/components/ui';
+import { formatDurationSec } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { UNAVAILABLE } from '@renderer/lib/format';
 import { SystemMaintenanceTab } from '@renderer/components/SystemMaintenanceTab';
@@ -184,8 +185,9 @@ export function ToolsPage() {
                   )}
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">{checkResult.summary}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] mono-num mt-0.5">
-                      Código: {checkResult.exitCode} • Duração: {(checkResult.durationMs / 1000).toFixed(1)}s
+                    <div className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
+                      Código: <span className="mono-num">{checkResult.exitCode}</span> • Duração:{' '}
+                      {formatDurationSec(checkResult.durationMs, 1)}
                     </div>
                   </div>
                 </div>

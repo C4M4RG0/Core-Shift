@@ -8,7 +8,7 @@ import {
 import type { SelfProfileReport } from '@shared/types/self-profile';
 import { TelemetryChart } from '@renderer/components/TelemetryChart';
 import { Button, Panel, Switch } from '@renderer/components/ui';
-import { formatBytes, formatTimeShort } from '@renderer/lib/format';
+import { formatBytes, formatPercent, formatTimeShort } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 export function SettingsPage() {
@@ -128,7 +128,7 @@ export function SettingsPage() {
                 variant={settings.monitorIntervalMs === ms ? 'secondary' : 'ghost'}
                 aria-pressed={settings.monitorIntervalMs === ms}
                 onClick={() => void updateSettings({ monitorIntervalMs: ms })}
-                className={`mono-num ${
+                className={`tabular-nums ${
                   settings.monitorIntervalMs === ms ? 'border border-[var(--accent-border)] text-[var(--accent)]' : ''
                 }`}
               >
@@ -155,7 +155,7 @@ export function SettingsPage() {
                 variant={settings.historyPoints === pts ? 'secondary' : 'ghost'}
                 aria-pressed={settings.historyPoints === pts}
                 onClick={() => void updateSettings({ historyPoints: pts })}
-                className={`mono-num ${
+                className={`tabular-nums ${
                   settings.historyPoints === pts ? 'border border-[var(--accent-border)] text-[var(--accent)]' : ''
                 }`}
               >
@@ -200,7 +200,7 @@ export function SettingsPage() {
         title="Perfil de desempenho do próprio CoreShift"
         description={`Total atual: ${formatBytes(totalAppRamBytes)} RAM (Principal: ${formatBytes(
           mainProcRamBytes
-        )} • Auxiliares: ${formatBytes(helpersRamBytes)}) • ${totalAppCpu.toFixed(1)}% CPU (${metrics.length} processos)`}
+        )} • Auxiliares: ${formatBytes(helpersRamBytes)}) • ${formatPercent(totalAppCpu, 1)} CPU (${metrics.length} processos)`}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Button size="sm" variant="secondary" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={loadProfile}>
@@ -231,7 +231,7 @@ export function SettingsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
               <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
                 <div className="font-semibold text-[var(--text-primary)]">Janela aberta (visível)</div>
-                <div className="mono-num text-[var(--text-secondary)]">
+                <div className="tabular-nums text-[var(--text-secondary)]">
                   {profile.comparison.visible.samples > 0
                     ? `RAM média: ${profile.comparison.visible.avgRamMB} MB (pico ${profile.comparison.visible.peakRamMB} MB) • CPU média: ${profile.comparison.visible.avgCpuPct}% • ${profile.comparison.visible.samples} amostras (${profile.comparison.visible.durationSec}s)`
                     : 'Sem amostras ainda'}
@@ -239,7 +239,7 @@ export function SettingsPage() {
               </div>
               <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
                 <div className="font-semibold text-[var(--text-primary)]">Janela minimizada / oculta</div>
-                <div className="mono-num text-[var(--text-secondary)]">
+                <div className="tabular-nums text-[var(--text-secondary)]">
                   {profile.comparison.hidden.samples > 0
                     ? `RAM média: ${profile.comparison.hidden.avgRamMB} MB (pico ${profile.comparison.hidden.peakRamMB} MB) • CPU média: ${profile.comparison.hidden.avgCpuPct}% • ${profile.comparison.hidden.samples} amostras (${profile.comparison.hidden.durationSec}s)`
                     : 'Minimize ou oculte o CoreShift para coletar comparação'}
@@ -249,7 +249,7 @@ export function SettingsPage() {
 
             <div className="text-[11px] text-[var(--text-muted)]">
               {profile.comparison.note} Coletas que excederam o intervalo configurado:{' '}
-              <strong className="mono-num text-[var(--text-primary)]">{profile.exceededCount}</strong> • Retenção:{' '}
+              <strong className="tabular-nums text-[var(--text-primary)]">{profile.exceededCount}</strong> • Retenção:{' '}
               {profile.retentionLimits.maxProfileSamples} amostras / {profile.retentionLimits.maxLogEntries} logs /{' '}
               {profile.retentionLimits.maxAlertEvents} alertas.
             </div>
@@ -283,7 +283,7 @@ function MetaBox({ label, value }: { label: string; value: string }) {
   return (
     <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
       <div className="text-[11px] text-[var(--text-muted)]">{label}</div>
-      <div className="mono-num font-medium mt-0.5 text-[var(--text-primary)]">{value}</div>
+      <div className="tabular-nums font-medium mt-0.5 text-[var(--text-primary)]">{value}</div>
     </div>
   );
 }

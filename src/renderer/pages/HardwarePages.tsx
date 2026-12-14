@@ -21,15 +21,24 @@ const GPU_TABS: readonly TabItem<GpuSubTab>[] = [
 ];
 
 function StatCell({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  const isUnavailable = value === UNAVAILABLE;
+  const displayValue = isUnavailable ? '—' : value;
+  const displayDetail = isUnavailable ? (detail ? `${UNAVAILABLE} • ${detail}` : UNAVAILABLE) : detail;
+
   return (
     <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
       <div className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</div>
-      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] mono-num truncate">
-        {value}
+      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] truncate">
+        {displayValue}
       </div>
-      {detail && (
-        <div className="text-[11px] text-[var(--text-secondary)] mono-num truncate" title={detail}>
-          {detail}
+      {displayDetail && (
+        <div
+          className={`text-[11px] tabular-nums truncate ${
+            isUnavailable ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'
+          }`}
+          title={displayDetail}
+        >
+          {displayDetail}
         </div>
       )}
     </div>
@@ -85,8 +94,8 @@ export function CpuPage() {
                 className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5"
               >
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)] mono-num">CPU {i}</span>
-                  <span className="mono-num font-medium">{pct.toFixed(0)}%</span>
+                  <span className="text-[var(--text-muted)] tabular-nums">CPU {i}</span>
+                  <span className="tabular-nums font-medium">{formatPercent(pct, 0)}</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-[var(--bg-base)] overflow-hidden">
                   <div
@@ -104,8 +113,8 @@ export function CpuPage() {
 
       <Panel>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[12.5px]">
-          <InfoTile label="Cache L2" value={cpu?.l2CacheKB ? `${(cpu.l2CacheKB / 1024).toFixed(1)} MB` : UNAVAILABLE} />
-          <InfoTile label="Cache L3" value={cpu?.l3CacheKB ? `${(cpu.l3CacheKB / 1024).toFixed(1)} MB` : UNAVAILABLE} />
+          <InfoTile label="Cache L2" value={cpu?.l2CacheKB ? formatBytes(cpu.l2CacheKB * 1024, 1) : UNAVAILABLE} />
+          <InfoTile label="Cache L3" value={cpu?.l3CacheKB ? formatBytes(cpu.l3CacheKB * 1024, 1) : UNAVAILABLE} />
           <InfoTile
             label="Virtualização (Firmware)"
             value={
@@ -167,7 +176,7 @@ export function GpuPage() {
                     <InfoTile label="VRAM dedicada" value={formatBytes(g.vramBytes)} />
                     <InfoTile label="Versão do driver" value={textOrUnavailable(g.driverVersion)} />
                     <InfoTile label="Estado" value={textOrUnavailable(g.status)} />
-                    <InfoTile label="ID PnP" value={textOrUnavailable(g.pnpDeviceId)} />
+                    <InfoTile label="ID PnP" value={textOrUnavailable(g.pnpDeviceId)} mono />
                   </div>
                 </Panel>
               ))
@@ -247,12 +256,12 @@ export function MemoryPage() {
               <tbody>
                 {mem.modules.map((m, idx) => (
                   <tr key={idx} className="border-b border-[var(--border-subtle)] last:border-0">
-                    <td className="py-2 pr-3 mono-num">{textOrUnavailable(m.slot)}</td>
-                    <td className="py-2 pr-3 mono-num">{formatBytes(m.capacityBytes)}</td>
+                    <td className="py-2 pr-3 tabular-nums">{textOrUnavailable(m.slot)}</td>
+                    <td className="py-2 pr-3 tabular-nums">{formatBytes(m.capacityBytes)}</td>
                     <td className="py-2 pr-3">
                       {[m.memoryType, m.formFactor].filter(Boolean).join(' • ') || UNAVAILABLE}
                     </td>
-                    <td className="py-2 pr-3 mono-num">
+                    <td className="py-2 pr-3 tabular-nums">
                       {m.configuredSpeedMTs ?? m.speedMTs
                         ? `${m.configuredSpeedMTs ?? m.speedMTs} MT/s`
                         : UNAVAILABLE}
@@ -287,8 +296,8 @@ export function MemoryPage() {
                   <tr key={p.pid} className="border-b border-[var(--border-subtle)] last:border-0">
                     <td className="py-1.5 pr-3 font-medium">{p.name}</td>
                     <td className="py-1.5 pr-3 mono-num text-[var(--text-secondary)]">{p.pid}</td>
-                    <td className="py-1.5 pr-3 mono-num">{formatBytes(p.workingSetBytes)}</td>
-                    <td className="py-1.5 mono-num text-[var(--text-secondary)]">{formatBytes(p.privateBytes)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{formatBytes(p.workingSetBytes)}</td>
+                    <td className="py-1.5 tabular-nums text-[var(--text-secondary)]">{formatBytes(p.privateBytes)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -339,7 +348,7 @@ export function StoragePage() {
                     Capacidade: {formatBytes(d.sizeBytes)} • Saúde: {textOrUnavailable(d.healthStatus)}
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] mono-num text-[11px] shrink-0">
+                <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] tabular-nums text-[11px] shrink-0">
                   {d.mediaType}
                   {d.busType ? ` • ${d.busType}` : ''}
                 </span>
@@ -364,7 +373,7 @@ export function StoragePage() {
                     <span className="font-semibold text-[var(--text-primary)]">
                       Unidade {v.letter} {v.label ? `— ${v.label}` : ''} ({textOrUnavailable(v.fileSystem)})
                     </span>
-                    <span className="mono-num text-[11px] text-[var(--text-secondary)]">
+                    <span className="tabular-nums text-[11px] text-[var(--text-secondary)]">
                       {formatBytes(used)} usados • {formatBytes(v.freeBytes)} livres • Total {formatBytes(v.sizeBytes)}
                     </span>
                   </div>
@@ -386,11 +395,17 @@ export function StoragePage() {
   );
 }
 
-function InfoTile({ label, value }: { label: string; value: string }) {
+function InfoTile({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
       <div className="text-[11px] text-[var(--text-muted)]">{label}</div>
-      <div className="font-medium mt-0.5 mono-num selectable break-all text-[var(--text-primary)]">{value}</div>
+      <div
+        className={`font-medium mt-0.5 selectable break-all ${
+          mono ? 'mono-num' : 'tabular-nums'
+        } ${value === UNAVAILABLE ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]'}`}
+      >
+        {value}
+      </div>
     </div>
   );
 }

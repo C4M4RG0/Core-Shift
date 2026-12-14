@@ -17,7 +17,7 @@ import type {
   WindowsOfficialDiagnostics
 } from '@shared/types/deep-clean';
 import { Button, EmptyState, List, ListRow, Panel } from '@renderer/components/ui';
-import { formatBytes } from '@renderer/lib/format';
+import { formatBytes, formatDurationSec } from '@renderer/lib/format';
 import { CATEGORY_LABELS, STATUS_META } from './deep-clean-ui-constants';
 
 interface WindowsOfficialPanelProps {
@@ -243,8 +243,8 @@ export function DeepCleanScanSummaryPanel({ session }: ScanSummaryPanelProps) {
           )}
         </div>
 
-        <div className="text-[11px] mono-num text-[var(--text-muted)]">
-          Tempo: {(session.durationMs / 1000).toFixed(2)}s • Analisados: {session.scannedFiles} • Candidatos:{' '}
+        <div className="text-[11px] tabular-nums text-[var(--text-muted)]">
+          Tempo: {formatDurationSec(session.durationMs, 2)} • Analisados: {session.scannedFiles} • Candidatos:{' '}
           {session.matchedCandidates}
         </div>
       </div>
@@ -252,7 +252,7 @@ export function DeepCleanScanSummaryPanel({ session }: ScanSummaryPanelProps) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
         <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
           <div className="text-[11px] text-[var(--text-muted)]">Estimativa recuperável</div>
-          <div className="text-[14px] font-semibold mono-num text-[var(--accent)]">
+          <div className="text-[14px] font-semibold tabular-nums text-[var(--accent)]">
             {formatBytes(session.totalEstimatedReclaimableBytes)}
           </div>
         </div>

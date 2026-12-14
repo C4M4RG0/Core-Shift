@@ -304,14 +304,22 @@ export function NetworkPage() {
 }
 
 function NetStatCell({ label, value, detail }: { label: string; value: string; detail: string }) {
+  const isUnavailable = value === UNAVAILABLE;
+  const displayValue = isUnavailable ? '—' : value;
+  const displayDetail = isUnavailable ? UNAVAILABLE : detail;
   return (
     <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
       <div className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</div>
-      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] mono-num truncate">
-        {value}
+      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] truncate">
+        {displayValue}
       </div>
-      <div className="text-[11px] text-[var(--text-secondary)] mono-num truncate" title={detail}>
-        {detail}
+      <div
+        className={`text-[11px] tabular-nums truncate ${
+          isUnavailable ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'
+        }`}
+        title={displayDetail}
+      >
+        {displayDetail}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
+import { formatDecimal } from '@renderer/lib/format';
 import { Panel } from '@renderer/components/ui';
 
 export interface ChartSeries {
@@ -93,7 +94,7 @@ export function TelemetryChart({
                   color: 'var(--text-primary)'
                 }}
                 formatter={(val) =>
-                  typeof val === 'number' ? `${val.toFixed(1)} ${unit}`.trim() : 'Não disponível'
+                  typeof val === 'number' ? `${formatDecimal(val, 1)} ${unit}`.trim() : 'Não disponível'
                 }
               />
               {series.map((s) => (

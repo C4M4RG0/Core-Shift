@@ -22,6 +22,7 @@ import {
 import {
   formatBytes,
   formatBytesPerSec,
+  formatDecimal,
   formatFreqMHz,
   formatTempC,
   formatTimeShort,
@@ -34,7 +35,7 @@ import { useAppStore } from '@renderer/stores/useAppStore';
 function splitValueUnit(formatted: string): { value: string; unit: string } {
   const trimmed = formatted.trim();
   if (!trimmed || trimmed === UNAVAILABLE || trimmed === '…') {
-    return { value: trimmed || '—', unit: '' };
+    return { value: trimmed === UNAVAILABLE ? '—' : trimmed || '—', unit: '' };
   }
   const match = /^([0-9.,]+)\s*(.*)$/.exec(trimmed);
   if (!match) return { value: trimmed, unit: '' };
@@ -43,7 +44,7 @@ function splitValueUnit(formatted: string): { value: string; unit: string } {
 
 function formatNumberOrDash(val: number | null | undefined, digits = 1): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  return val.toFixed(digits);
+  return formatDecimal(val, digits);
 }
 
 interface TelemetrySparklineProps {
@@ -120,16 +121,20 @@ function TelemetryColumn({
   sparkValues,
   sparkMax
 }: TelemetryColumnProps) {
+  const isUnavailable = value === UNAVAILABLE || value === '—';
+  const displayValue = value === UNAVAILABLE ? '—' : value;
+  const displayDetail = value === UNAVAILABLE ? UNAVAILABLE : detail;
+
   return (
     <div className="px-4 py-3.5 flex flex-col gap-2 min-w-0">
       <div className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</div>
 
       <div className="flex items-baseline gap-1 min-w-0">
-        <span className="cs-display text-[30px] leading-none font-semibold tracking-tight text-[var(--text-primary)] mono-num">
-          {value}
+        <span className="cs-display text-[30px] leading-none font-semibold tracking-tight text-[var(--text-primary)]">
+          {displayValue}
         </span>
-        {unit && (
-          <span className="text-[12.5px] font-medium text-[var(--text-secondary)] mono-num">
+        {unit && !isUnavailable && (
+          <span className="text-[12.5px] font-medium text-[var(--text-secondary)] tabular-nums">
             {unit}
           </span>
         )}
@@ -141,8 +146,13 @@ function TelemetryColumn({
         ariaLabel={`Tendência recente de ${label}`}
       />
 
-      <div className="text-[11.5px] text-[var(--text-secondary)] mono-num truncate" title={detail}>
-        {detail}
+      <div
+        className={`text-[11.5px] tabular-nums truncate ${
+          isUnavailable ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'
+        }`}
+        title={displayDetail}
+      >
+        {displayDetail}
       </div>
     </div>
   );
@@ -310,7 +320,7 @@ export function OverviewPage() {
                   variant={active ? 'secondary' : 'ghost'}
                   aria-pressed={active}
                   onClick={() => void updateSettings({ monitorIntervalMs: ms })}
-                  className="mono-num h-7 px-2.5"
+                  className="tabular-nums h-7 px-2.5"
                 >
                   {ms < 1000 ? `${ms}ms` : `${ms / 1000}s`}
                 </Button>
@@ -602,11 +612,11 @@ export function OverviewPage() {
                         {d.label}{' '}
                         {d.primary && <span className="text-[var(--accent)]">(Principal)</span>}
                       </div>
-                      <div className="text-[11px] text-[var(--text-secondary)] mono-num">
+                      <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                         {d.widthPx}×{d.heightPx} • Escala {Math.round(d.scaleFactor * 100)}%
                       </div>
                     </div>
-                    <span className="mono-num text-[12.5px] text-[var(--text-primary)] shrink-0">
+                    <span className="tabular-nums text-[12.5px] text-[var(--text-primary)] shrink-0">
                       {d.refreshHz ? `${d.refreshHz} Hz` : UNAVAILABLE}
                     </span>
                   </ListRow>
@@ -632,7 +642,7 @@ export function OverviewPage() {
                         <span className="font-medium text-[var(--text-primary)]">
                           {v.letter} {v.label ? `(${v.label})` : ''}
                         </span>
-                        <span className="mono-num text-[var(--text-secondary)]">
+                        <span className="tabular-nums text-[var(--text-secondary)]">
                           {formatBytes(v.freeBytes)} livre de {formatBytes(v.sizeBytes)}
                         </span>
                       </div>
@@ -664,7 +674,7 @@ function MiniStat({ icon, label, value }: { icon: React.ReactNode; label: string
       <div className="text-[var(--text-muted)] shrink-0">{icon}</div>
       <div className="min-w-0">
         <div className="text-[11px] text-[var(--text-secondary)] truncate">{label}</div>
-        <div className="text-[12.5px] font-medium text-[var(--text-primary)] mono-num truncate">
+        <div className="text-[12.5px] font-medium text-[var(--text-primary)] tabular-nums truncate">
           {value}
         </div>
       </div>

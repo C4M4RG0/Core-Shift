@@ -11,13 +11,13 @@ import {
   TextField,
   Toast
 } from '@renderer/components/ui';
-import { formatDateTime, UNAVAILABLE } from '@renderer/lib/format';
+import { formatDateTime, formatPercent, UNAVAILABLE } from '@renderer/lib/format';
 
 function deltaPct(base: number | undefined, next: number | undefined): string {
   if (!base || !next || base <= 0) return '—';
   const pct = ((next - base) / base) * 100;
   const sign = pct > 0 ? '+' : '';
-  return `${sign}${pct.toFixed(1)}%`;
+  return `${sign}${formatPercent(pct, 1)}`;
 }
 
 export function BenchmarksPage() {
@@ -279,14 +279,22 @@ export function BenchmarksPage() {
 }
 
 function BenchCell({ label, value, detail }: { label: string; value: string; detail: string }) {
+  const isUnavailable = value === UNAVAILABLE;
+  const displayValue = isUnavailable ? '—' : value;
+  const displayDetail = isUnavailable ? UNAVAILABLE : detail;
   return (
     <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
       <div className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</div>
-      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] mono-num truncate">
-        {value}
+      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] truncate">
+        {displayValue}
       </div>
-      <div className="text-[11px] text-[var(--text-secondary)] mono-num truncate" title={detail}>
-        {detail}
+      <div
+        className={`text-[11px] tabular-nums truncate ${
+          isUnavailable ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'
+        }`}
+        title={displayDetail}
+      >
+        {displayDetail}
       </div>
     </div>
   );

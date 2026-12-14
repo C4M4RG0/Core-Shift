@@ -197,28 +197,28 @@ function ReliabilityTab() {
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Falhas / travamentos de apps</div>
-            <div className="text-xl font-semibold mono-num text-[var(--text-primary)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
               {report ? String(report.summaryCounts.appCrash) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">Application Error (1000) / Hang (1002)</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Reinicializações inesperadas</div>
-            <div className="text-xl font-semibold mono-num text-[var(--danger)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--danger)]">
               {report ? String(report.summaryCounts.unexpectedShutdown) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">Kernel-Power (41) / EventLog (6008) / BugCheck</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Hardware e armazenamento</div>
-            <div className="text-xl font-semibold mono-num text-[var(--warn)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--warn)]">
               {report ? String(report.summaryCounts.hardwareStorage) : '…'}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">Disk / NTFS / NVMe / AHCI / WHEA</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Fontes consultadas</div>
-            <div className="text-xl font-semibold mono-num text-[var(--text-primary)]">
+            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
               {report
                 ? `${report.sources.filter((s) => s.status === 'ok').length}/${report.sources.length} OK`
                 : '…'}
@@ -423,7 +423,7 @@ function ReliabilityTab() {
                       <Clock className="w-3.5 h-3.5" />
                       {c.label}
                     </span>
-                    <span className="mono-num text-[11px] text-[var(--text-muted)]">
+                    <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
                       {formatDateTime(c.anchorTime)}
                     </span>
                   </div>
@@ -456,7 +456,7 @@ function ReliabilityTab() {
                             {sev.label}
                           </span>
                           <span className="font-semibold text-sm text-[var(--text-primary)]">{g.summary}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] mono-num text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] tabular-nums text-[11px]">
                             {g.count}x
                           </span>
                         </div>
@@ -734,7 +734,7 @@ function InventoryTab() {
           title="Comparação entre capturas"
           description={`Intervalo entre observações: ${formatUptime(Math.floor(comparison.intervalMs / 1000))} (${formatDateTime(comparison.fromCapture.capturedAt)} → ${formatDateTime(comparison.toCapture.capturedAt)})`}
           actions={
-            <div className="flex items-center gap-2 text-xs mono-num text-[var(--text-secondary)]">
+            <div className="flex items-center gap-2 text-xs tabular-nums text-[var(--text-secondary)]">
               <span>Alterados: {comparison.counts.changed}</span>
               <span>•</span>
               <span>Adicionados: {comparison.counts.added}</span>
@@ -803,7 +803,7 @@ function InventoryTab() {
                           </td>
                           <td className="py-2 pr-3 text-[11px] text-[var(--text-secondary)]">
                             <div>{c.source}</div>
-                            <div className="mono-num text-[var(--text-muted)]">{formatDateTime(c.observedAt)}</div>
+                            <div className="tabular-nums text-[var(--text-muted)]">{formatDateTime(c.observedAt)}</div>
                           </td>
                           <td className="py-2 text-[11px]" title={c.attributionNote}>
                             {c.attribution === 'coreshift-operation' ? 'CoreShift' : 'Externa'}

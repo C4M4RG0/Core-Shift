@@ -24,7 +24,7 @@ import type {
   TempScopeId
 } from '@shared/types/maintenance';
 import { Button, Checkbox, List, ListRow, Panel, Toast } from '@renderer/components/ui';
-import { formatBytes } from '@renderer/lib/format';
+import { formatBytes, formatDurationSec } from '@renderer/lib/format';
 
 function statusTokenToClass(color: string): string {
   if (color.includes('--ok')) return 'text-[var(--ok)]';
@@ -641,8 +641,8 @@ export function SystemMaintenanceTab() {
                       )}
                       <span className="font-semibold text-[var(--text-primary)]">{item.title}</span>
                       {item.durationMs !== null && (
-                        <span className="text-[11px] text-[var(--text-muted)] mono-num">
-                          {(item.durationMs / 1000).toFixed(1)}s
+                        <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                          {formatDurationSec(item.durationMs, 1)}
                         </span>
                       )}
                     </div>

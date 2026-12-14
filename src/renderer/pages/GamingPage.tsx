@@ -354,7 +354,7 @@ export function GamingPage() {
         <Panel
           title="Telemetria ao vivo e diagnóstico de gargalos"
           actions={
-            <span className="text-[11px] text-[var(--text-muted)] mono-num">
+            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
               {bottleneck.samplesUsed} amostras
             </span>
           }
@@ -363,31 +363,37 @@ export function GamingPage() {
           <div className="grid grid-cols-3 gap-2.5">
             <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
               <div className="text-[11px] text-[var(--text-muted)]">CPU atual</div>
-              <div className="cs-display text-[22px] font-semibold mono-num text-[var(--text-primary)]">
-                {latestSample ? formatPercent(latestSample.cpu.usagePct) : UNAVAILABLE}
+              <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
+                {latestSample ? formatPercent(latestSample.cpu.usagePct) : '—'}
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mono-num">
-                Média: {bottleneck.avgCpuPct !== null ? formatPercent(bottleneck.avgCpuPct) : '—'}
+              <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                {latestSample
+                  ? `Média: ${bottleneck.avgCpuPct !== null ? formatPercent(bottleneck.avgCpuPct) : '—'}`
+                  : UNAVAILABLE}
               </div>
             </div>
             <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
               <div className="text-[11px] text-[var(--text-muted)]">GPU atual</div>
-              <div className="cs-display text-[22px] font-semibold mono-num text-[var(--text-primary)]">
+              <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
                 {latestSample?.gpu.usagePct !== null && latestSample?.gpu.usagePct !== undefined
                   ? formatPercent(latestSample.gpu.usagePct)
-                  : UNAVAILABLE}
+                  : '—'}
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mono-num">
-                Média: {bottleneck.avgGpuPct !== null ? formatPercent(bottleneck.avgGpuPct) : '—'}
+              <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                {latestSample?.gpu.usagePct !== null && latestSample?.gpu.usagePct !== undefined
+                  ? `Média: ${bottleneck.avgGpuPct !== null ? formatPercent(bottleneck.avgGpuPct) : '—'}`
+                  : UNAVAILABLE}
               </div>
             </div>
             <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
               <div className="text-[11px] text-[var(--text-muted)]">RAM atual</div>
-              <div className="cs-display text-[22px] font-semibold mono-num text-[var(--text-primary)]">
-                {latestRamPct !== null ? formatPercent(latestRamPct) : UNAVAILABLE}
+              <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
+                {latestRamPct !== null ? formatPercent(latestRamPct) : '—'}
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mono-num">
-                Média: {bottleneck.avgRamPct !== null ? formatPercent(bottleneck.avgRamPct) : '—'}
+              <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                {latestRamPct !== null
+                  ? `Média: ${bottleneck.avgRamPct !== null ? formatPercent(bottleneck.avgRamPct) : '—'}`
+                  : UNAVAILABLE}
               </div>
             </div>
           </div>
@@ -605,14 +611,22 @@ export function GamingPage() {
 }
 
 function GamingStatCell({ label, value, detail }: { label: string; value: string; detail: string }) {
+  const isUnavailable = value === UNAVAILABLE;
+  const displayValue = isUnavailable ? '—' : value;
+  const displayDetail = isUnavailable ? UNAVAILABLE : detail;
   return (
     <div className="px-4 py-3.5 flex flex-col gap-1.5 min-w-0">
       <div className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</div>
-      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] mono-num truncate">
-        {value}
+      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] truncate">
+        {displayValue}
       </div>
-      <div className="text-[11.5px] text-[var(--text-secondary)] mono-num truncate" title={detail}>
-        {detail}
+      <div
+        className={`text-[11.5px] tabular-nums truncate ${
+          isUnavailable ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'
+        }`}
+        title={displayDetail}
+      >
+        {displayDetail}
       </div>
     </div>
   );
