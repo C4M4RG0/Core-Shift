@@ -307,7 +307,7 @@ export function DebloatInventoryView() {
   );
 
   return (
-    <div className="space-y-4 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel className="text-[12.5px] space-y-2.5">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">

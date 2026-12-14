@@ -50,7 +50,7 @@ export function CpuPage() {
   const perCore = latest?.cpu.perCorePct ?? [];
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel padded={false} className="overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
           <StatCell
@@ -130,7 +130,7 @@ export function GpuPage() {
   const gpus = systemInfo?.gpus ?? [];
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Tabs ariaLabel="Seções de Placa de vídeo" items={GPU_TABS} activeId={tab} onChange={setTab} />
 
       {tab === 'drivers' ? (
@@ -199,7 +199,7 @@ export function MemoryPage() {
   const mem = systemInfo?.memory;
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel padded={false} className="overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
           <StatCell
@@ -308,7 +308,7 @@ export function StoragePage() {
   const latest = samples[samples.length - 1] ?? null;
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel padded={false} className="overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
           <StatCell

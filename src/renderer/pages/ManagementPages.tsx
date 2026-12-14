@@ -55,7 +55,7 @@ export function ProcessesPage() {
   };
 
   return (
-    <div className="space-y-4 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel>
         <div className="flex items-end justify-between flex-wrap gap-3">
           <div className="flex items-end gap-2.5 flex-wrap">

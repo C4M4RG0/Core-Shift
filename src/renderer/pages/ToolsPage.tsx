@@ -98,7 +98,7 @@ export function ToolsPage() {
   };
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-tabs-to-content)]">
       <Tabs ariaLabel="Seções de Ferramentas" items={TOOLS_TABS} activeId={tab} onChange={setTab} />
 
       {tab === 'maintenance' ? (

@@ -271,7 +271,7 @@ export function DriversPage() {
   };
 
   return (
-    <div className="space-y-4 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       {showBackups && (
         <DriversBackupsPanel
           backups={backups}

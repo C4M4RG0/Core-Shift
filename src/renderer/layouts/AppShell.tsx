@@ -64,23 +64,25 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Área principal de conteúdo sobre --bg-surface */}
       <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-surface)] overflow-hidden">
-        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4 space-y-4">
-          <div className="max-w-[1440px] mx-auto space-y-1">
-            {systemInfo && (
-              <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
-                <span className="font-medium text-[var(--text-secondary)]">{systemInfo.os.computerName}</span>
-                <span aria-hidden="true">•</span>
-                <span>
-                  {systemInfo.os.isWindows11 ? 'Windows 11' : 'Windows 10'}
-                  {systemInfo.os.displayVersion ? ` ${systemInfo.os.displayVersion}` : ''}
-                  {systemInfo.os.build ? ` (${systemInfo.os.build})` : ''}
-                </span>
-              </div>
-            )}
-            <PageHeader title={activeItem.label} />
-          </div>
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-4 px-[20px] min-[1100px]:px-[24px]">
+          <div className="mx-auto w-full max-w-[1440px] flex flex-col gap-[var(--space-header-to-tabs)]">
+            <div className="space-y-1">
+              {systemInfo && (
+                <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
+                  <span className="font-medium text-[var(--text-secondary)]">{systemInfo.os.computerName}</span>
+                  <span aria-hidden="true">•</span>
+                  <span>
+                    {systemInfo.os.isWindows11 ? 'Windows 11' : 'Windows 10'}
+                    {systemInfo.os.displayVersion ? ` ${systemInfo.os.displayVersion}` : ''}
+                    {systemInfo.os.build ? ` (${systemInfo.os.build})` : ''}
+                  </span>
+                </div>
+              )}
+              <PageHeader title={activeItem.label} />
+            </div>
 
-          {children}
+            {children}
+          </div>
         </main>
       </div>
     </div>

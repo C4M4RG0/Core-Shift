@@ -230,6 +230,7 @@ export function UpdatesDriversTab() {
       <Panel>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <Tabs
+            variant="inline"
             ariaLabel="Seção de atualizações ou drivers"
             activeId={section}
             onChange={(id) => setSection(id as 'updates' | 'drivers')}

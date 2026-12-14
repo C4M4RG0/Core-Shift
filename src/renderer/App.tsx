@@ -63,7 +63,7 @@ const SettingsPage = lazy(() =>
 
 function PageLoadingFallback() {
   return (
-    <div className="max-w-[1440px] mx-auto py-12 text-center text-xs text-[var(--text-muted)]">
+    <div className="py-12 text-center text-xs text-[var(--text-muted)]">
       Carregando módulo...
     </div>
   );

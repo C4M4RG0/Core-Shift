@@ -107,7 +107,7 @@ export function CleanupPage() {
   };
 
   return (
-    <div className="space-y-4 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-tabs-to-content)]">
       <Tabs
         ariaLabel="Modos de Limpeza"
         items={CLEANUP_TABS}

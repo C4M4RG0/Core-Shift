@@ -48,7 +48,7 @@ export function SettingsPage() {
   }));
 
   return (
-    <div className="space-y-5 max-w-[1000px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel title="Aparência" className="space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>

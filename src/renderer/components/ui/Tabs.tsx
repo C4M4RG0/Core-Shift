@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface TabItem<T extends string = string> {
   id: T;
@@ -13,6 +13,7 @@ export interface TabsProps<T extends string = string> {
   items: readonly TabItem<T>[];
   activeId: T;
   onChange: (id: T) => void;
+  variant?: 'section' | 'inline';
   className?: string;
 }
 
@@ -57,9 +58,30 @@ export function Tabs<T extends string = string>({
   items,
   activeId,
   onChange,
+  variant = 'section',
   className = ''
 }: TabsProps<T>) {
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    const activeIdx = items.findIndex((item) => item.id === activeId);
+    const el = activeIdx >= 0 ? btnRefs.current[activeIdx] : null;
+    if (el && typeof el.scrollIntoView === 'function') {
+      const reduced =
+        typeof document !== 'undefined' &&
+        document.documentElement.dataset.reducedMotion === 'true';
+      el.scrollIntoView({
+        behavior: reduced ? 'auto' : 'smooth',
+        block: 'nearest',
+        inline: 'nearest'
+      });
+    }
+  }, [activeId, items]);
 
   const handleKeyDown = (index: number) => (e: KeyboardEvent<HTMLButtonElement>) => {
     const nextIdx = resolveNextTabIndex(items, index, e.key);
@@ -72,11 +94,16 @@ export function Tabs<T extends string = string>({
     }
   };
 
+  const containerClass =
+    variant === 'section'
+      ? 'flex w-full items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border-subtle)]'
+      : 'inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border-subtle)]';
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-1 border-b border-[var(--border-subtle)] ${className}`.trim()}
+      className={`${containerClass} ${className}`.trim()}
     >
       {items.map((item, idx) => {
         const selected = item.id === activeId;
@@ -93,7 +120,7 @@ export function Tabs<T extends string = string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             onKeyDown={handleKeyDown(idx)}
-            className={`cs-focus-ring relative inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+            className={`cs-focus-ring relative inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
               selected
                 ? 'text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

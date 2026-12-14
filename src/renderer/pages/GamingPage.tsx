@@ -217,7 +217,7 @@ export function GamingPage() {
   );
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       {/* Cabeçalho */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>

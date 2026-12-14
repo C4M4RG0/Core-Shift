@@ -17,7 +17,7 @@ export interface HardwareHubPageProps {
 
 export function HardwareHubPage({ activeTab, onSelectTab }: HardwareHubPageProps) {
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-[var(--space-tabs-to-content)]">
       <Tabs
         ariaLabel="Seções de Hardware"
         items={HARDWARE_TABS}

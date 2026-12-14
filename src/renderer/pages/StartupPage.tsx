@@ -46,7 +46,7 @@ export function StartupPage() {
   };
 
   return (
-    <div className="space-y-4 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel
         title={`Itens de inicialização do Windows (${items.length})`}
         description="Itens do usuário (HKCU) são alternados pelo mecanismo oficial StartupApproved\\Run sem apagar entradas."

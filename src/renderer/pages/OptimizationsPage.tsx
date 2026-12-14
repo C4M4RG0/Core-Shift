@@ -239,7 +239,7 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
   );
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       {/* Banner informativo de segurança */}
       <Panel className="border-[var(--accent-border)] bg-[var(--accent-soft)]">
         <div className="flex items-start gap-3">

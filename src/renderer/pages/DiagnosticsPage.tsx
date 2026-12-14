@@ -52,24 +52,22 @@ export function DiagnosticsPage() {
   const [tab, setTab] = useState<DiagnosticsTab>('reliability');
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <Tabs
-          ariaLabel="Abas de diagnóstico"
-          activeId={tab}
-          onChange={(id) => setTab(id as DiagnosticsTab)}
-          items={[
-            { id: 'reliability', label: 'Central de confiabilidade', icon: <ShieldAlert className="w-3.5 h-3.5" /> },
-            { id: 'inventory', label: 'Inventário e mudanças externas', icon: <GitCompare className="w-3.5 h-3.5" /> },
-            { id: 'updates', label: 'Atualizações e drivers', icon: <Package className="w-3.5 h-3.5" /> },
-            { id: 'alerts', label: 'Alertas locais', icon: <Bell className="w-3.5 h-3.5" /> },
-            { id: 'protections', label: 'Proteções do PC', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
-            { id: 'support', label: 'Pacote de suporte', icon: <FileArchive className="w-3.5 h-3.5" /> }
-          ]}
-        />
-        <span className="text-[11px] text-[var(--text-muted)]">
-          Operação 100% em modo de leitura • Sem alterações no Windows
-        </span>
+    <div className="flex flex-col gap-[var(--space-tabs-to-content)]">
+      <Tabs
+        ariaLabel="Abas de diagnóstico"
+        activeId={tab}
+        onChange={(id) => setTab(id as DiagnosticsTab)}
+        items={[
+          { id: 'reliability', label: 'Central de confiabilidade', icon: <ShieldAlert className="w-3.5 h-3.5" /> },
+          { id: 'inventory', label: 'Inventário e mudanças externas', icon: <GitCompare className="w-3.5 h-3.5" /> },
+          { id: 'updates', label: 'Atualizações e drivers', icon: <Package className="w-3.5 h-3.5" /> },
+          { id: 'alerts', label: 'Alertas locais', icon: <Bell className="w-3.5 h-3.5" /> },
+          { id: 'protections', label: 'Proteções do PC', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+          { id: 'support', label: 'Pacote de suporte', icon: <FileArchive className="w-3.5 h-3.5" /> }
+        ]}
+      />
+      <div className="text-[11px] text-[var(--text-muted)] -mt-2">
+        Operação 100% em modo de leitura • Sem alterações no Windows
       </div>
 
       {tab === 'reliability' ? (
@@ -235,6 +233,7 @@ function ReliabilityTab() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-2">
             <Tabs
+              variant="inline"
               ariaLabel="Período de consulta"
               activeId={String(days)}
               onChange={(id) => setDays(Number(id))}
@@ -285,6 +284,7 @@ function ReliabilityTab() {
 
           <div className="flex flex-wrap items-center gap-2">
             <Tabs
+              variant="inline"
               ariaLabel="Modo de visualização"
               activeId={viewMode}
               onChange={(id) => setViewMode(id as 'grouped' | 'timeline')}

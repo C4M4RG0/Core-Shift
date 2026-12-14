@@ -3,6 +3,15 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.0.1] - 2026-12-13
+
+### Corrigido
+- **Etapa 1 — Contêiner único de página, abas de seção alinhadas e espaçamento vertical padronizado** (`src/renderer/layouts/AppShell.tsx`, `src/renderer/components/ui/Tabs.tsx`, `src/renderer/styles/index.css`, `src/renderer/App.tsx`, `src/renderer/pages/*`, `src/renderer/components/DebloatInventoryView.tsx`, `tests/layout-alignment-etapa1-v201.test.ts`):
+  - Criado contêiner único `mx-auto w-full max-w-[1440px]` no `AppShell` envolvendo nome do PC, `PageHeader` e `children`, com preenchimento simétrico (`24 px` >= `1100 px`, `20 px` abaixo de `1100 px`), removendo `max-w-[1440px] mx-auto` de todas as 18 demais telas/componentes (e `max-w-[1000px] mx-auto` de `SettingsPage.tsx`).
+  - Corrigido o desalinhamento de `96,5 px` das abas de `Hardware` em janelas largas (`1920×1080`) e padronizada a largura total da linha de `Tabs` de primeiro nível (idêntica à divisória do `PageHeader`), com rolagem horizontal em linha única (`whitespace-nowrap`, `overflow-x-auto`) e `scrollIntoView` automático ao trocar de aba.
+  - Padronizados os tokens de espaçamento vertical `--space-header-to-tabs: 16px`, `--space-tabs-to-content: 16px` e `--space-panel-gap: 20px`, eliminando `space-y` somados entre `AppShell`, hub e páginas.
+  - Adicionada suíte `tests/layout-alignment-etapa1-v201.test.ts` validando `getBoundingClientRect().left` e simetria de margens em `1000×680` e `1920×1080` (**262 testes em 62 suítes**).
+
 ## [2.0.0] - 2026-12-13
 
 ### Alterado

@@ -268,7 +268,7 @@ export function OverviewPage() {
   };
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       {systemError && (
         <Panel className="border-[var(--danger)] text-[12.5px] text-[var(--danger)]">
           Não foi possível coletar todas as informações do sistema. Atualize o inventário no rodapé do menu para tentar novamente.

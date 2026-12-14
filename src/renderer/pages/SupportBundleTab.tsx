@@ -127,6 +127,7 @@ export function SupportBundleTab() {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-[var(--text-primary)]">Intervalo incluído:</span>
             <Tabs
+              variant="inline"
               ariaLabel="Intervalo do pacote de suporte"
               activeId={String(options.days)}
               onChange={(id) => setOptions((o) => ({ ...o, days: Number(id) }))}
@@ -197,6 +198,7 @@ export function SupportBundleTab() {
         <div className="space-y-3">
           {(preview?.files ?? []).length > 0 && (
             <Tabs
+              variant="inline"
               ariaLabel="Arquivos do pacote de suporte"
               activeId={currentFile?.name ?? activeFile}
               onChange={(id) => setActiveFile(id as SupportBundleFile['name'])}

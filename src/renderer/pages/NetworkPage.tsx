@@ -105,7 +105,7 @@ export function NetworkPage() {
   const activeAdapters = (report?.adapters ?? []).filter((a) => a.status.toLowerCase() === 'up');
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">Rede e internet</h2>

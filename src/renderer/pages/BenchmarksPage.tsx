@@ -90,7 +90,7 @@ export function BenchmarksPage() {
   );
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <div>
         <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">
           Benchmarks controlados e comparação antes/depois

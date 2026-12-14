@@ -121,7 +121,7 @@ export function HistoryPage() {
   };
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel
         title={`Snapshots de backup e restauração (${snapshots.length})`}
         actions={

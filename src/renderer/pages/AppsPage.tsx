@@ -110,7 +110,7 @@ function AppsInventoryPage() {
   );
 
   return (
-    <div className="space-y-4 max-w-[1440px] mx-auto">
+    <div className="flex flex-col gap-[var(--space-tabs-to-content)]">
       <Tabs ariaLabel="Seções de Aplicativos" items={tabs} activeId={tab} onChange={setTab} />
 
       {tab === 'essentials' ? (
