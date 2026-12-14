@@ -7,6 +7,17 @@ import type {
 } from '@shared/types/alerts';
 import { formatDateTime } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
+import {
+  Button,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  Select,
+  Switch,
+  TextField,
+  Toast
+} from '@renderer/components/ui';
 
 const METRIC_LABELS: Record<AlertMetricKind, { label: string; unit: string; hint: string }> = {
   memory_pct: { label: 'Uso de memória RAM (%)', unit: '%', hint: 'Dispara quando RAM >= limite' },
@@ -20,12 +31,12 @@ const METRIC_LABELS: Record<AlertMetricKind, { label: string; unit: string; hint
   }
 };
 
-const STATE_STYLE: Record<AlertRuntimeState, { label: string; bg: string; color: string }> = {
-  ok: { label: 'Normal', bg: 'rgba(52, 211, 153, 0.14)', color: '#34d399' },
-  pending: { label: 'Aguardando duração', bg: 'rgba(245, 165, 36, 0.16)', color: '#f5a524' },
-  firing: { label: 'Disparado', bg: 'rgba(244, 63, 94, 0.16)', color: '#f43f5e' },
-  'sensor-unavailable': { label: 'Sensor indisponível', bg: 'rgba(148, 163, 184, 0.16)', color: 'var(--text-secondary)' },
-  disabled: { label: 'Desativada', bg: 'rgba(148, 163, 184, 0.1)', color: 'var(--text-muted)' }
+const STATE_BADGE: Record<AlertRuntimeState, { label: string; className: string }> = {
+  ok: { label: 'Normal', className: 'bg-[var(--risk-safe-bg)] text-[var(--risk-safe)]' },
+  pending: { label: 'Aguardando duração', className: 'bg-[var(--risk-moderate-bg)] text-[var(--risk-moderate)]' },
+  firing: { label: 'Disparado', className: 'bg-[var(--risk-experimental-bg)] text-[var(--risk-experimental)]' },
+  'sensor-unavailable': { label: 'Sensor indisponível', className: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]' },
+  disabled: { label: 'Desativada', className: 'bg-[var(--neutral-bg)] text-[var(--text-muted)]' }
 };
 
 export function AlertsTab() {
@@ -50,8 +61,8 @@ export function AlertsTab() {
     try {
       const data = await window.coreshift.alerts.list();
       setSnapshot(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível carregar as regras e eventos de alerta.');
     } finally {
       setLoading(false);
     }
@@ -98,8 +109,8 @@ export function AlertsTab() {
       });
       setName('');
       await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível salvar a regra de alerta.');
     } finally {
       setSaving(false);
     }
@@ -123,253 +134,232 @@ export function AlertsTab() {
   return (
     <div className="space-y-4">
       {/* Controle explícito de alertas em segundo plano */}
-      <div
-        className="card p-4 flex items-center justify-between gap-4 flex-wrap"
-        style={{ borderColor: 'var(--accent-border)', backgroundColor: 'var(--accent-soft)' }}
-      >
-        <div className="flex items-start gap-3 text-xs">
-          <Bell className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
-          <div>
-            <div className="font-semibold text-[var(--text-primary)]">
-              Notificações de alertas em segundo plano (ativação explícita)
+      <Panel>
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-start gap-3 text-xs flex-1 min-w-0">
+            <Bell className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
+            <div>
+              <div className="font-semibold text-[var(--text-primary)]">
+                Notificações de alertas em segundo plano (ativação explícita)
+              </div>
+              <p className="text-[var(--text-secondary)] mt-0.5">
+                Quando ativo, regras persistentes disparadas exibem notificação do Windows mesmo com o CoreShift
+                minimizado na bandeja. Também controlável pelo ícone da bandeja e em Configurações.
+              </p>
             </div>
-            <p className="text-[var(--text-secondary)] mt-0.5">
-              Quando ativo, regras persistentes disparadas exibem notificação do Windows mesmo com o CoreShift
-              minimizado na bandeja. Também controlável pelo ícone da bandeja e em Configurações.
-            </p>
           </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={settings.backgroundAlertsEnabled}
-          onClick={() => void updateSettings({ backgroundAlertsEnabled: !settings.backgroundAlertsEnabled })}
-          className="w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0"
-          style={{ backgroundColor: settings.backgroundAlertsEnabled ? 'var(--accent)' : 'var(--bg-elevated)' }}
-        >
-          <span
-            className="block w-5 h-5 rounded-full bg-white transition-transform"
-            style={{ transform: settings.backgroundAlertsEnabled ? 'translateX(20px)' : 'translateX(0)' }}
+          <Switch
+            label="Alertas em segundo plano"
+            checked={settings.backgroundAlertsEnabled}
+            onChange={(checked) => void updateSettings({ backgroundAlertsEnabled: checked })}
           />
-        </button>
-      </div>
+        </div>
+      </Panel>
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
 
       {/* Formulário para criar nova regra */}
-      <form onSubmit={(e) => void handleCreate(e)} className="card p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Nova regra de alerta local</h3>
-          <span className="text-[11px] text-[var(--text-muted)]">{METRIC_LABELS[metric].hint}</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nome da regra"
-            className="lg:col-span-2 px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)]"
-          />
-
-          <select
-            value={metric}
-            onChange={(e) => setMetric(e.target.value as AlertMetricKind)}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-          >
-            {Object.entries(METRIC_LABELS).map(([k, m]) => (
-              <option key={k} value={k}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="number"
-            step="any"
-            value={threshold}
-            onChange={(e) => setThreshold(e.target.value)}
-            placeholder={`Limite (${METRIC_LABELS[metric].unit})`}
-            title={`Limite (${METRIC_LABELS[metric].unit})`}
-            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] mono-num"
-          />
-
-          <input
-            type="number"
-            min={5}
-            max={3600}
-            value={minDurationSec}
-            onChange={(e) => setMinDurationSec(e.target.value)}
-            placeholder="Duração mín (s)"
-            title="Duração mínima contínua em segundos (evita pico isolado)"
-            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] mono-num"
-          />
-
-          <input
-            type="number"
-            min={30}
-            max={86400}
-            value={cooldownSec}
-            onChange={(e) => setCooldownSec(e.target.value)}
-            placeholder="Cooldown (s)"
-            title="Intervalo mínimo entre notificações (segundos)"
-            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] mono-num"
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          {metric === 'disk_free_gb' ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-[var(--text-secondary)]">Volume (opcional):</span>
-              <input
-                type="text"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                placeholder="C:"
-                className="w-20 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] mono-num"
+      <Panel title="Nova regra de alerta local" description={METRIC_LABELS[metric].hint}>
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+            <div className="lg:col-span-2">
+              <TextField
+                label="Nome da regra"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ex.: RAM alta contínua"
               />
             </div>
-          ) : (
-            <span className="text-[11px] text-[var(--text-muted)]">
-              Sensores indisponíveis nunca disparam alertas falsos.
-            </span>
-          )}
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#061210] cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {saving ? 'Salvando…' : 'Criar regra'}
-          </button>
-        </div>
-      </form>
+            <Select
+              label="Métrica"
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as AlertMetricKind)}
+              options={Object.entries(METRIC_LABELS).map(([k, m]) => ({
+                value: k,
+                label: m.label
+              }))}
+            />
+
+            <TextField
+              label={`Limite (${METRIC_LABELS[metric].unit})`}
+              type="number"
+              step="any"
+              value={threshold}
+              onChange={(e) => setThreshold(e.target.value)}
+              placeholder={METRIC_LABELS[metric].unit}
+            />
+
+            <TextField
+              label="Duração mín (s)"
+              type="number"
+              min={5}
+              max={3600}
+              value={minDurationSec}
+              onChange={(e) => setMinDurationSec(e.target.value)}
+              placeholder="30"
+            />
+
+            <TextField
+              label="Cooldown (s)"
+              type="number"
+              min={30}
+              max={86400}
+              value={cooldownSec}
+              onChange={(e) => setCooldownSec(e.target.value)}
+              placeholder="600"
+            />
+          </div>
+
+          <div className="flex items-end justify-between gap-3 flex-wrap">
+            {metric === 'disk_free_gb' ? (
+              <div className="w-36">
+                <TextField
+                  label="Volume (opcional)"
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value)}
+                  placeholder="C:"
+                />
+              </div>
+            ) : (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Sensores indisponíveis nunca disparam alertas falsos.
+              </span>
+            )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={saving}
+              icon={<Plus className="w-3.5 h-3.5" />}
+            >
+              {saving ? 'Salvando…' : 'Criar regra'}
+            </Button>
+          </div>
+        </form>
+      </Panel>
 
       {/* Regras configuradas */}
-      <div className="card p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Regras configuradas ({snapshot?.statuses.length ?? 0})</h3>
-          <button
-            type="button"
+      <Panel
+        title={`Regras configuradas (${snapshot?.statuses.length ?? 0})`}
+        padded={false}
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={loading}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
             onClick={() => void load()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          {(snapshot?.statuses ?? []).map((st) => {
-            const badge = STATE_STYLE[st.state];
-            const op = st.rule.metric === 'disk_free_gb' ? '<=' : '>=';
-            return (
-              <div
-                key={st.rule.id}
-                className="card-elevated p-3 flex items-center justify-between gap-3 flex-wrap text-xs"
-              >
-                <div className="min-w-0 space-y-1 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold">{st.rule.name}</span>
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-medium"
-                      style={{ backgroundColor: badge.bg, color: badge.color }}
-                    >
-                      {badge.label}
-                    </span>
-                    <span className="mono-num text-[11px] text-[var(--text-secondary)]">
-                      {op} {st.rule.threshold} {st.unit}
-                      {st.rule.target ? ` (${st.rule.target})` : ''} • mín {st.rule.minDurationSec}s • cooldown{' '}
-                      {st.rule.cooldownSec}s
-                    </span>
+          </Button>
+        }
+      >
+        {(snapshot?.statuses ?? []).length > 0 ? (
+          <List>
+            {(snapshot?.statuses ?? []).map((st) => {
+              const badge = STATE_BADGE[st.state];
+              const op = st.rule.metric === 'disk_free_gb' ? '<=' : '>=';
+              return (
+                <ListRow key={st.rule.id}>
+                  <div className="min-w-0 space-y-1 flex-1 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-[var(--text-primary)]">{st.rule.name}</span>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-[var(--radius-control)] text-[11px] font-medium ${badge.className}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <span className="mono-num text-[11px] text-[var(--text-secondary)]">
+                        {op} {st.rule.threshold} {st.unit}
+                        {st.rule.target ? ` (${st.rule.target})` : ''} • mín {st.rule.minDurationSec}s • cooldown{' '}
+                        {st.rule.cooldownSec}s
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      Medição atual:{' '}
+                      <strong className="mono-num text-[var(--text-primary)]">
+                        {st.currentValue !== null ? `${st.currentValue} ${st.unit}` : 'Não disponível'}
+                      </strong>{' '}
+                      — {st.statusDetail}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    Medição atual:{' '}
-                    <strong className="mono-num text-[var(--text-primary)]">
-                      {st.currentValue !== null ? `${st.currentValue} ${st.unit}` : 'Não disponível'}
-                    </strong>{' '}
-                    — {st.statusDetail}
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={st.rule.enabled}
-                    onClick={() => void handleToggleRule(st.rule.id, !st.rule.enabled)}
-                    className="w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer"
-                    style={{ backgroundColor: st.rule.enabled ? 'var(--accent)' : 'var(--bg-base)' }}
-                    title={st.rule.enabled ? 'Desativar regra' : 'Ativar regra'}
-                  >
-                    <span
-                      className="block w-4 h-4 rounded-full bg-white transition-transform"
-                      style={{ transform: st.rule.enabled ? 'translateX(16px)' : 'translateX(0)' }}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Switch
+                      label={st.rule.enabled ? 'Ativa' : 'Pausada'}
+                      checked={st.rule.enabled}
+                      onChange={(checked) => void handleToggleRule(st.rule.id, checked)}
                     />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteRule(st.rule.id)}
-                    title="Excluir regra"
-                    className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--danger)] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Histórico de disparos e recuperações */}
-      <div className="card p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Histórico de alertas ({snapshot?.events.length ?? 0})</h3>
-          {snapshot && snapshot.events.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleClearEvents()}
-              className="px-2.5 py-1 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-            >
-              Limpar histórico
-            </button>
-          )}
-        </div>
-
-        {snapshot && snapshot.events.length > 0 ? (
-          <div className="space-y-2">
-            {snapshot.events.map((ev) => (
-              <div key={ev.id} className="card-elevated p-3 text-xs space-y-1">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-medium"
-                      style={{
-                        backgroundColor:
-                          ev.kind === 'triggered' ? 'rgba(244,63,94,0.16)' : 'rgba(52,211,153,0.14)',
-                        color: ev.kind === 'triggered' ? '#f43f5e' : '#34d399'
-                      }}
-                    >
-                      {ev.kind === 'triggered' ? 'Disparado' : 'Recuperado'}
-                    </span>
-                    <span className="font-semibold">{ev.ruleName}</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Excluir regra ${st.rule.name}`}
+                      icon={<Trash2 className="w-3.5 h-3.5 text-[var(--danger)]" />}
+                      onClick={() => void handleDeleteRule(st.rule.id)}
+                    />
                   </div>
-                  <span className="mono-num text-[11px] text-[var(--text-muted)]">{formatDateTime(ev.ts)}</span>
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)]">{ev.evidenceSummary}</div>
-              </div>
-            ))}
-          </div>
+                </ListRow>
+              );
+            })}
+          </List>
         ) : (
-          <div className="text-xs text-[var(--text-muted)]">
-            Nenhum alerta disparado ainda. Ative uma regra acima para iniciar o monitoramento persistente.
+          <div className="p-4">
+            <EmptyState
+              title="Nenhuma regra configurada"
+              description="Crie uma regra no formulário acima para monitorar CPU, memória, disco ou temperatura."
+            />
           </div>
         )}
-      </div>
+      </Panel>
+
+      {/* Histórico de disparos e recuperações */}
+      <Panel
+        title={`Histórico de alertas (${snapshot?.events.length ?? 0})`}
+        padded={false}
+        actions={
+          snapshot && snapshot.events.length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={() => void handleClearEvents()}>
+              Limpar histórico
+            </Button>
+          ) : undefined
+        }
+      >
+        {snapshot && snapshot.events.length > 0 ? (
+          <List>
+            {snapshot.events.map((ev) => (
+              <ListRow key={ev.id}>
+                <div className="flex-1 min-w-0 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-[var(--radius-control)] text-[11px] font-medium ${
+                          ev.kind === 'triggered'
+                            ? 'bg-[var(--risk-experimental-bg)] text-[var(--risk-experimental)]'
+                            : 'bg-[var(--risk-safe-bg)] text-[var(--risk-safe)]'
+                        }`}
+                      >
+                        {ev.kind === 'triggered' ? 'Disparado' : 'Recuperado'}
+                      </span>
+                      <span className="font-semibold text-[var(--text-primary)]">{ev.ruleName}</span>
+                    </div>
+                    <span className="mono-num text-[11px] text-[var(--text-muted)]">{formatDateTime(ev.ts)}</span>
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">{ev.evidenceSummary}</div>
+                </div>
+              </ListRow>
+            ))}
+          </List>
+        ) : (
+          <div className="p-4">
+            <EmptyState
+              title="Nenhum alerta disparado ainda"
+              description="Ative uma regra acima para iniciar o monitoramento persistente."
+            />
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }

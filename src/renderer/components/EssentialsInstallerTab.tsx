@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  CheckSquare,
   Download,
   ExternalLink,
   HelpCircle,
@@ -10,7 +9,6 @@ import {
   Package,
   RefreshCw,
   RotateCcw,
-  Square,
   SquareSlash,
   XCircle
 } from 'lucide-react';
@@ -22,33 +20,36 @@ import type {
   EssentialQueueItemStatus,
   EssentialQueueState
 } from '@shared/types/essentials';
-import { AppListItemCard } from '@renderer/components/AppListItemCard';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  Toast
+} from '@renderer/components/ui';
+import { AppListItemCard, type AppBadgeTone } from '@renderer/components/AppListItemCard';
 
 interface EssentialsInstallerTabProps {
   onQueueFinished?: () => void;
 }
 
-const CATALOG_STATUS_META: Record<
-  EssentialCatalogStatus,
-  { label: string; color: string; bg: string }
-> = {
-  installed: { label: 'Instalado', color: 'var(--ok)', bg: 'rgba(52,211,153,0.14)' },
-  available: { label: 'Disponível', color: 'var(--accent)', bg: 'var(--accent-soft)' },
-  unavailable: { label: 'Pacote indisponível', color: 'var(--danger)', bg: 'rgba(244,63,94,0.14)' },
-  inconclusive: { label: 'Verificação inconclusiva', color: 'var(--warn)', bg: 'rgba(245,165,36,0.15)' }
+const CATALOG_STATUS_META: Record<EssentialCatalogStatus, { label: string; tone: AppBadgeTone }> = {
+  installed: { label: 'Instalado', tone: 'safe' },
+  available: { label: 'Disponível', tone: 'accent' },
+  unavailable: { label: 'Pacote indisponível', tone: 'danger' },
+  inconclusive: { label: 'Verificação inconclusiva', tone: 'moderate' }
 };
 
-const QUEUE_STATUS_META: Record<
-  EssentialQueueItemStatus,
-  { label: string; color: string }
-> = {
-  queued: { label: 'Na fila', color: 'var(--text-secondary)' },
-  installing: { label: 'Instalando', color: 'var(--accent)' },
-  installed: { label: 'Instalado', color: 'var(--ok)' },
-  'already-installed': { label: 'Já instalado', color: 'var(--ok)' },
-  failed: { label: 'Falhou', color: 'var(--danger)' },
-  inconclusive: { label: 'Resultado inconclusivo', color: 'var(--warn)' },
-  'not-started': { label: 'Não iniciado', color: 'var(--text-muted)' }
+const QUEUE_STATUS_META: Record<EssentialQueueItemStatus, { label: string; textClass: string }> = {
+  queued: { label: 'Na fila', textClass: 'text-[var(--text-secondary)]' },
+  installing: { label: 'Instalando', textClass: 'text-[var(--accent)]' },
+  installed: { label: 'Instalado', textClass: 'text-[var(--ok)]' },
+  'already-installed': { label: 'Já instalado', textClass: 'text-[var(--ok)]' },
+  failed: { label: 'Falhou', textClass: 'text-[var(--danger)]' },
+  inconclusive: { label: 'Resultado inconclusivo', textClass: 'text-[var(--warn)]' },
+  'not-started': { label: 'Não iniciado', textClass: 'text-[var(--text-muted)]' }
 };
 
 export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerTabProps) {
@@ -68,7 +69,6 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
     try {
       const rep = await window.coreshift.essentials.catalog();
       setCatalog(rep);
-      // Remove da seleção itens que passaram a estar instalados ou indisponíveis
       setSelected((prev) => {
         const next = new Set<EssentialAppId>();
         for (const id of prev) {
@@ -79,8 +79,8 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
         }
         return next;
       });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível consultar o catálogo de essenciais. Tente verificar novamente.');
     } finally {
       setLoadingCatalog(false);
     }
@@ -127,9 +127,7 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
   const selectAllAvailable = () => {
     if (!catalog || isRunning) return;
     setReviewing(false);
-    setSelected(
-      new Set(catalog.items.filter((i) => i.status === 'available').map((i) => i.id))
-    );
+    setSelected(new Set(catalog.items.filter((i) => i.status === 'available').map((i) => i.id)));
   };
 
   const clearSelection = () => {
@@ -149,8 +147,8 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
       wasRunningRef.current = nextState.running;
       setReviewing(false);
       setSelected(new Set());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível iniciar a fila de instalação. Verifique se há outra operação WinGet ativa.');
     } finally {
       setStarting(false);
     }
@@ -161,8 +159,8 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
     try {
       const nextState = await window.coreshift.essentials.stopAfterCurrent();
       setQueue(nextState);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível solicitar a parada da fila.');
     }
   };
 
@@ -181,71 +179,56 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
 
   return (
     <div className="space-y-4">
-      {/* Cabeçalho e ações */}
-      <div className="card p-4 flex items-center justify-between flex-wrap gap-3 text-xs">
-        <div className="space-y-0.5">
-          <div className="font-semibold text-sm flex items-center gap-2">
-            <Package className="w-4 h-4 text-[var(--accent)]" />
-            Instalar aplicativos essenciais via WinGet
-          </div>
-          <p className="text-[var(--text-secondary)]">
-            Prepare um PC recém-formatado instalando pacotes verificados da fonte oficial{' '}
-            <span className="mono-num">winget</span>. WinRAR, Google Chrome e VLC não aparecem nesta fila pois já são
-            instalados pelo autounattend (continuam no inventário normal).
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => void loadCatalog()}
-            disabled={loadingCatalog || isRunning}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-45"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingCatalog ? 'animate-spin' : ''}`} />
-            {loadingCatalog ? 'Verificando…' : 'Verificar status'}
-          </button>
-
-          <button
-            type="button"
-            onClick={selectAllAvailable}
-            disabled={!catalog?.wingetAvailable || isRunning}
-            className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-45"
-          >
-            Selecionar todos disponíveis
-          </button>
-
-          {selected.size > 0 && (
-            <button
-              type="button"
-              onClick={clearSelection}
+      <Panel
+        title="Instalar aplicativos essenciais via WinGet"
+        description="Prepare um PC recém-formatado instalando pacotes verificados da fonte oficial winget. WinRAR, Google Chrome e VLC não aparecem nesta fila pois já são instalados pelo autounattend."
+        actions={
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={loadingCatalog}
               disabled={isRunning}
-              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] cursor-pointer"
+              icon={<RefreshCw className={`w-3.5 h-3.5 ${loadingCatalog ? 'animate-spin' : ''}`} />}
+              onClick={() => void loadCatalog()}
             >
-              Limpar ({selected.size})
-            </button>
-          )}
+              {loadingCatalog ? 'Verificando…' : 'Verificar status'}
+            </Button>
 
-          <button
-            type="button"
-            disabled={selected.size === 0 || isRunning || !catalog?.wingetAvailable}
-            onClick={() => setReviewing(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-40"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            <Download className="w-3.5 h-3.5" />
-            Revisar e instalar ({selected.size})
-          </button>
-        </div>
-      </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!catalog?.wingetAvailable || isRunning}
+              onClick={selectAllAvailable}
+            >
+              Selecionar todos disponíveis
+            </Button>
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+            {selected.size > 0 && (
+              <Button size="sm" variant="secondary" disabled={isRunning} onClick={clearSelection}>
+                Limpar ({selected.size})
+              </Button>
+            )}
 
-      {/* Alerta quando WinGet está indisponível */}
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={selected.size === 0 || isRunning || !catalog?.wingetAvailable}
+              icon={<Download className="w-3.5 h-3.5" />}
+              onClick={() => setReviewing(true)}
+            >
+              Revisar e instalar ({selected.size})
+            </Button>
+          </div>
+        }
+      />
+
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
+
       {catalog && !catalog.wingetAvailable && (
-        <div className="card p-4 border-[var(--warn)]/60 space-y-2.5 text-xs">
+        <Panel className="border-[var(--warn)] space-y-2.5 text-[12.5px]">
           <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
             Instalador de Aplicativo (WinGet) não encontrado neste computador
           </div>
           <p className="text-[var(--text-secondary)]">
@@ -253,29 +236,27 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
             <strong>Instalador de Aplicativo</strong> pelo canal oficial da Microsoft Store. O inventário normal de
             aplicativos continua funcionando normalmente na outra aba.
           </p>
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<ExternalLink className="w-3.5 h-3.5" />}
             onClick={openOfficialWinGet}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium cursor-pointer"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
             Obter Instalador de Aplicativo (Microsoft)
-          </button>
-        </div>
+          </Button>
+        </Panel>
       )}
 
-      {/* Painel de revisão e confirmação explícita */}
       {reviewing && selectedItems.length > 0 && !isRunning && (
-        <div className="card p-4 border-[var(--accent-border)] space-y-3 text-xs">
-          <div className="font-semibold text-sm">Revisar seleção e confirmar instalação</div>
-          <div className="space-y-1.5">
+        <Panel
+          title="Revisar seleção e confirmar instalação"
+          className="border-[var(--accent-border)] space-y-3 text-[12.5px]"
+        >
+          <List ariaLabel="Aplicativos essenciais selecionados">
             {selectedItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-              >
+              <ListRow key={item.id} className="flex-wrap gap-3">
                 <div>
-                  <span className="font-semibold">{item.name}</span>{' '}
+                  <span className="font-semibold text-[var(--text-primary)]">{item.name}</span>{' '}
                   <span className="text-[var(--text-muted)]">({item.category})</span>
                   {item.status === 'inconclusive' && (
                     <div className="text-[11px] text-[var(--warn)] mt-0.5">
@@ -286,129 +267,114 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
                 <div className="text-[11px] mono-num text-[var(--text-secondary)] text-right">
                   {item.wingetId} • fonte: {item.source}
                 </div>
-              </div>
+              </ListRow>
             ))}
-          </div>
+          </List>
 
-          <div className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] space-y-1">
+          <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] space-y-1">
             <div className="font-medium text-[var(--text-primary)]">Antes de continuar:</div>
             <ul className="list-disc pl-4 space-y-0.5">
-              <li>Os pacotes serão instalados um por vez diretamente pela fonte oficial <span className="mono-num">winget</span>, preservando a verificação de integridade (SHA-256).</li>
-              <li>Podem aparecer avisos do Windows (Controle de Conta de Usuário / UAC), termos de licença do pacote ou janelas do próprio instalador.</li>
-              <li>Você pode solicitar <em>Parar após o aplicativo atual</em> a qualquer momento enquanto a fila estiver rodando.</li>
+              <li>
+                Os pacotes serão instalados um por vez diretamente pela fonte oficial{' '}
+                <span className="mono-num">winget</span>, preservando a verificação de integridade (SHA-256).
+              </li>
+              <li>
+                Podem aparecer avisos do Windows (Controle de Conta de Usuário / UAC), termos de licença do pacote ou
+                janelas do próprio instalador.
+              </li>
+              <li>
+                Você pode solicitar <em>Parar após o aplicativo atual</em> a qualquer momento enquanto a fila estiver
+                rodando.
+              </li>
             </ul>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={starting}
+            <Button
+              size="sm"
+              variant="primary"
+              loading={starting}
+              icon={<Download className="w-3.5 h-3.5" />}
               onClick={() => void handleConfirmStart()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
-              <Download className="w-3.5 h-3.5" />
               {starting ? 'Iniciando fila…' : `Confirmar e instalar (${selectedItems.length})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setReviewing(false)}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
-            >
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setReviewing(false)}>
               Cancelar
-            </button>
+            </Button>
           </div>
-        </div>
+        </Panel>
       )}
 
-      {/* Acompanhamento da fila (em andamento ou última execução) */}
       {queue && queue.items.length > 0 && (
-        <div className="card p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              {queue.running ? (
-                <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-[var(--ok)]" />
-              )}
-              <span className="font-semibold text-sm">
-                {queue.running ? 'Fila de instalação em andamento' : 'Resultado da última fila'}
-              </span>
-              {queue.stopAfterCurrent && queue.running && (
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--warn)] text-[11px]">
-                  Parando após o aplicativo atual
-                </span>
-              )}
-            </div>
-
+        <Panel
+          title={queue.running ? 'Fila de instalação em andamento' : 'Resultado da última fila'}
+          description={queue.stopAfterCurrent && queue.running ? 'Parando após o aplicativo atual.' : undefined}
+          actions={
             <div className="flex items-center gap-2">
               {queue.running && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="secondary"
                   disabled={queue.stopAfterCurrent}
+                  icon={<SquareSlash className="w-3.5 h-3.5 text-[var(--warn)]" />}
                   onClick={() => void handleStopAfterCurrent()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--warn)] text-[var(--warn)] cursor-pointer disabled:opacity-45"
                 >
-                  <SquareSlash className="w-3.5 h-3.5" />
                   Parar após o aplicativo atual
-                </button>
+                </Button>
               )}
               {!queue.running && failedItems.length > 0 && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<RotateCcw className="w-3.5 h-3.5" />}
                   onClick={handleSelectFailedForRetry}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
                   Selecionar itens que falharam ({failedItems.length})
-                </button>
+                </Button>
               )}
             </div>
-          </div>
-
-          <div className="space-y-2">
+          }
+          padded={false}
+        >
+          <List ariaLabel="Itens da fila de instalação" className="border-0">
             {queue.items.map((item) => {
               const meta = QUEUE_STATUS_META[item.status];
               return (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5"
-                >
+                <ListRow key={item.id} className="flex-col items-stretch gap-1.5 py-3 px-4">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
                       {item.status === 'installing' && (
-                        <Loader2 className="w-3.5 h-3.5 text-[var(--accent)] animate-spin shrink-0" />
+                        <Loader2 className="w-3.5 h-3.5 text-[var(--accent)] animate-spin shrink-0" aria-hidden="true" />
                       )}
                       {(item.status === 'installed' || item.status === 'already-installed') && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)] shrink-0" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)] shrink-0" aria-hidden="true" />
                       )}
                       {item.status === 'failed' && (
-                        <XCircle className="w-3.5 h-3.5 text-[var(--danger)] shrink-0" />
+                        <XCircle className="w-3.5 h-3.5 text-[var(--danger)] shrink-0" aria-hidden="true" />
                       )}
                       {item.status === 'inconclusive' && (
-                        <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)] shrink-0" />
+                        <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)] shrink-0" aria-hidden="true" />
                       )}
-                      <span className="font-semibold">{item.name}</span>
+                      <span className="font-semibold text-[12.5px]">{item.name}</span>
                       <span className="text-[11px] mono-num text-[var(--text-muted)]">
                         {item.wingetId} ({item.source})
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 text-[12.5px]">
                       {item.status === 'installing' && item.progressPct !== null && (
                         <span className="mono-num text-[11px] text-[var(--accent)]">{item.progressPct}%</span>
                       )}
-                      <span className="font-medium" style={{ color: meta.color }}>
-                        {meta.label}
-                      </span>
+                      <span className={`font-medium ${meta.textClass}`}>{meta.label}</span>
                     </div>
                   </div>
 
                   {item.status === 'installing' && item.progressPct !== null && (
-                    <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                       <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${item.progressPct}%`, backgroundColor: 'var(--accent)' }}
+                        className="h-full rounded-full bg-[var(--accent)]"
+                        style={{ width: `${item.progressPct}%` }}
                       />
                     </div>
                   )}
@@ -416,89 +382,88 @@ export function EssentialsInstallerTab({ onQueueFinished }: EssentialsInstallerT
                   {item.message && (
                     <div className="text-[11px] text-[var(--text-secondary)] selectable">{item.message}</div>
                   )}
-                </div>
+                </ListRow>
               );
             })}
-          </div>
-        </div>
+          </List>
+        </Panel>
       )}
 
-      {/* Catálogo de aplicativos essenciais */}
-      <div className="space-y-2">
-        {(catalog?.items ?? []).map((item) => {
-          const badge = CATALOG_STATUS_META[item.status];
-          const selectable = isItemSelectable(item);
-          const isSel = selectable && selected.has(item.id);
-          const versionLabel =
-            item.installedVersion && item.availableVersion && item.installedVersion !== item.availableVersion
-              ? `${item.installedVersion} → ${item.availableVersion}`
-              : item.installedVersion
-                ? `v${item.installedVersion}`
-                : item.availableVersion
-                  ? `v${item.availableVersion}`
-                  : 'Versão não informada';
-
-          return (
-            <AppListItemCard
-              key={item.id}
-              displayName={item.name}
-              packageName={item.wingetId}
-              packageType={item.source === 'msstore' ? 'Catálogo MS Store' : 'Catálogo WinGet'}
-              originLabel={
-                item.source === 'msstore'
-                  ? 'Oferta via Microsoft Store (WinGet)'
-                  : 'Oferta via repositório WinGet'
-              }
-              codeId={item.wingetId}
-              versionLabel={versionLabel}
-              highlighted={isSel}
-              muted={item.status === 'unavailable'}
-              badges={[
-                { label: item.category, color: 'var(--text-secondary)', bg: 'var(--bg-elevated)' },
-                { label: badge.label, color: badge.color, bg: badge.bg }
-              ]}
-              leading={
-                <button
-                  type="button"
-                  disabled={!selectable}
-                  aria-disabled={!selectable}
-                  aria-label={`Selecionar ${item.name}`}
-                  onClick={() => toggleItem(item)}
-                  className="text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed cs-focus-ring rounded"
-                  title={
-                    item.status === 'installed'
-                      ? 'Já instalado neste computador'
-                      : item.status === 'unavailable'
-                        ? 'Pacote indisponível no momento'
-                        : `Selecionar ${item.name}`
-                  }
-                >
-                  {isSel ? (
-                    <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                  ) : (
-                    <Square className="w-4 h-4" />
-                  )}
-                </button>
-              }
-              details={[
-                { label: 'Descrição', value: item.description },
-                { label: 'Publicador', value: item.publisher },
-                { label: 'ID WinGet (confirmado)', value: item.wingetId, mono: true, copyable: true },
-                {
-                  label: 'Fonte da oferta',
-                  value:
-                    item.source === 'msstore'
-                      ? 'Microsoft Store (catálogo fechado via WinGet)'
-                      : 'Repositório WinGet (catálogo fechado)'
-                },
-                { label: 'Versão instalada', value: item.installedVersion, mono: true },
-                { label: 'Versão no catálogo', value: item.availableVersion, mono: true },
-                { label: 'Detalhes da verificação', value: item.statusDetail }
-              ]}
+      <Panel padded={false}>
+        {(catalog?.items ?? []).length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              icon={<Package className="w-5 h-5" />}
+              title={loadingCatalog ? 'Verificando catálogo de essenciais…' : 'Nenhum pacote listado'}
+              description="Atualize o status para consultar a disponibilidade dos pacotes essenciais."
+              actionLabel={loadingCatalog ? undefined : 'Verificar status'}
+              onAction={loadingCatalog ? undefined : () => void loadCatalog()}
             />
-          );
-        })}
-      </div>
+          </div>
+        ) : (
+          <List ariaLabel="Catálogo de aplicativos essenciais" className="border-0">
+            {(catalog?.items ?? []).map((item) => {
+              const badge = CATALOG_STATUS_META[item.status];
+              const selectable = isItemSelectable(item);
+              const isSel = selectable && selected.has(item.id);
+              const versionLabel =
+                item.installedVersion && item.availableVersion && item.installedVersion !== item.availableVersion
+                  ? `${item.installedVersion} → ${item.availableVersion}`
+                  : item.installedVersion
+                    ? `v${item.installedVersion}`
+                    : item.availableVersion
+                      ? `v${item.availableVersion}`
+                      : 'Versão não informada';
+
+              return (
+                <AppListItemCard
+                  key={item.id}
+                  displayName={item.name}
+                  packageName={item.wingetId}
+                  packageType={item.source === 'msstore' ? 'Catálogo MS Store' : 'Catálogo WinGet'}
+                  originLabel={
+                    item.source === 'msstore'
+                      ? 'Oferta via Microsoft Store (WinGet)'
+                      : 'Oferta via repositório WinGet'
+                  }
+                  codeId={item.wingetId}
+                  versionLabel={versionLabel}
+                  highlighted={isSel}
+                  muted={item.status === 'unavailable'}
+                  badges={[
+                    { label: item.category, tone: 'neutral' },
+                    { label: badge.label, tone: badge.tone }
+                  ]}
+                  leading={
+                    <Checkbox
+                      label=""
+                      aria-label={`Selecionar ${item.name}`}
+                      disabled={!selectable}
+                      checked={isSel}
+                      onChange={() => toggleItem(item)}
+                    />
+                  }
+                  details={[
+                    { label: 'Descrição', value: item.description },
+                    { label: 'Publicador', value: item.publisher },
+                    { label: 'ID WinGet (confirmado)', value: item.wingetId, mono: true, copyable: true },
+                    {
+                      label: 'Fonte da oferta',
+                      value:
+                        item.source === 'msstore'
+                          ? 'Microsoft Store (catálogo fechado via WinGet)'
+                          : 'Repositório WinGet (catálogo fechado)'
+                    },
+                    { label: 'Versão instalada', value: item.installedVersion, mono: true },
+                    { label: 'Versão no catálogo', value: item.availableVersion, mono: true },
+                    { label: 'Detalhes da verificação', value: item.statusDetail }
+                  ]}
+                />
+              );
+            })}
+          </List>
+        )}
+      </Panel>
 
       {catalog?.wingetAvailable && (
         <div className="text-[11px] text-[var(--text-muted)] mono-num text-right">

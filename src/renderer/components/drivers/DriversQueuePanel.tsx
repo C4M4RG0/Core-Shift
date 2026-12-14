@@ -7,7 +7,17 @@ import {
   XCircle
 } from 'lucide-react';
 import type { DriverQueueState, ResolvedDriverDevice } from '@shared/types/drivers-center';
+import { Button, Checkbox, List, ListRow, Panel } from '@renderer/components/ui';
 import { QUEUE_STATUS_META } from './drivers-ui-constants';
+
+function tokenToTextClass(color: string): string {
+  if (color.includes('--ok')) return 'text-[var(--ok)]';
+  if (color.includes('--danger')) return 'text-[var(--danger)]';
+  if (color.includes('--warn')) return 'text-[var(--warn)]';
+  if (color.includes('--accent')) return 'text-[var(--accent)]';
+  if (color.includes('--text-muted')) return 'text-[var(--text-muted)]';
+  return 'text-[var(--text-secondary)]';
+}
 
 interface DriversReviewPanelProps {
   selectedPairs: ReadonlyArray<{ device: ResolvedDriverDevice; offer: ResolvedDriverDevice['offers'][number] }>;
@@ -29,56 +39,46 @@ export function DriversReviewPanel({
   onCancel
 }: DriversReviewPanelProps) {
   return (
-    <div className="card p-4 border-[var(--accent)] space-y-3 text-xs">
-      <div className="font-semibold text-sm">
-        Revisão da fila de drivers ({selectedPairs.length} item(ns))
-      </div>
-      <p className="text-[11px] text-[var(--text-secondary)]">
-        Cada pacote será baixado de domínio oficial, validado por assinatura digital/publicador (e SHA-256 quando publicado), terá o driver anterior exportado quando suportado e será executado um por vez.
-      </p>
-      <ul className="space-y-1 text-[11px]">
+    <Panel
+      title={`Revisão da fila de drivers (${selectedPairs.length} item(ns))`}
+      description="Cada pacote será baixado de domínio oficial, validado por assinatura digital/publicador (e SHA-256 quando publicado), terá o driver anterior exportado quando suportado e será executado um por vez."
+      className="border-[var(--accent-border)] space-y-3 text-[12.5px]"
+    >
+      <List ariaLabel="Drivers selecionados para instalação">
         {selectedPairs.map(({ device, offer }) => (
-          <li key={`${device.deviceId}::${offer.offerId}`} className="flex items-center justify-between gap-2 flex-wrap">
+          <ListRow key={`${device.deviceId}::${offer.offerId}`} className="flex-wrap gap-2 py-2 text-[11px]">
             <span>
               <strong>{device.displayName}</strong> — {offer.title} ({offer.sourceLabel})
             </span>
-            <span className="mono-num text-[var(--accent-text)]">
+            <span className="mono-num text-[var(--accent)]">
               {offer.currentVersion ?? 'Não instalado'} → {offer.proposedVersion ?? 'Oficial'}
               {offer.isNetworkDisruptive ? ' • Rede (queda temporária esperada)' : ''}
             </span>
-          </li>
+          </ListRow>
         ))}
-      </ul>
+      </List>
 
-      <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-        <input
-          type="checkbox"
-          checked={createRestorePoint}
-          onChange={(e) => onChangeRestorePoint(e.target.checked)}
-          className="accent-[var(--accent)]"
-        />
-        <span>Criar ponto de restauração do Windows antes de iniciar (quando permitido)</span>
-      </label>
+      <Checkbox
+        label="Criar ponto de restauração do Windows antes de iniciar (quando permitido)"
+        checked={createRestorePoint}
+        onChange={(e) => onChangeRestorePoint(e.target.checked)}
+      />
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          disabled={starting || isRunning}
+        <Button
+          size="sm"
+          variant="primary"
+          loading={starting}
+          disabled={isRunning}
           onClick={onConfirmStart}
-          className="px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
         >
-          {starting ? 'Iniciando...' : 'Confirmar e iniciar instalação'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-        >
+          {starting ? 'Iniciando…' : 'Confirmar e iniciar instalação'}
+        </Button>
+        <Button size="sm" variant="secondary" onClick={onCancel}>
           Voltar
-        </button>
+        </Button>
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -90,71 +90,68 @@ interface DriversQueuePanelProps {
 
 export function DriversQueuePanel({ queue, isRunning, onStopAfterCurrent }: DriversQueuePanelProps) {
   return (
-    <div className="card p-4 space-y-3 text-xs">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2 font-semibold">
-          {isRunning ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
-          ) : (
-            <ShieldCheck className="w-4 h-4 text-[var(--ok)]" />
-          )}
-          <span>{isRunning ? 'Fila de drivers em andamento' : 'Última fila de drivers concluída'}</span>
-        </div>
-        {isRunning && !queue.stopAfterCurrent && (
-          <button
-            type="button"
-            onClick={onStopAfterCurrent}
-            className="px-3 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] bg-[var(--bg-elevated)] cursor-pointer"
-          >
+    <Panel
+      title={isRunning ? 'Fila de drivers em andamento' : 'Última fila de drivers concluída'}
+      description={queue.restorePointMessage ?? undefined}
+      actions={
+        isRunning && !queue.stopAfterCurrent ? (
+          <Button size="sm" variant="secondary" onClick={onStopAfterCurrent}>
             Parar após o item atual
-          </button>
-        )}
-      </div>
-
-      {queue.restorePointMessage && (
-        <div className="text-[11px] text-[var(--text-secondary)]">{queue.restorePointMessage}</div>
-      )}
-
-      <div className="space-y-1.5">
+          </Button>
+        ) : undefined
+      }
+      padded={false}
+    >
+      <List ariaLabel="Fila de instalação de drivers" className="border-0">
         {queue.items.map((item) => {
           const meta = QUEUE_STATUS_META[item.status];
           return (
-            <div
-              key={`${item.deviceId}::${item.offerId}`}
-              className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+            <ListRow key={`${item.deviceId}::${item.offerId}`} className="flex-col items-stretch gap-1 py-2.5 px-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap text-[12.5px]">
                 <div className="flex items-center gap-2">
-                  {item.status === 'installed' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" />}
-                  {item.status === 'failed' && <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" />}
+                  {item.status === 'installed' && (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" aria-hidden="true" />
+                  )}
+                  {item.status === 'failed' && (
+                    <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" aria-hidden="true" />
+                  )}
                   {(item.status === 'kept-by-windows' ||
                     item.status === 'reboot-required' ||
-                    item.status === 'inconclusive') && <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)]" />}
-                  <span className="font-semibold">{item.deviceName}</span>
+                    item.status === 'inconclusive') && (
+                    <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)]" aria-hidden="true" />
+                  )}
+                  {isRunning && item.status === 'installing' && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" aria-hidden="true" />
+                  )}
+                  {!isRunning && item.status === 'queued' && (
+                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                  )}
+                  <span className="font-semibold text-[var(--text-primary)]">{item.deviceName}</span>
                   <span className="text-[11px] text-[var(--text-muted)]">{item.offerTitle}</span>
                 </div>
-                <span className="font-medium" style={{ color: meta.color }}>
-                  {meta.label}
-                </span>
+                <span className={`font-medium ${tokenToTextClass(meta.color)}`}>{meta.label}</span>
               </div>
               {item.backupDetail && (
                 <div className="text-[11px] text-[var(--text-muted)]">Recuperação: {item.backupDetail}</div>
               )}
               {item.message && <div className="text-[11px] text-[var(--text-secondary)]">{item.message}</div>}
               {item.fallbackManualUrl && (
-                <button
-                  type="button"
-                  onClick={() => void window.coreshift.app.openExternal(item.fallbackManualUrl!)}
-                  className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-text)] hover:underline cursor-pointer"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  Abrir página oficial para consulta manual
-                </button>
+                <div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<ExternalLink className="w-3 h-3" />}
+                    onClick={() => void window.coreshift.app.openExternal(item.fallbackManualUrl!)}
+                    className="h-6 px-1.5 text-[11px] text-[var(--accent)]"
+                  >
+                    Abrir página oficial para consulta manual
+                  </Button>
+                </div>
               )}
-            </div>
+            </ListRow>
           );
         })}
-      </div>
-    </div>
+      </List>
+    </Panel>
   );
 }

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { Button, Panel } from '@renderer/components/ui';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -35,37 +36,41 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="max-w-lg mx-auto my-12 card p-6 space-y-4">
-          <div className="flex items-center gap-2 text-[var(--danger)] font-semibold text-sm">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            Falha ao exibir esta tela
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            O módulo atual encontrou um erro inesperado, mas o CoreShift continua funcionando normalmente.
-          </p>
-          <pre className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] overflow-x-auto mono-num">
-            {this.state.message}
-          </pre>
-          <div className="flex items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => this.setState({ hasError: false, message: '' })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Tentar novamente
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                this.setState({ hasError: false, message: '' });
-                this.props.onGoHome();
-              }}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-            >
-              Voltar à Visão geral
-            </button>
-          </div>
+        <div className="max-w-lg mx-auto my-12">
+          <Panel>
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 text-[var(--danger)] font-semibold text-sm">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Falha ao exibir esta tela
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                O módulo atual encontrou um erro inesperado, mas o CoreShift continua funcionando normalmente.
+              </p>
+              <pre className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] overflow-x-auto mono-num">
+                {this.state.message}
+              </pre>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<RotateCcw className="w-3.5 h-3.5" />}
+                  onClick={() => this.setState({ hasError: false, message: '' })}
+                >
+                  Tentar novamente
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    this.setState({ hasError: false, message: '' });
+                    this.props.onGoHome();
+                  }}
+                >
+                  Voltar à Visão geral
+                </Button>
+              </div>
+            </div>
+          </Panel>
         </div>
       );
     }

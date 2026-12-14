@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
-  CheckSquare,
   Info,
   Loader2,
+  Package,
   RefreshCw,
   ShieldAlert,
   Sparkles,
-  Square,
   SquareSlash,
   StopCircle,
   Trash2,
@@ -22,7 +21,18 @@ import type {
   DebloatQueueState,
   DebloatScope
 } from '@shared/types/management';
-import { AppListItemCard, type AppCardBadge } from './AppListItemCard';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  Select,
+  TextField,
+  Toast
+} from '@renderer/components/ui';
+import { AppListItemCard, type AppBadgeTone, type AppCardBadge } from './AppListItemCard';
 import { textOrUnavailable } from '@renderer/lib/format';
 
 const SCOPE_LABELS: Record<DebloatScope, string> = {
@@ -44,21 +54,21 @@ const CATEGORY_LABELS: Record<DebloatCategory, string> = {
   other: 'Outros instalados'
 };
 
-const STATUS_META: Record<DebloatItemStatus, { label: string; color: string; bg?: string }> = {
-  present: { label: 'Presente', color: 'var(--ok)', bg: 'rgba(52,211,153,0.14)' },
-  protected: { label: 'Protegido', color: 'var(--accent)', bg: 'var(--accent-soft)' },
-  absent: { label: 'Ausente', color: 'var(--text-muted)', bg: 'var(--bg-elevated)' },
-  'requires-admin': { label: 'Requer Admin', color: 'var(--warn)', bg: 'rgba(245,165,36,0.14)' },
-  deprecated: { label: 'Descontinuado', color: 'var(--text-muted)', bg: 'var(--bg-elevated)' }
+const STATUS_META: Record<DebloatItemStatus, { label: string; tone: AppBadgeTone }> = {
+  present: { label: 'Presente', tone: 'safe' },
+  protected: { label: 'Protegido', tone: 'accent' },
+  absent: { label: 'Ausente', tone: 'neutral' },
+  'requires-admin': { label: 'Requer Admin', tone: 'moderate' },
+  deprecated: { label: 'Descontinuado', tone: 'neutral' }
 };
 
-const QUEUE_STATUS_META: Record<DebloatBatchItemStatus, { label: string; color: string }> = {
-  queued: { label: 'Na fila', color: 'var(--text-secondary)' },
-  removing: { label: 'Removendo…', color: 'var(--accent)' },
-  removed: { label: 'Removido', color: 'var(--ok)' },
-  'blocked-protected': { label: 'Bloqueado (protegido)', color: 'var(--accent)' },
-  failed: { label: 'Falhou', color: 'var(--danger)' },
-  'not-started': { label: 'Não iniciado', color: 'var(--text-muted)' }
+const QUEUE_STATUS_META: Record<DebloatBatchItemStatus, { label: string; textClass: string }> = {
+  queued: { label: 'Na fila', textClass: 'text-[var(--text-secondary)]' },
+  removing: { label: 'Removendo…', textClass: 'text-[var(--accent)]' },
+  removed: { label: 'Removido', textClass: 'text-[var(--ok)]' },
+  'blocked-protected': { label: 'Bloqueado (protegido)', textClass: 'text-[var(--accent)]' },
+  failed: { label: 'Falhou', textClass: 'text-[var(--danger)]' },
+  'not-started': { label: 'Não iniciado', textClass: 'text-[var(--text-muted)]' }
 };
 
 export function DebloatInventoryView() {
@@ -87,8 +97,8 @@ export function DebloatInventoryView() {
       setReport(rep);
       const validIds = new Set(rep.items.filter((i) => i.removableNow).map((i) => i.id));
       setSelectedIds((prev) => new Set(Array.from(prev).filter((id) => validIds.has(id))));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível consultar o inventário de debloat. Tente atualizar novamente.');
     } finally {
       setLoading(false);
     }
@@ -195,8 +205,8 @@ export function DebloatInventoryView() {
       const st = await window.coreshift.management.startDebloatBatch(targets);
       setQueue(st);
       setReviewingBatch(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível iniciar a fila de remoção seletiva. Tente novamente.');
     } finally {
       setStartingBatch(false);
     }
@@ -206,8 +216,8 @@ export function DebloatInventoryView() {
     try {
       const st = await window.coreshift.management.stopDebloatBatchAfterCurrent();
       setQueue(st);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível solicitar a parada da fila.');
     }
   };
 
@@ -225,8 +235,8 @@ export function DebloatInventoryView() {
       );
       setConfirmItem(null);
       await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível remover o pacote selecionado. Feche o aplicativo e tente novamente.');
     }
   };
 
@@ -257,20 +267,51 @@ export function DebloatInventoryView() {
       );
       setConfirmElevated(null);
       await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível concluir a remoção elevada. Verifique as permissões de administrador.');
     } finally {
       setRemovingElevated(false);
     }
   };
 
+  const statusOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todos os estados' },
+      { value: 'present', label: `Presentes (${report?.counts.present ?? 0})` },
+      { value: 'protected', label: `Protegidos (${report?.counts.protected ?? 0})` },
+      { value: 'absent', label: `Ausentes (${report?.counts.absent ?? 0})` },
+      { value: 'requires-admin', label: `Requer Admin (${report?.counts.requiresAdmin ?? 0})` },
+      { value: 'deprecated', label: `Descontinuados (${report?.counts.deprecated ?? 0})` }
+    ],
+    [report]
+  );
+
+  const scopeOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todos os escopos' },
+      { value: 'appx-user', label: `Appx usuário (${report?.counts.byScope['appx-user'] ?? 0})` },
+      { value: 'appx-provisioned', label: `Provisionados (${report?.counts.byScope['appx-provisioned'] ?? 0})` },
+      { value: 'win32', label: `Win32 rastreados (${report?.counts.byScope.win32 ?? 0})` },
+      { value: 'optional-feature', label: `Recursos opcionais (${report?.counts.byScope['optional-feature'] ?? 0})` },
+      { value: 'capability', label: `Capabilities (${report?.counts.byScope.capability ?? 0})` }
+    ],
+    [report]
+  );
+
+  const categoryOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todas as categorias' },
+      ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))
+    ],
+    []
+  );
+
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto">
-      {/* Cabeçalho informativo e presets revisáveis */}
-      <div className="card p-3.5 text-xs space-y-2.5">
+      <Panel className="text-[12.5px] space-y-2.5">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <Info className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
             <span className="font-semibold text-[var(--text-primary)]">
               Debloat seletivo — Apps opcionais do usuário atual e inventário por escopo
             </span>
@@ -292,257 +333,207 @@ export function DebloatInventoryView() {
           )}
         </div>
 
-        {/* Barra de presets revisáveis e ação em lote */}
-        <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-[var(--border-subtle)]">
+        <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={Boolean(queue?.running) || loading}
+              icon={<Sparkles className="w-3.5 h-3.5" />}
               onClick={applyPromotionalPreset}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[var(--text-primary)] cursor-pointer disabled:opacity-40"
-              title="Apenas seleciona apps promocionais opcionais do usuário atual para revisão; não executa automaticamente"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Preset: Apps promocionais ({promotionalCandidates.length})
-            </button>
+              Selecionar apps promocionais ({promotionalCandidates.length})
+            </Button>
 
             {selectedItems.length > 0 && (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="secondary"
                 disabled={Boolean(queue?.running)}
+                icon={<SquareSlash className="w-3.5 h-3.5" />}
                 onClick={clearSelection}
-                className="cs-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer disabled:opacity-40"
               >
-                <SquareSlash className="w-3.5 h-3.5" />
                 Limpar seleção
-              </button>
+              </Button>
             )}
           </div>
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant={selectedItems.length > 0 ? 'danger' : 'secondary'}
             disabled={selectedItems.length === 0 || Boolean(queue?.running)}
+            icon={<Trash2 className="w-3.5 h-3.5" />}
             onClick={() => setReviewingBatch((v) => !v)}
-            className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{
-              backgroundColor: selectedItems.length > 0 ? 'var(--danger)' : 'var(--bg-elevated)',
-              color: selectedItems.length > 0 ? '#ffffff' : 'var(--text-muted)'
-            }}
           >
-            <Trash2 className="w-3.5 h-3.5" />
             Revisar remoção ({selectedItems.length})
-          </button>
+          </Button>
         </div>
 
         {report && !report.isAdmin && report.accessNotes.length > 0 && (
-          <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--warn)]/40 text-[11px] text-[var(--text-secondary)]">
-            <ShieldAlert className="w-3.5 h-3.5 text-[var(--warn)] shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)] text-[11px] text-[var(--text-secondary)]">
+            <ShieldAlert className="w-3.5 h-3.5 text-[var(--warn)] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               Executando como usuário comum: pacotes Appx do usuário atual foram lidos normalmente. Para consultar
               pacotes provisionados, Recursos Opcionais e Capabilities, execute o CoreShift como Administrador.
             </span>
           </div>
         )}
-      </div>
+      </Panel>
 
-      {/* Prévia obrigatória antes de confirmar remoção seletiva */}
       {reviewingBatch && selectedItems.length > 0 && (
-        <div className="card p-4 border-[var(--warn)]/60 space-y-3 text-xs">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <div className="font-semibold text-sm text-[var(--warn)]">
-                Prévia de remoção seletiva ({selectedItems.length} pacote(s) do usuário atual)
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                Efeito: remove cada pacote Appx/MSIX apenas do usuário atual (sem elevação e sem reinício). Remoções de
-                software não são revertidas por snapshot de Registro; confira o método oficial de reinstalação abaixo.
-              </p>
-            </div>
+        <Panel
+          title={`Prévia de remoção seletiva (${selectedItems.length} pacote(s) do usuário atual)`}
+          description="Efeito: remove cada pacote Appx/MSIX apenas do usuário atual (sem elevação e sem reinício). Remoções de software não são revertidas por snapshot de Registro; confira o método oficial de reinstalação abaixo."
+          actions={
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={startingBatch}
+              <Button
+                size="sm"
+                variant="danger"
+                loading={startingBatch}
+                icon={<Trash2 className="w-3.5 h-3.5" />}
                 onClick={() => void handleStartBatch()}
-                className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer disabled:opacity-50"
               >
-                {startingBatch ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                 Confirmar remoção ({selectedItems.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setReviewingBatch(false)}
-                className="cs-focus-ring px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
-              >
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setReviewingBatch(false)}>
                 Cancelar
-              </button>
+              </Button>
             </div>
-          </div>
-
-          <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-            {selectedItems.map((item) => (
-              <div
-                key={item.id}
-                className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-semibold text-[var(--text-primary)]">{item.displayName}</span>
-                  <span className="text-[10.5px] mono-num text-[var(--text-muted)]">{item.systemIdentifier}</span>
-                </div>
-                {item.packageFullName && (
-                  <div className="text-[10.5px] mono-num text-[var(--text-muted)] break-all">
-                    Identidade exata: {item.packageFullName}
+          }
+          className="border-[var(--warn)]"
+          padded={false}
+        >
+          <div className="max-h-72 overflow-y-auto">
+            <List ariaLabel="Pacotes selecionados para remoção" className="border-0">
+              {selectedItems.map((item) => (
+                <ListRow key={item.id} className="flex-col items-stretch gap-1 py-2.5 px-4 text-[12.5px]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-semibold text-[var(--text-primary)]">{item.displayName}</span>
+                    <span className="text-[11px] mono-num text-[var(--text-muted)]">{item.systemIdentifier}</span>
                   </div>
-                )}
-                {item.dependenciesNote && (
-                  <div className="text-[11px] text-[var(--warn)]">Atenção: {item.dependenciesNote}</div>
-                )}
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  Reinstalação: {item.reinstallGuide ?? 'Consulte a Microsoft Store ou o fornecedor oficial.'}
-                </div>
-              </div>
-            ))}
+                  {item.packageFullName && (
+                    <div className="text-[11px] mono-num text-[var(--text-muted)] break-all">
+                      Identidade exata: {item.packageFullName}
+                    </div>
+                  )}
+                  {item.dependenciesNote && (
+                    <div className="text-[11px] text-[var(--warn)]">Atenção: {item.dependenciesNote}</div>
+                  )}
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    Reinstalação: {item.reinstallGuide ?? 'Consulte a Microsoft Store ou o fornecedor oficial.'}
+                  </div>
+                </ListRow>
+              ))}
+            </List>
           </div>
-        </div>
+        </Panel>
       )}
 
-      {/* Relatório ao vivo da fila sequencial */}
       {queue && queue.items.length > 0 && (
-        <div className="card p-3.5 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2 font-semibold">
-              {queue.running ? (
-                <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-[var(--ok)]" />
-              )}
-              <span>
-                {queue.running
-                  ? queue.stopAfterCurrent
-                    ? 'Parando após o pacote atual…'
-                    : 'Executando remoção seletiva em sequência…'
-                  : 'Relatório da última remoção seletiva'}
-              </span>
-            </div>
-
-            {queue.running && !queue.stopAfterCurrent && (
-              <button
-                type="button"
+        <Panel
+          title={
+            queue.running
+              ? queue.stopAfterCurrent
+                ? 'Parando após o pacote atual…'
+                : 'Executando remoção seletiva em sequência…'
+              : 'Relatório da última remoção seletiva'
+          }
+          actions={
+            queue.running && !queue.stopAfterCurrent ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<StopCircle className="w-3.5 h-3.5 text-[var(--warn)]" />}
                 onClick={() => void handleStopAfterCurrent()}
-                className="cs-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--warn)] text-[var(--warn)] cursor-pointer"
               >
-                <StopCircle className="w-3.5 h-3.5" />
                 Parar após o item atual
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
+              </Button>
+            ) : undefined
+          }
+          padded={false}
+        >
+          <List ariaLabel="Fila de remoção seletiva" className="border-0">
             {queue.items.map((qi) => {
               const meta = QUEUE_STATUS_META[qi.status];
               return (
-                <div
-                  key={qi.packageFullName}
-                  className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-start justify-between gap-3 flex-wrap"
-                >
+                <ListRow key={qi.packageFullName} className="items-start flex-wrap gap-3 py-2.5 px-4">
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      {qi.status === 'removed' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)] shrink-0" />}
-                      {qi.status === 'failed' && <XCircle className="w-3.5 h-3.5 text-[var(--danger)] shrink-0" />}
-                      {qi.status === 'removing' && (
-                        <Loader2 className="w-3.5 h-3.5 text-[var(--accent)] animate-spin shrink-0" />
+                      {qi.status === 'removed' && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)] shrink-0" aria-hidden="true" />
                       )}
-                      <span className="font-medium text-[var(--text-primary)]">{qi.displayName}</span>
-                      <span className="text-[10.5px] mono-num text-[var(--text-muted)]">{qi.name}</span>
+                      {qi.status === 'failed' && (
+                        <XCircle className="w-3.5 h-3.5 text-[var(--danger)] shrink-0" aria-hidden="true" />
+                      )}
+                      {qi.status === 'removing' && (
+                        <Loader2 className="w-3.5 h-3.5 text-[var(--accent)] animate-spin shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="font-medium text-[12.5px] text-[var(--text-primary)]">{qi.displayName}</span>
+                      <span className="text-[11px] mono-num text-[var(--text-muted)]">{qi.name}</span>
                     </div>
                     {qi.message && <div className="text-[11px] text-[var(--text-secondary)]">{qi.message}</div>}
                     {qi.status === 'removed' && qi.reinstallGuide && (
                       <div className="text-[11px] text-[var(--text-muted)]">Reinstalação: {qi.reinstallGuide}</div>
                     )}
                   </div>
-                  <span className="text-[11px] font-medium shrink-0" style={{ color: meta.color }}>
-                    {meta.label}
-                  </span>
-                </div>
+                  <span className={`text-[11px] font-medium shrink-0 ${meta.textClass}`}>{meta.label}</span>
+                </ListRow>
               );
             })}
-          </div>
-        </div>
+          </List>
+        </Panel>
       )}
 
-      {/* Filtros */}
-      <div className="card p-3.5 flex items-center justify-between flex-wrap gap-2.5 text-xs">
-        <div className="flex items-center gap-2 flex-wrap">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar nome, pacote, recurso ou publicador…"
-            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)] w-64"
-          />
+      <Panel>
+        <div className="flex items-end justify-between flex-wrap gap-2.5">
+          <div className="flex items-end gap-2 flex-wrap">
+            <TextField
+              label="Buscar"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nome, pacote, recurso ou publicador…"
+              className="w-64"
+            />
+            <Select
+              label="Estado"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | DebloatItemStatus)}
+              options={statusOptions}
+            />
+            <Select
+              label="Escopo"
+              value={scopeFilter}
+              onChange={(e) => setScopeFilter(e.target.value as 'all' | DebloatScope)}
+              options={scopeOptions}
+            />
+            <Select
+              label="Categoria"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as 'all' | DebloatCategory)}
+              options={categoryOptions}
+            />
+            <span className="text-[12.5px] text-[var(--text-muted)] mono-num pb-1.5">
+              {filtered.length} itens
+            </span>
+          </div>
 
-          <select
-            aria-label="Filtrar por estado"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | DebloatItemStatus)}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={loading}
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            onClick={() => void load()}
           >
-            <option value="all">Todos os estados</option>
-            <option value="present">Presentes ({report?.counts.present ?? 0})</option>
-            <option value="protected">Protegidos ({report?.counts.protected ?? 0})</option>
-            <option value="absent">Ausentes ({report?.counts.absent ?? 0})</option>
-            <option value="requires-admin">Requer Admin ({report?.counts.requiresAdmin ?? 0})</option>
-            <option value="deprecated">Descontinuados ({report?.counts.deprecated ?? 0})</option>
-          </select>
-
-          <select
-            aria-label="Filtrar por escopo"
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value as 'all' | DebloatScope)}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-          >
-            <option value="all">Todos os escopos</option>
-            <option value="appx-user">Appx usuário ({report?.counts.byScope['appx-user'] ?? 0})</option>
-            <option value="appx-provisioned">Provisionados ({report?.counts.byScope['appx-provisioned'] ?? 0})</option>
-            <option value="win32">Win32 rastreados ({report?.counts.byScope.win32 ?? 0})</option>
-            <option value="optional-feature">Recursos opcionais ({report?.counts.byScope['optional-feature'] ?? 0})</option>
-            <option value="capability">Capabilities ({report?.counts.byScope.capability ?? 0})</option>
-          </select>
-
-          <select
-            aria-label="Filtrar por categoria"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as 'all' | DebloatCategory)}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-          >
-            <option value="all">Todas as categorias</option>
-            <option value="apps-utilities">Apps e utilitários</option>
-            <option value="games-media">Jogos e mídia</option>
-            <option value="productivity-sync">Produtividade e sincronização</option>
-            <option value="optional-features">Recursos opcionais</option>
-            <option value="accessibility-tools">Acessibilidade e ferramentas</option>
-            <option value="system-protected">Sistema e protegidos</option>
-            <option value="other">Outros instalados</option>
-          </select>
-
-          <span className="text-[var(--text-muted)] mono-num">{filtered.length} itens</span>
+            Atualizar inventário
+          </Button>
         </div>
+      </Panel>
 
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Atualizar
-        </button>
-      </div>
-
-      {message && <div className="card p-3 text-xs text-[var(--ok)] selectable">{message}</div>}
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+      {message && <Toast tone="safe" message={message} onDismiss={() => setMessage(null)} />}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
 
       {confirmItem && (
-        <div className="card p-3.5 border-[var(--warn)]/60 space-y-2 text-xs">
+        <Panel className="border-[var(--warn)] space-y-2 text-[12.5px]">
           <div className="font-semibold text-[var(--warn)]">
             Confirmar remoção do pacote (usuário atual): {confirmItem.displayName}
           </div>
@@ -557,26 +548,18 @@ export function DebloatInventoryView() {
             <div className="text-[var(--text-secondary)]">Reinstalação: {confirmItem.reinstallGuide}</div>
           )}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleRemoveSingle()}
-              className="cs-focus-ring px-3 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer"
-            >
+            <Button size="sm" variant="danger" onClick={() => void handleRemoveSingle()}>
               Confirmar remoção
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmItem(null)}
-              className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
-            >
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setConfirmItem(null)}>
               Cancelar
-            </button>
+            </Button>
           </div>
-        </div>
+        </Panel>
       )}
 
       {confirmElevated && (
-        <div className="card p-3.5 border-[var(--danger)]/60 space-y-2 text-xs">
+        <Panel className="border-[var(--danger)] space-y-2 text-[12.5px]">
           <div className="font-semibold text-[var(--danger)]">
             Confirmar operação elevada (Administrador — DISM): {confirmElevated.displayName}
           </div>
@@ -592,109 +575,125 @@ export function DebloatInventoryView() {
             {confirmElevated.reinstallGuide ? ` Restauração: ${confirmElevated.reinstallGuide}` : ''}
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={removingElevated}
+            <Button
+              size="sm"
+              variant="danger"
+              loading={removingElevated}
               onClick={() => void handleRemoveElevated()}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--danger)] text-white font-medium cursor-pointer disabled:opacity-50"
             >
-              {removingElevated && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               Confirmar remoção elevada
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={removingElevated}
               onClick={() => setConfirmElevated(null)}
-              className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
             >
               Cancelar
-            </button>
+            </Button>
           </div>
-        </div>
+        </Panel>
       )}
 
-      <div className="space-y-2">
-        {filtered.slice(0, 250).map((item) => {
-          const st = STATUS_META[item.status];
-          const isSelected = item.removableNow && selectedIds.has(item.id);
-          const badges: AppCardBadge[] = [
-            { label: st.label, color: st.color, bg: st.bg },
-            { label: CATEGORY_LABELS[item.category], color: 'var(--text-secondary)' },
-            ...(item.requiresIndividualAction && !item.protected
-              ? [{ label: 'Ação individual', color: 'var(--warn)' }]
-              : [])
-          ];
-
-          return (
-            <AppListItemCard
-              key={item.id}
-              iconAppId={item.iconAppId}
-              hasIconCandidate={item.hasIconCandidate}
-              displayName={item.displayName}
-              packageName={item.systemIdentifier}
-              packageType={SCOPE_LABELS[item.scope]}
-              originLabel={item.installOrigin}
-              codeId={item.packageFamilyName ?? item.packageFullName ?? item.systemIdentifier}
-              versionLabel={textOrUnavailable(item.version)}
-              highlighted={isSelected}
-              muted={item.status === 'absent' || item.status === 'deprecated'}
-              badges={badges}
-              leading={
-                item.removableNow ? (
-                  <button
-                    type="button"
-                    disabled={Boolean(queue?.running)}
-                    aria-label={`Selecionar ${item.displayName} para remoção`}
-                    onClick={() => toggleSelect(item)}
-                    className="cs-focus-ring rounded text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-40"
-                  >
-                    {isSelected ? (
-                      <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                    ) : (
-                      <Square className="w-4 h-4" />
-                    )}
-                  </button>
-                ) : undefined
-              }
-              details={[
-                { label: 'Escopo', value: SCOPE_LABELS[item.scope] },
-                { label: 'Publicador', value: item.publisher ?? 'Não identificado' },
-                { label: 'Certificado do publicador', value: item.publisherCertificate, mono: true, copyable: true },
-                { label: 'Identidade completa', value: item.packageFullName, mono: true, copyable: true },
-                { label: 'PackageFamilyName', value: item.packageFamilyName, mono: true, copyable: true },
-                { label: 'Proteção', value: item.protectedReason },
-                { label: 'Dependências / cuidados', value: item.dependenciesNote },
-                { label: 'Alternativa recomendada', value: item.alternativeAction },
-                { label: 'Situação atual', value: item.statusDetail },
-                { label: 'Reinstalação', value: item.reinstallGuide }
-              ]}
-              actions={
-                item.removableNow ? (
-                  <button
-                    type="button"
-                    disabled={Boolean(queue?.running)}
-                    onClick={() => setConfirmItem(item)}
-                    className="cs-focus-ring inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:text-[var(--danger)] hover:border-[var(--danger)] cursor-pointer shrink-0 disabled:opacity-40"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Remover pacote
-                  </button>
-                ) : item.elevatedRemovable ? (
-                  <button
-                    type="button"
-                    disabled={Boolean(queue?.running) || removingElevated}
-                    onClick={() => setConfirmElevated(item)}
-                    className="cs-focus-ring inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--warn)]/50 bg-[var(--bg-elevated)] text-[var(--warn)] hover:text-[var(--danger)] hover:border-[var(--danger)] cursor-pointer shrink-0 disabled:opacity-40"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Remover (Admin)
-                  </button>
-                ) : undefined
+      <Panel padded={false}>
+        {filtered.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              icon={<Package className="w-5 h-5" />}
+              title={loading ? 'Consultando inventário de debloat…' : 'Nenhum item encontrado para os filtros ativos'}
+              description="Limpe os filtros para visualizar todos os pacotes e recursos detectados."
+              actionLabel={loading ? undefined : 'Limpar filtros'}
+              onAction={
+                loading
+                  ? undefined
+                  : () => {
+                      setSearch('');
+                      setCategoryFilter('all');
+                      setScopeFilter('all');
+                      setStatusFilter('all');
+                    }
               }
             />
-          );
-        })}
-      </div>
+          </div>
+        ) : (
+          <List ariaLabel="Itens de debloat" className="border-0">
+            {filtered.slice(0, 250).map((item) => {
+              const st = STATUS_META[item.status];
+              const isSelected = item.removableNow && selectedIds.has(item.id);
+              const badges: AppCardBadge[] = [
+                { label: st.label, tone: st.tone },
+                { label: CATEGORY_LABELS[item.category], tone: 'neutral' },
+                ...(item.requiresIndividualAction && !item.protected
+                  ? [{ label: 'Ação individual', tone: 'moderate' as const }]
+                  : [])
+              ];
+
+              return (
+                <AppListItemCard
+                  key={item.id}
+                  iconAppId={item.iconAppId}
+                  hasIconCandidate={item.hasIconCandidate}
+                  displayName={item.displayName}
+                  packageName={item.systemIdentifier}
+                  packageType={SCOPE_LABELS[item.scope]}
+                  originLabel={item.installOrigin}
+                  codeId={item.packageFamilyName ?? item.packageFullName ?? item.systemIdentifier}
+                  versionLabel={textOrUnavailable(item.version)}
+                  highlighted={isSelected}
+                  muted={item.status === 'absent' || item.status === 'deprecated'}
+                  badges={badges}
+                  leading={
+                    item.removableNow ? (
+                      <Checkbox
+                        label=""
+                        aria-label={`Selecionar ${item.displayName} para remoção`}
+                        disabled={Boolean(queue?.running)}
+                        checked={isSelected}
+                        onChange={() => toggleSelect(item)}
+                      />
+                    ) : undefined
+                  }
+                  details={[
+                    { label: 'Escopo', value: SCOPE_LABELS[item.scope] },
+                    { label: 'Publicador', value: item.publisher ?? 'Não identificado' },
+                    { label: 'Certificado do publicador', value: item.publisherCertificate, mono: true, copyable: true },
+                    { label: 'Identidade completa', value: item.packageFullName, mono: true, copyable: true },
+                    { label: 'PackageFamilyName', value: item.packageFamilyName, mono: true, copyable: true },
+                    { label: 'Proteção', value: item.protectedReason },
+                    { label: 'Dependências / cuidados', value: item.dependenciesNote },
+                    { label: 'Alternativa recomendada', value: item.alternativeAction },
+                    { label: 'Situação atual', value: item.statusDetail },
+                    { label: 'Reinstalação', value: item.reinstallGuide }
+                  ]}
+                  actions={
+                    item.removableNow ? (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={Boolean(queue?.running)}
+                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                        onClick={() => setConfirmItem(item)}
+                      >
+                        Remover pacote
+                      </Button>
+                    ) : item.elevatedRemovable ? (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={Boolean(queue?.running) || removingElevated}
+                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                        onClick={() => setConfirmElevated(item)}
+                      >
+                        Remover (Admin)
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </List>
+        )}
+      </Panel>
     </div>
   );
 }

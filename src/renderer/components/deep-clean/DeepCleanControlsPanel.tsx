@@ -20,8 +20,15 @@ import type {
   DeepCleanVolumeInfo,
   ExternalCatalogStatus
 } from '@shared/types/deep-clean';
+import { Button, Panel, Select } from '@renderer/components/ui';
 import { formatBytes } from '@renderer/lib/format';
 import { CATEGORY_LABELS } from './deep-clean-ui-constants';
+
+const SCAN_MODE_OPTIONS = [
+  { value: 'quick', label: 'Limpeza rápida (regras seguras)' },
+  { value: 'deep', label: 'Limpeza profunda (todas as regras)' },
+  { value: 'custom', label: 'Personalizada (escolher categorias)' }
+];
 
 interface DeepCleanControlsPanelProps {
   catalogVersion: string;
@@ -76,12 +83,12 @@ export function DeepCleanControlsPanel({
   onToggleExternalCatalog
 }: DeepCleanControlsPanelProps) {
   return (
-    <div className="card p-4 space-y-3 text-xs">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+    <Panel className="space-y-3 text-[12.5px]">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <div className="space-y-0.5">
-          <div className="font-semibold text-sm flex items-center gap-2">
-            <FolderSearch className="w-4 h-4 text-[var(--accent)]" />
-            Deep Clean — Varredura, Plano Imutável e Quarentena (catálogo v{catalogVersion || '1.0.0'})
+          <div className="font-semibold text-[14px] text-[var(--text-primary)] flex items-center gap-2">
+            <FolderSearch className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+            Deep Clean — Varredura, plano imutável e quarentena (catálogo v{catalogVersion || '1.0.0'})
           </div>
           <p className="text-[var(--text-secondary)]">
             {rulesCount} regra(s) declarativas com revalidação anti-TOCTOU, plano imutável por ID e quarentena com
@@ -89,159 +96,158 @@ export function DeepCleanControlsPanel({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <select
-            aria-label="Modo de varredura"
+        <div className="flex items-end gap-2 flex-wrap">
+          <Select
+            label="Modo de varredura"
             value={mode}
             disabled={session?.status === 'running' || Boolean(execReport?.running)}
             onChange={(e) => onChangeMode(e.target.value as DeepCleanScanMode)}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-          >
-            <option value="quick">Limpeza rápida (regras seguras)</option>
-            <option value="deep">Limpeza profunda (todas as regras)</option>
-            <option value="custom">Personalizada (escolher categorias)</option>
-          </select>
+            options={SCAN_MODE_OPTIONS}
+          />
 
           {session?.status === 'running' ? (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<StopCircle className="w-3.5 h-3.5 text-[var(--warn)]" />}
               onClick={onCancelScan}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] cursor-pointer"
             >
-              <StopCircle className="w-3.5 h-3.5" />
               Cancelar varredura
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="primary"
               disabled={Boolean(execReport?.running) || selectedVolumeIds.size === 0}
+              icon={<FolderSearch className="w-3.5 h-3.5" />}
               onClick={onStartScan}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
-              <FolderSearch className="w-3.5 h-3.5" />
               Iniciar varredura
-            </button>
+            </Button>
           )}
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Archive className="w-3.5 h-3.5" />}
             onClick={onToggleQuarantine}
-            className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer mono-num"
+            className="mono-num"
           >
-            <Archive className="w-3.5 h-3.5 text-[var(--accent)]" />
             Quarentena ({quarantine?.activeCount ?? 0} • {formatBytes(quarantine?.occupiedBytes ?? 0)})
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<ShieldCheck className="w-3.5 h-3.5" />}
             onClick={onToggleOfficial}
-            className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" />
             Ações oficiais Windows
-          </button>
+          </Button>
 
           {session && session.status !== 'running' && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Download className="w-3.5 h-3.5" />}
               onClick={onExportPreview}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
               Exportar prévia
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
-      {/* Etapa 3: Discos a escanear (identidade estável por volume) */}
+      {/* Discos a escanear (identidade estável por volume) */}
       <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-            <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
             Discos a escanear ({selectedVolumeIds.size} selecionado(s))
           </div>
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             disabled={loadingVolumes || session?.status === 'running'}
+            icon={<RefreshCw className={`w-3 h-3 ${loadingVolumes ? 'animate-spin' : ''}`} />}
             onClick={onRefreshVolumes}
-            className="cs-focus-ring inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-secondary)] cursor-pointer disabled:opacity-40"
           >
-            <RefreshCw className={`w-3 h-3 ${loadingVolumes ? 'animate-spin' : ''}`} />
             Atualizar discos
-          </button>
+          </Button>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           {volumes.map((vol) => {
             const checked = selectedVolumeIds.has(vol.volumeId);
             return (
-              <button
+              <Button
                 key={vol.volumeId}
-                type="button"
+                size="sm"
+                variant={checked ? 'secondary' : 'ghost'}
+                aria-pressed={checked}
                 disabled={!vol.accessible || session?.status === 'running' || Boolean(execReport?.running)}
                 onClick={() => onToggleVolume(vol.volumeId)}
                 title={vol.statusNote ?? `${vol.letter} ${vol.label ?? ''} (${vol.volumeId})`}
-                className="cs-focus-ring inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left cursor-pointer disabled:opacity-45"
-                style={{
-                  borderColor: checked ? 'var(--accent)' : 'var(--border-subtle)',
-                  backgroundColor: checked ? 'var(--accent-soft)' : 'var(--bg-elevated)'
-                }}
+                className={`h-auto py-1.5 px-2.5 text-left border ${
+                  checked
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+                }`}
               >
-                {checked ? (
-                  <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                ) : (
-                  <Square className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                )}
-                <div className="leading-tight">
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-primary)]">
-                    <span className="mono-num">{vol.letter}</span>
-                    {vol.label && <span>{vol.label}</span>}
-                    {vol.isSystemVolume && (
-                      <span className="px-1 py-0.2 rounded bg-[var(--bg-surface)] text-[10px] text-[var(--accent)]">
-                        Sistema
-                      </span>
-                    )}
-                    {!vol.accessible && (
-                      <span className="px-1 py-0.2 rounded bg-[var(--bg-surface)] text-[10px] text-[var(--danger)]">
-                        Indisponível
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] mono-num text-[var(--text-muted)]">
-                    {vol.totalBytes !== null
-                      ? `${vol.freeBytes !== null ? `${formatBytes(vol.freeBytes)} livre de ` : ''}${formatBytes(vol.totalBytes)}`
-                      : vol.statusNote ?? 'Capacidade indisponível'}
-                  </div>
-                </div>
-              </button>
+                <span className="inline-flex items-center gap-2">
+                  {checked ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="leading-tight">
+                    <span className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-primary)]">
+                      <span className="mono-num">{vol.letter}</span>
+                      {vol.label && <span>{vol.label}</span>}
+                      {vol.isSystemVolume && (
+                        <span className="px-1 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[11px] text-[var(--accent)]">
+                          Sistema
+                        </span>
+                      )}
+                      {!vol.accessible && (
+                        <span className="px-1 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[11px] text-[var(--danger)]">
+                          Indisponível
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-[11px] mono-num text-[var(--text-muted)]">
+                      {vol.totalBytes !== null
+                        ? `${vol.freeBytes !== null ? `${formatBytes(vol.freeBytes)} livre de ` : ''}${formatBytes(vol.totalBytes)}`
+                        : vol.statusNote ?? 'Capacidade indisponível'}
+                    </span>
+                  </span>
+                </span>
+              </Button>
             );
           })}
         </div>
 
-        <div className="text-[10.5px] text-[var(--text-muted)]">
+        <div className="text-[11px] text-[var(--text-muted)]">
           O scanner consulta somente as raízes autorizadas pelas regras nos discos marcados (regras de sistema/perfil
           do Windows só rodam quando o volume do sistema está selecionado). Escolher um disco inteiro não torna todos
           os arquivos elegíveis para limpeza — para inspecionar um disco completo, use <strong>Análise de armazenamento</strong>.
         </div>
 
         {volumesChangedSinceScan && (
-          <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--warn)]/60 text-[11px] text-[var(--warn)] flex items-center justify-between gap-2 flex-wrap">
+          <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)] text-[11px] text-[var(--warn)] flex items-center justify-between gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Os discos selecionados mudaram após a última varredura. O plano anterior foi invalidado — execute uma
               nova varredura para atualizar a prévia.
             </span>
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="primary"
               disabled={selectedVolumeIds.size === 0 || Boolean(execReport?.running)}
               onClick={onStartScan}
-              className="cs-focus-ring px-2.5 py-1 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
-              Nova varredura
-            </button>
+              Iniciar nova varredura
+            </Button>
           </div>
         )}
       </div>
@@ -249,22 +255,24 @@ export function DeepCleanControlsPanel({
       {/* Seleção de categorias e catálogo externo no modo Personalizada */}
       {mode === 'custom' && (
         <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5">
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {(Object.keys(CATEGORY_LABELS) as DeepCleanCategoryId[]).map((cat) => {
               const active = customCategories.has(cat);
               return (
-                <button
+                <Button
                   key={cat}
-                  type="button"
+                  size="sm"
+                  variant={active ? 'secondary' : 'ghost'}
+                  aria-pressed={active}
                   onClick={() => onToggleCustomCategory(cat)}
-                  className="cs-focus-ring px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
-                  style={{
-                    borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                    backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-elevated)'
-                  }}
+                  className={
+                    active
+                      ? 'border border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                      : 'border border-[var(--border-subtle)]'
+                  }
                 >
                   {CATEGORY_LABELS[cat]}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -277,26 +285,22 @@ export function DeepCleanControlsPanel({
                 : 'Nenhum importado'}
             </span>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void onImportExternalCatalog()}
-                className="cs-focus-ring px-2.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-              >
+              <Button size="sm" variant="secondary" onClick={() => void onImportExternalCatalog()}>
                 Importar .ini…
-              </button>
+              </Button>
               {extCatalog?.installed && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="secondary"
                   onClick={() => void onToggleExternalCatalog(!extCatalog.enabled)}
-                  className="cs-focus-ring px-2.5 py-1 rounded border border-[var(--accent)]/60 bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer"
                 >
                   {extCatalog.enabled ? 'Desativar externo' : 'Ativar externo'}
-                </button>
+                </Button>
               )}
             </div>
           </div>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }

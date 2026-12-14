@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Cpu,
-  Gauge,
-  HardDrive,
-  MemoryStick,
-  Play,
-  Trash2
-} from 'lucide-react';
+import { Gauge, Play, Trash2 } from 'lucide-react';
 import type { BenchmarkKind, BenchmarkRunRecord } from '@shared/types/v050';
-import { MetricCard } from '@renderer/components/MetricCard';
+import {
+  Button,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  Select,
+  TextField,
+  Toast
+} from '@renderer/components/ui';
 import { formatDateTime, UNAVAILABLE } from '@renderer/lib/format';
 
 function deltaPct(base: number | undefined, next: number | undefined): string {
@@ -35,8 +37,8 @@ export function BenchmarksPage() {
         setCompareAfterId(list[0]!.id);
         setCompareBeforeId(list[1]!.id);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível carregar o histórico de benchmarks.');
     }
   };
 
@@ -56,8 +58,8 @@ export function BenchmarksPage() {
         setCompareAfterId(created.id);
         setCompareBeforeId(updated[1]!.id);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível executar o benchmark selecionado. Tente novamente.');
     } finally {
       setRunningKind(null);
     }
@@ -70,8 +72,8 @@ export function BenchmarksPage() {
       if (compareBeforeId === id) setCompareBeforeId('');
       if (compareAfterId === id) setCompareAfterId('');
       await loadRuns();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível remover o registro do histórico.');
     }
   };
 
@@ -79,203 +81,212 @@ export function BenchmarksPage() {
   const beforeRun = useMemo(() => runs.find((r) => r.id === compareBeforeId) ?? null, [runs, compareBeforeId]);
   const afterRun = useMemo(() => runs.find((r) => r.id === compareAfterId) ?? null, [runs, compareAfterId]);
 
+  const runOptions = useMemo(
+    () => [
+      { value: '', label: 'Selecione…' },
+      ...runs.map((r) => ({ value: r.id, label: `${r.label} — ${formatDateTime(r.createdAt)}` }))
+    ],
+    [runs]
+  );
+
   return (
     <div className="space-y-5 max-w-[1440px] mx-auto">
-      {/* Cabeçalho */}
       <div>
-        <h2 className="text-base font-semibold flex items-center gap-2">
-          <Gauge className="w-4 h-4 text-[var(--accent)]" />
-          Benchmarks Controlados &amp; Comparação Antes/Depois
+        <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">
+          Benchmarks controlados e comparação antes/depois
         </h2>
-        <p className="text-xs text-[var(--text-secondary)]">
+        <p className="text-[12.5px] text-[var(--text-secondary)]">
           Testes locais reproduzíveis de CPU (single/multi-thread), Memória RAM e Armazenamento sequencial com histórico salvo em SQLite.
         </p>
       </div>
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
 
-      {/* Controles de execução */}
-      <div className="card p-4 space-y-3">
-        <div className="flex items-center gap-2 flex-wrap text-xs">
-          <input
-            type="text"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Rótulo opcional (ex.: Antes da otimização / Após plano Alto Desempenho)"
-            className="flex-1 min-w-[240px] px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent)]"
-          />
-          <button
-            type="button"
-            disabled={runningKind !== null}
+      <Panel>
+        <div className="flex items-end gap-2 flex-wrap">
+          <div className="flex-1 min-w-[240px]">
+            <TextField
+              label="Rótulo opcional"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Ex.: Antes da otimização / Após plano Alto Desempenho"
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={runningKind === 'all'}
+            disabled={runningKind !== null && runningKind !== 'all'}
+            icon={<Play className="w-3.5 h-3.5" />}
             onClick={() => void handleRun('all')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white cursor-pointer disabled:opacity-50"
           >
-            <Play className="w-3.5 h-3.5" />
-            {runningKind === 'all' ? 'Executando suite completa...' : 'Executar Suite Completa'}
-          </button>
-          <button
-            type="button"
-            disabled={runningKind !== null}
+            {runningKind === 'all' ? 'Executando suíte completa…' : 'Executar suíte completa'}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={runningKind === 'cpu'}
+            disabled={runningKind !== null && runningKind !== 'cpu'}
             onClick={() => void handleRun('cpu')}
-            className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
           >
-            {runningKind === 'cpu' ? 'CPU...' : 'CPU'}
-          </button>
-          <button
-            type="button"
-            disabled={runningKind !== null}
+            {runningKind === 'cpu' ? 'Testando CPU…' : 'Testar CPU'}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={runningKind === 'memory'}
+            disabled={runningKind !== null && runningKind !== 'memory'}
             onClick={() => void handleRun('memory')}
-            className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
           >
-            {runningKind === 'memory' ? 'RAM...' : 'Memória'}
-          </button>
-          <button
-            type="button"
-            disabled={runningKind !== null}
+            {runningKind === 'memory' ? 'Testando RAM…' : 'Testar Memória'}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={runningKind === 'storage'}
+            disabled={runningKind !== null && runningKind !== 'storage'}
             onClick={() => void handleRun('storage')}
-            className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
           >
-            {runningKind === 'storage' ? 'Disco...' : 'Armazenamento'}
-          </button>
+            {runningKind === 'storage' ? 'Testando Disco…' : 'Testar Armazenamento'}
+          </Button>
         </div>
-      </div>
+      </Panel>
 
-      {/* Último resultado */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <MetricCard
-          label="CPU Single-Thread"
-          value={latest?.cpu ? `${latest.cpu.singleThreadOpsPerSec.toLocaleString('pt-BR')} ops/s` : UNAVAILABLE}
-          sublabel={latest?.cpu ? `SHA-256 contínuo (${latest.cpu.singleThreadMs} ms)` : 'Execute o teste de CPU'}
-          icon={<Cpu className="w-4 h-4" />}
-        />
-        <MetricCard
-          label="CPU Multi-Thread"
-          value={latest?.cpu ? `${latest.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s` : UNAVAILABLE}
-          sublabel={latest?.cpu ? `${latest.cpu.threadsUsed} threads paralelas` : 'Worker threads reais'}
-          icon={<Cpu className="w-4 h-4" />}
-        />
-        <MetricCard
-          label="Memória RAM (Cópia)"
-          value={latest?.memory ? `${latest.memory.copyMBps.toLocaleString('pt-BR')} MB/s` : UNAVAILABLE}
-          sublabel={
-            latest?.memory
-              ? `Escrita ${latest.memory.writeMBps} • Leitura ${latest.memory.readMBps} MB/s`
-              : 'Buffer 64 MB'
-          }
-          icon={<MemoryStick className="w-4 h-4" />}
-        />
-        <MetricCard
-          label="Disco (Leitura / Escrita)"
-          value={latest?.storage ? `${latest.storage.seqReadMBps.toLocaleString('pt-BR')} MB/s` : UNAVAILABLE}
-          sublabel={
-            latest?.storage
-              ? `Escrita seq.: ${latest.storage.seqWriteMBps} MB/s (${latest.storage.fileSizeMB} MB)`
-              : 'Arquivo temporário isolado'
-          }
-          icon={<HardDrive className="w-4 h-4" />}
-        />
-      </div>
+      <Panel padded={false} className="overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
+          <BenchCell
+            label="CPU Single-Thread"
+            value={latest?.cpu ? `${latest.cpu.singleThreadOpsPerSec.toLocaleString('pt-BR')} ops/s` : UNAVAILABLE}
+            detail={latest?.cpu ? `SHA-256 contínuo (${latest.cpu.singleThreadMs} ms)` : 'Execute o teste de CPU'}
+          />
+          <BenchCell
+            label="CPU Multi-Thread"
+            value={latest?.cpu ? `${latest.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s` : UNAVAILABLE}
+            detail={latest?.cpu ? `${latest.cpu.threadsUsed} threads paralelas` : 'Worker threads reais'}
+          />
+          <BenchCell
+            label="Memória RAM (Cópia)"
+            value={latest?.memory ? `${latest.memory.copyMBps.toLocaleString('pt-BR')} MB/s` : UNAVAILABLE}
+            detail={
+              latest?.memory
+                ? `Escrita ${latest.memory.writeMBps} • Leitura ${latest.memory.readMBps} MB/s`
+                : 'Buffer 64 MB'
+            }
+          />
+          <BenchCell
+            label="Disco (Leitura / Escrita)"
+            value={latest?.storage ? `${latest.storage.seqReadMBps.toLocaleString('pt-BR')} MB/s` : UNAVAILABLE}
+            detail={
+              latest?.storage
+                ? `Escrita seq.: ${latest.storage.seqWriteMBps} MB/s (${latest.storage.fileSizeMB} MB)`
+                : 'Arquivo temporário isolado'
+            }
+          />
+        </div>
+      </Panel>
 
-      {/* Comparação Antes vs Depois */}
       {runs.length >= 2 && (
-        <div className="card p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Comparação Antes / Depois</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <label className="space-y-1">
-              <span className="text-[var(--text-secondary)]">Base (Antes)</span>
-              <select
-                value={compareBeforeId}
-                onChange={(e) => setCompareBeforeId(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-              >
-                <option value="">Selecione...</option>
-                {runs.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label} — {formatDateTime(r.createdAt)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="text-[var(--text-secondary)]">Comparado (Depois)</span>
-              <select
-                value={compareAfterId}
-                onChange={(e) => setCompareAfterId(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-              >
-                <option value="">Selecione...</option>
-                {runs.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label} — {formatDateTime(r.createdAt)}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <Panel title="Comparação antes e depois" className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Select
+              label="Base (Antes)"
+              value={compareBeforeId}
+              onChange={(e) => setCompareBeforeId(e.target.value)}
+              options={runOptions}
+            />
+            <Select
+              label="Comparado (Depois)"
+              value={compareAfterId}
+              onChange={(e) => setCompareAfterId(e.target.value)}
+              options={runOptions}
+            />
           </div>
 
           {beforeRun && afterRun && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs mono-num">
-              <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-[12.5px] mono-num">
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                 <div className="text-[11px] text-[var(--text-muted)]">CPU Single-Thread</div>
-                <div className="text-sm font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5">
                   {deltaPct(beforeRun.cpu?.singleThreadOpsPerSec, afterRun.cpu?.singleThreadOpsPerSec)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                 <div className="text-[11px] text-[var(--text-muted)]">CPU Multi-Thread</div>
-                <div className="text-sm font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5">
                   {deltaPct(beforeRun.cpu?.multiThreadOpsPerSec, afterRun.cpu?.multiThreadOpsPerSec)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                 <div className="text-[11px] text-[var(--text-muted)]">RAM Cópia</div>
-                <div className="text-sm font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5">
                   {deltaPct(beforeRun.memory?.copyMBps, afterRun.memory?.copyMBps)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                 <div className="text-[11px] text-[var(--text-muted)]">Disco Escrita Seq.</div>
-                <div className="text-sm font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5">
                   {deltaPct(beforeRun.storage?.seqWriteMBps, afterRun.storage?.seqWriteMBps)}
                 </div>
               </div>
             </div>
           )}
-        </div>
+        </Panel>
       )}
 
-      {/* Histórico */}
-      <div className="card p-4 space-y-3">
-        <h3 className="text-sm font-semibold">Histórico de Execuções ({runs.length})</h3>
+      <Panel title={`Histórico de execuções (${runs.length})`} padded={false}>
         {runs.length > 0 ? (
-          <div className="divide-y divide-[var(--border-subtle)] text-xs">
+          <List ariaLabel="Histórico de benchmarks" className="border-0">
             {runs.map((r) => (
-              <div key={r.id} className="py-2.5 flex items-center justify-between gap-3 flex-wrap">
+              <ListRow key={r.id} className="flex-wrap gap-3 py-2.5 px-4 text-[12.5px]">
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold">{r.label}</div>
+                  <div className="font-semibold text-[var(--text-primary)]">{r.label}</div>
                   <div className="text-[11px] text-[var(--text-muted)] mono-num">
                     {formatDateTime(r.createdAt)} • {r.totalDurationMs} ms
-                    {r.cpu ? ` • CPU ST ${r.cpu.singleThreadOpsPerSec.toLocaleString('pt-BR')} / MT ${r.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s` : ''}
+                    {r.cpu
+                      ? ` • CPU ST ${r.cpu.singleThreadOpsPerSec.toLocaleString('pt-BR')} / MT ${r.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s`
+                      : ''}
                     {r.memory ? ` • RAM ${r.memory.copyMBps} MB/s` : ''}
                     {r.storage ? ` • Disco W:${r.storage.seqWriteMBps} / R:${r.storage.seqReadMBps} MB/s` : ''}
                   </div>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Remover benchmark ${r.label}`}
+                  icon={<Trash2 className="w-3.5 h-3.5" />}
                   onClick={() => void handleDelete(r.id)}
-                  className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                  title="Remover registro"
+                  className="text-[var(--danger)]"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  Remover
+                </Button>
+              </ListRow>
             ))}
-          </div>
+          </List>
         ) : (
-          <div className="py-6 text-center text-xs text-[var(--text-muted)]">
-            Nenhum benchmark registrado ainda. Execute um teste acima para iniciar seu histórico.
+          <div className="p-4">
+            <EmptyState
+              icon={<Gauge className="w-5 h-5" />}
+              title="Nenhum benchmark registrado ainda"
+              description="Execute a suíte completa ou um teste individual para iniciar o histórico comparativo."
+              actionLabel="Executar suíte completa"
+              onAction={() => void handleRun('all')}
+            />
           </div>
         )}
+      </Panel>
+    </div>
+  );
+}
+
+function BenchCell({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return (
+    <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
+      <div className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</div>
+      <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)] mono-num truncate">
+        {value}
+      </div>
+      <div className="text-[11px] text-[var(--text-secondary)] mono-num truncate" title={detail}>
+        {detail}
       </div>
     </div>
   );

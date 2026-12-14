@@ -1,6 +1,12 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { DEFAULT_ACCENT, migrateAccentColor } from '@shared/constants/app';
 import { AppShell } from '@renderer/layouts/AppShell';
-import { NAV_ITEMS, type RouteId } from '@renderer/lib/navigation';
+import {
+  isValidRouteId,
+  NAV_BY_ID,
+  resolveHardwareTab,
+  type RouteId
+} from '@renderer/lib/navigation';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { OverviewPage } from '@renderer/pages/OverviewPage';
@@ -12,17 +18,8 @@ const OptimizationsPage = lazy(() =>
 const GamingPage = lazy(() =>
   import('@renderer/pages/GamingPage').then((m) => ({ default: m.GamingPage }))
 );
-const CpuPage = lazy(() =>
-  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.CpuPage }))
-);
-const GpuPage = lazy(() =>
-  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.GpuPage }))
-);
-const MemoryPage = lazy(() =>
-  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.MemoryPage }))
-);
-const StoragePage = lazy(() =>
-  import('@renderer/pages/HardwarePages').then((m) => ({ default: m.StoragePage }))
+const HardwareHubPage = lazy(() =>
+  import('@renderer/pages/HardwareHubPage').then((m) => ({ default: m.HardwareHubPage }))
 );
 const NetworkPage = lazy(() =>
   import('@renderer/pages/NetworkPage').then((m) => ({ default: m.NetworkPage }))
@@ -31,19 +28,19 @@ const ProcessesPage = lazy(() =>
   import('@renderer/pages/ManagementPages').then((m) => ({ default: m.ProcessesPage }))
 );
 const ServicesPage = lazy(() =>
-  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.ServicesPage }))
+  import('@renderer/pages/ServicesPage').then((m) => ({ default: m.ServicesPage }))
 );
 const StartupPage = lazy(() =>
-  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.StartupPage }))
+  import('@renderer/pages/StartupPage').then((m) => ({ default: m.StartupPage }))
 );
 const AppsPage = lazy(() =>
-  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.AppsPage }))
+  import('@renderer/pages/AppsPage').then((m) => ({ default: m.AppsPage }))
 );
 const DriversPage = lazy(() =>
   import('@renderer/pages/DriversPage').then((m) => ({ default: m.DriversPage }))
 );
 const CleanupPage = lazy(() =>
-  import('@renderer/pages/ManagementPages').then((m) => ({ default: m.CleanupPage }))
+  import('@renderer/pages/CleanupPage').then((m) => ({ default: m.CleanupPage }))
 );
 const PowerPage = lazy(() =>
   import('@renderer/pages/PowerPage').then((m) => ({ default: m.PowerPage }))
@@ -83,8 +80,8 @@ export function App() {
     void bootstrap();
     const unsubSample = window.coreshift.monitor.onSample(pushSample);
     const unsubNav = window.coreshift.app.onNavigate((r) => {
-      if (NAV_ITEMS.some((i) => i.id === r)) {
-        setRoute(r as RouteId);
+      if (isValidRouteId(r)) {
+        setRoute(r);
       }
     });
     return () => {
@@ -103,10 +100,17 @@ export function App() {
     const root = document.documentElement;
     root.dataset.theme = resolvedTheme;
     root.dataset.reducedMotion = String(settings.reducedMotion);
-    root.style.setProperty('--accent', settings.accent);
+    const accent = migrateAccentColor(settings.accent);
+    if (resolvedTheme === 'light' && accent.toLowerCase() === DEFAULT_ACCENT.toLowerCase()) {
+      root.style.removeProperty('--accent');
+    } else if (resolvedTheme === 'light') {
+      root.style.setProperty('--accent', `color-mix(in srgb, ${accent} 68%, var(--text-primary))`);
+    } else {
+      root.style.setProperty('--accent', accent);
+    }
   }, [settings.theme, settings.accent, settings.reducedMotion]);
 
-  const activeNav = NAV_ITEMS.find((i) => i.id === route) ?? NAV_ITEMS[0]!;
+  const activeNav = NAV_BY_ID[route] ?? NAV_BY_ID.overview;
 
   const renderPage = () => {
     if (!activeNav.available) return <UnavailablePage item={activeNav} />;
@@ -124,14 +128,17 @@ export function App() {
             titleOverride="Central de Privacidade e Sugestões"
           />
         );
+      case 'hardware':
       case 'cpu':
-        return <CpuPage />;
       case 'gpu':
-        return <GpuPage />;
       case 'memory':
-        return <MemoryPage />;
       case 'storage':
-        return <StoragePage />;
+        return (
+          <HardwareHubPage
+            activeTab={resolveHardwareTab(route)}
+            onSelectTab={(tab) => setRoute(tab)}
+          />
+        );
       case 'network':
         return <NetworkPage />;
       case 'processes':

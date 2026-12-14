@@ -11,7 +11,8 @@ export default defineConfig({
       '@shared': resolve(rootDir, 'src/shared'),
       '@core': resolve(rootDir, 'src/core'),
       '@optimizations': resolve(rootDir, 'src/optimizations'),
-      '@scripts': resolve(rootDir, 'scripts')
+      '@scripts': resolve(rootDir, 'scripts'),
+      '@renderer': resolve(rootDir, 'src/renderer')
     }
   },
   test: {

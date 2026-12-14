@@ -20,6 +20,7 @@ import type {
 import { formatBytes } from '@renderer/lib/format';
 import { CATEGORY_LABELS, PAGE_SIZE } from './deep-clean/deep-clean-ui-constants';
 import { useDeepCleanVolumes } from './deep-clean/useDeepCleanVolumes';
+import { Toast } from '@renderer/components/ui';
 import { DeepCleanControlsPanel } from './deep-clean/DeepCleanControlsPanel';
 import {
   DeepCleanExecReportPanel,
@@ -492,8 +493,8 @@ export function DeepCleanPreviewTab() {
         }}
       />
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
-      {infoMsg && <div className="card p-3 text-xs text-[var(--ok)] selectable">{infoMsg}</div>}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
+      {infoMsg && <Toast tone="safe" message={infoMsg} onDismiss={() => setInfoMsg(null)} />}
 
       {showOfficial && winOfficial && (
         <DeepCleanWindowsOfficialPanel

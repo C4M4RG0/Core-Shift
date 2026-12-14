@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Download,
-  Filter,
   FolderOpen,
   Globe,
   Loader2,
@@ -18,6 +16,17 @@ import type {
   DriversCenterScanReport,
   ResolvedDriverDevice
 } from '@shared/types/drivers-center';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  Select,
+  Tabs,
+  Toast
+} from '@renderer/components/ui';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { PLATFORM_LABEL } from '@renderer/components/drivers/drivers-ui-constants';
 import { DriversBackupsPanel } from '@renderer/components/drivers/DriversBackupsPanel';
@@ -274,98 +283,91 @@ export function DriversPage() {
       )}
 
       {/* Cabeçalho e identidade do computador */}
-      <div className="card p-4 space-y-3 text-xs">
-        <div className="flex items-start justify-between flex-wrap gap-3">
-          <div className="space-y-0.5">
-            <h2 className="text-base font-semibold flex items-center gap-2">
-              <Usb className="w-4 h-4 text-[var(--accent)]" />
-              Central de Drivers — Periféricos &amp; Placa-mãe
-            </h2>
-            <p className="text-[var(--text-secondary)]">
-              Inventário PnP real com catálogo oficial validado por VID/PID e VEN/DEV/SUBSYS, justificativa de compatibilidade e recuperação antes de alterações.
-            </p>
-          </div>
-
+      <Panel
+        title="Central de Drivers — Periféricos e placa-mãe"
+        description="Inventário PnP real com catálogo oficial validado por VID/PID e VEN/DEV/SUBSYS, justificativa de compatibilidade e recuperação antes de alterações."
+        actions={
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<FolderOpen className="w-3.5 h-3.5" />}
               onClick={() => {
                 const next = !showBackups;
                 setShowBackups(next);
                 if (next) void loadBackups();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer"
             >
-              <FolderOpen className="w-3.5 h-3.5" />
               Backups de drivers ({backups.length})
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Monitor className="w-3.5 h-3.5" />}
               onClick={() => setRoute('gpu')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer"
             >
-              <Monitor className="w-3.5 h-3.5" />
               Drivers de vídeo (GPU)
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={!report}
+              icon={<Download className="w-3.5 h-3.5" />}
               onClick={() => void handleExportLog()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-40"
             >
-              <Download className="w-3.5 h-3.5" />
               Exportar log desta varredura
-            </button>
-            <button
-              type="button"
-              disabled={scanning || isRunning}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={scanning && !discoveringOnline}
+              disabled={isRunning}
+              icon={<RefreshCw className={`w-3.5 h-3.5 ${scanning && !discoveringOnline ? 'animate-spin' : ''}`} />}
               onClick={() => void scan({ queryOnlineSources: false })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${scanning && !discoveringOnline ? 'animate-spin' : ''}`} />
               Reescanear local
-            </button>
+            </Button>
             {discoveringOnline ? (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--warn)]" />}
                 onClick={() => void handleCancelDiscovery()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] bg-[var(--bg-elevated)] cursor-pointer"
               >
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Cancelar busca nas fontes
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="primary"
                 disabled={scanning || isRunning}
+                icon={<Globe className="w-3.5 h-3.5" />}
                 onClick={() => void scan({ queryOnlineSources: true, forceRefresh: false })}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
               >
-                <Globe className="w-3.5 h-3.5" />
                 Buscar atualizações nas fontes oficiais
-              </button>
+              </Button>
             )}
           </div>
-        </div>
-
+        }
+        className="space-y-3"
+      >
         {report && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--border-subtle)] text-[11px]">
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
               <div className="text-[var(--text-muted)]">Computador / Plataforma</div>
-              <div className="font-semibold mt-0.5">
+              <div className="font-semibold text-[12.5px] text-[var(--text-primary)] mt-0.5">
                 {report.platform.computerManufacturer ?? 'Desconhecido'} {report.platform.computerModel ?? ''}
               </div>
-              <div className="text-[var(--accent-text)] mt-0.5">
+              <div className="text-[var(--accent)] mt-0.5">
                 {PLATFORM_LABEL[report.platform.platformType]}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
-              <div className="text-[var(--text-muted)]">Placa-mãe e Revisão</div>
-              <div className="font-semibold">
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
+              <div className="text-[var(--text-muted)]">Placa-mãe e revisão</div>
+              <div className="font-semibold text-[12.5px] text-[var(--text-primary)]">
                 {report.platform.boardManufacturer ?? 'Não disponível'} {report.platform.boardProduct ?? ''}
               </div>
-              <div className="text-[var(--text-secondary)] mono-num flex items-center gap-2 flex-wrap">
+              <div className="text-[var(--text-secondary)] mono-num flex items-end gap-2 flex-wrap">
                 <span>
                   Revisão: {report.platform.boardRevision ?? 'Não informada'} (
                   {report.platform.boardRevisionSource === 'user-confirmed'
@@ -376,30 +378,30 @@ export function DriversPage() {
                   )
                 </span>
                 {report.platform.boardRevisionOptions && report.platform.boardRevisionOptions.length > 0 && (
-                  <select
+                  <Select
+                    label="Revisão física"
                     value={
                       report.platform.boardRevisionSource === 'user-confirmed'
                         ? report.platform.boardRevision ?? ''
                         : ''
                     }
                     onChange={(e) => void handleConfirmBoardRevision(e.target.value)}
-                    className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px]"
-                  >
-                    <option value="" disabled>
-                      Confirmar revisão física...
-                    </option>
-                    {report.platform.boardRevisionOptions.map((rev) => (
-                      <option key={rev} value={rev}>
-                        rev. {rev}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: 'Confirmar revisão…' },
+                      ...report.platform.boardRevisionOptions.map((rev) => ({
+                        value: rev,
+                        label: `rev. ${rev}`
+                      }))
+                    ]}
+                  />
                 )}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              <div className="text-[var(--text-muted)]">Sistema Operacional</div>
-              <div className="font-semibold mt-0.5">{report.platform.windowsCaption ?? 'Windows'}</div>
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="text-[var(--text-muted)]">Sistema operacional</div>
+              <div className="font-semibold text-[12.5px] text-[var(--text-primary)] mt-0.5">
+                {report.platform.windowsCaption ?? 'Windows'}
+              </div>
               <div className="text-[var(--text-secondary)] mono-num mt-0.5">
                 Build {report.platform.windowsBuild || 'n/d'} • {report.platform.windowsArch} •{' '}
                 {report.platform.userIsAdmin ? 'Administrador' : 'Coleta sem elevação'}
@@ -407,99 +409,59 @@ export function DriversPage() {
             </div>
           </div>
         )}
-      </div>
+      </Panel>
 
-      {error && (
-        <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)] flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {exportMsg && (
-        <div className="card p-3 text-xs text-[var(--ok)] border-[var(--ok)] selectable">{exportMsg}</div>
-      )}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
+      {exportMsg && <Toast tone="safe" message={exportMsg} onDismiss={() => setExportMsg(null)} />}
 
       {report && report.pendingReboots.length > 0 && (
-        <div className="card p-3.5 border-[var(--warn)] space-y-1.5 text-xs">
-          <div className="font-semibold flex items-center gap-2 text-[var(--warn)]">
-            <RotateCcw className="w-4 h-4" />
-            Verificação pós-reinicialização
-          </div>
-          {report.pendingReboots.slice(0, 4).map((p) => (
-            <div key={p.id} className="text-[11px] text-[var(--text-secondary)] flex items-center justify-between gap-2">
-              <span>
-                <strong>{p.deviceName}</strong> ({p.previousVersion ?? 'anterior'} → {p.expectedVersion ?? 'nova'})
-              </span>
-              <span
-                className="font-medium"
-                style={{ color: p.status === 'verified' ? 'var(--ok)' : 'var(--warn)' }}
-              >
-                {p.status === 'verified' ? 'Confirmado após reinicialização' : 'Aguardando reinicialização'}
-              </span>
-            </div>
-          ))}
-        </div>
+        <Panel
+          title="Verificação pós-reinicialização"
+          className="border-[var(--warn)]"
+          padded={false}
+        >
+          <List ariaLabel="Drivers aguardando reinicialização" className="border-0">
+            {report.pendingReboots.slice(0, 4).map((p) => (
+              <ListRow key={p.id} className="text-[11px] py-2 px-4">
+                <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <RotateCcw className="w-3.5 h-3.5 text-[var(--warn)] shrink-0" aria-hidden="true" />
+                  <strong>{p.deviceName}</strong> ({p.previousVersion ?? 'anterior'} → {p.expectedVersion ?? 'nova'})
+                </span>
+                <span className={`font-medium ${p.status === 'verified' ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}`}>
+                  {p.status === 'verified' ? 'Confirmado após reinicialização' : 'Aguardando reinicialização'}
+                </span>
+              </ListRow>
+            ))}
+          </List>
+        </Panel>
       )}
 
       {/* Guias e filtros */}
-      <div className="flex items-center justify-between flex-wrap gap-3 text-xs">
-        <div
-          role="tablist"
-          aria-label="Guias da Central de Drivers"
-          className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'peripherals'}
-            onClick={() => setTab('peripherals')}
-            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor: tab === 'peripherals' ? 'var(--accent-soft)' : 'transparent',
-              color: tab === 'peripherals' ? 'var(--accent-text)' : 'var(--text-secondary)',
-              border: tab === 'peripherals' ? '1px solid var(--accent-border)' : '1px solid transparent'
-            }}
-          >
-            Periféricos ({report?.peripherals.length ?? 0})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'motherboard'}
-            onClick={() => setTab('motherboard')}
-            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor: tab === 'motherboard' ? 'var(--accent-soft)' : 'transparent',
-              color: tab === 'motherboard' ? 'var(--accent-text)' : 'var(--text-secondary)',
-              border: tab === 'motherboard' ? '1px solid var(--accent-border)' : '1px solid transparent'
-            }}
-          >
-            Placa-mãe e componentes ({report?.motherboard.length ?? 0})
-          </button>
-        </div>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <Tabs
+          ariaLabel="Guias da Central de Drivers"
+          items={[
+            { id: 'peripherals' as DriverAreaTab, label: `Periféricos (${report?.peripherals.length ?? 0})` },
+            {
+              id: 'motherboard' as DriverAreaTab,
+              label: `Placa-mãe e componentes (${report?.motherboard.length ?? 0})`
+            }
+          ]}
+          activeId={tab}
+          onChange={setTab}
+        />
 
         <div className="flex items-center gap-3 flex-wrap">
-          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={onlyActionable}
-              onChange={(e) => setOnlyActionable(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            <Filter className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-            <span>Somente driver ausente ou atualização confirmada</span>
-          </label>
+          <Checkbox
+            label="Somente driver ausente ou atualização confirmada"
+            checked={onlyActionable}
+            onChange={(e) => setOnlyActionable(e.target.checked)}
+          />
 
           {selectedPairs.length > 0 && !isRunning && !reviewing && (
-            <button
-              type="button"
-              onClick={() => setReviewing(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium cursor-pointer"
-              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-            >
+            <Button size="sm" variant="primary" onClick={() => setReviewing(true)}>
               Revisar e instalar ({selectedPairs.length})
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -526,11 +488,23 @@ export function DriversPage() {
 
       <div className="space-y-3">
         {activeDevices.length === 0 && !scanning && (
-          <div className="card p-6 text-center text-xs text-[var(--text-secondary)]">
-            {onlyActionable
-              ? 'Nenhum dispositivo com driver ausente ou atualização confirmada nesta guia.'
-              : 'Nenhum dispositivo detectado nesta categoria.'}
-          </div>
+          <Panel>
+            <EmptyState
+              icon={<Usb className="w-5 h-5" />}
+              title={
+                onlyActionable
+                  ? 'Nenhum dispositivo com driver ausente ou atualização confirmada'
+                  : 'Nenhum dispositivo detectado nesta categoria'
+              }
+              description="Reescaneie localmente ou busque atualizações nas fontes oficiais."
+              actionLabel={onlyActionable ? 'Mostrar todos os dispositivos' : 'Reescanear local'}
+              onAction={
+                onlyActionable
+                  ? () => setOnlyActionable(false)
+                  : () => void scan({ queryOnlineSources: false })
+              }
+            />
+          </Panel>
         )}
 
         {activeDevices.map((dev) => (

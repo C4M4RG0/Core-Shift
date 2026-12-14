@@ -47,7 +47,13 @@ import { isAllowedExternalUrl } from '@main/security/policy';
 import { OPTIMIZATION_CATALOG } from '@optimizations/catalog';
 import { hardenSession, serveRendererAsset } from '@main/security/policy';
 import { registerIpcHandlers } from '@main/ipc/register';
-import { createMainWindow, resolvePreloadPath, resolveRendererRoot } from '@main/windows/main-window';
+import {
+  createMainWindow,
+  resolvePreloadPath,
+  resolveRendererRoot,
+  resolveWindowBackgroundColor,
+  syncNativeThemeSource
+} from '@main/windows/main-window';
 import { AppTray } from '@main/tray';
 
 const STARTUP_FLAG = '--startup';
@@ -388,6 +394,11 @@ app.whenReady().then(() => {
     setAutostart,
     onSettingsChanged: () => {
       appTray?.refreshMenu();
+      const currentTheme = settings.get().theme;
+      syncNativeThemeSource(currentTheme);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setBackgroundColor(resolveWindowBackgroundColor(currentTheme));
+      }
       const visible = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
       monitor?.setVisibilityMode(visible, settings.get().backgroundAlertsEnabled);
     },
@@ -401,6 +412,7 @@ app.whenReady().then(() => {
     preloadPath: resolvePreloadPath(),
     devRendererUrl,
     iconPath: resolveIconPath('window'),
+    theme: initialSettings.theme,
     startMinimized,
     shouldCloseToTray: () => settings.get().closeToTray,
     isQuitting: () => isQuitting

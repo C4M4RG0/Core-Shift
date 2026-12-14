@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DEFAULT_SETTINGS } from '@shared/constants/app';
+import { DEFAULT_SETTINGS, migrateAccentColor } from '@shared/constants/app';
 import { settingsFileSchema, settingsPatchSchema } from '@shared/schemas/ipc';
 import type { AppSettings } from '@shared/types/app';
 
@@ -17,9 +17,21 @@ export class SettingsStore {
     }
     try {
       const raw = JSON.parse(readFileSync(this.filePath, 'utf8'));
-      const merged = { ...DEFAULT_SETTINGS, ...(typeof raw === 'object' && raw !== null ? raw : {}) };
+      const rawObj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+      const originalAccent = rawObj.accent;
+      const migratedAccent = migrateAccentColor(originalAccent);
+      const merged = { ...DEFAULT_SETTINGS, ...rawObj, accent: migratedAccent };
       const parsed = settingsFileSchema.safeParse(merged);
-      if (parsed.success) return parsed.data;
+      if (parsed.success) {
+        if (typeof originalAccent === 'string' && originalAccent !== migratedAccent) {
+          try {
+            this.save(parsed.data);
+          } catch {
+            // ignora erro de persistência durante migração em modo somente leitura
+          }
+        }
+        return parsed.data;
+      }
       return { ...DEFAULT_SETTINGS };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -32,7 +44,11 @@ export class SettingsStore {
 
   update(patch: unknown): AppSettings {
     const valid = settingsPatchSchema.parse(patch);
-    const next: AppSettings = { ...this.current, ...valid };
+    const next: AppSettings = {
+      ...this.current,
+      ...valid,
+      ...(valid.accent !== undefined ? { accent: migrateAccentColor(valid.accent) } : {})
+    };
     this.save(next);
     this.current = next;
     return this.get();

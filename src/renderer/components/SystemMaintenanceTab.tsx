@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  CheckSquare,
   ClipboardCopy,
   Download,
   HardDrive,
@@ -12,10 +11,8 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Square,
   Trash2,
   Wifi,
-  Wrench,
   XCircle
 } from 'lucide-react';
 import type { CleanupExecutionPlanPreview } from '@shared/types/management';
@@ -26,7 +23,17 @@ import type {
   MaintenanceQueueState,
   TempScopeId
 } from '@shared/types/maintenance';
+import { Button, Checkbox, List, ListRow, Panel, Toast } from '@renderer/components/ui';
 import { formatBytes } from '@renderer/lib/format';
+
+function statusTokenToClass(color: string): string {
+  if (color.includes('--ok')) return 'text-[var(--ok)]';
+  if (color.includes('--danger')) return 'text-[var(--danger)]';
+  if (color.includes('--warn')) return 'text-[var(--warn)]';
+  if (color.includes('--accent')) return 'text-[var(--accent)]';
+  if (color.includes('--text-muted')) return 'text-[var(--text-muted)]';
+  return 'text-[var(--text-secondary)]';
+}
 
 interface OpCardMeta {
   id: MaintenanceOpId;
@@ -313,51 +320,43 @@ export function SystemMaintenanceTab() {
   return (
     <div className="space-y-4">
       {/* Cabeçalho */}
-      <div className="card p-4 space-y-3 text-xs">
-        <div className="flex items-start justify-between flex-wrap gap-3">
-          <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-[var(--accent)]" />
-              Manutenção do sistema
-            </h3>
-            <p className="text-[var(--text-secondary)]">
-              Diagnostique, repare e mantenha o Windows saudável
-            </p>
-          </div>
-
+      <Panel
+        title="Manutenção do sistema"
+        description="Diagnostique, repare e mantenha o Windows saudável."
+        actions={
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              disabled={loadingEnv}
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={loadingEnv}
+              icon={<RefreshCw className={`w-3.5 h-3.5 ${loadingEnv ? 'animate-spin' : ''}`} />}
               onClick={() => void loadEnv()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingEnv ? 'animate-spin' : ''}`} />
               Atualizar prévia
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={isRunning}
               onClick={loadFullMaintenancePreset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--accent)] text-[var(--accent-text)] bg-[var(--accent-soft)] cursor-pointer disabled:opacity-50"
             >
-              Manutenção completa
-            </button>
+              Selecionar manutenção completa
+            </Button>
           </div>
-        </div>
-
-        {/* Informações de ambiente detectadas nativamente */}
-        <div className="flex items-center gap-3 flex-wrap text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
+        }
+        className="space-y-3"
+      >
+        <div className="flex items-center gap-3 flex-wrap text-[11px] text-[var(--text-secondary)] pt-2 border-t border-[var(--border-subtle)]">
           <span className="inline-flex items-center gap-1.5">
-            <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
             Unidade do Windows: <strong className="mono-num text-[var(--text-primary)]">{env?.systemDrive ?? 'C:'}</strong>
             {env?.systemDriveFileSystem ? ` (${env.systemDriveFileSystem})` : ''}
           </span>
           <span className="inline-flex items-center gap-1.5">
             {env?.userIsAdmin ? (
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--ok)]" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--ok)]" aria-hidden="true" />
             ) : (
-              <ShieldAlert className="w-3.5 h-3.5 text-[var(--warn)]" />
+              <ShieldAlert className="w-3.5 h-3.5 text-[var(--warn)]" aria-hidden="true" />
             )}
             Sessão atual:{' '}
             <strong className="text-[var(--text-primary)]">
@@ -365,355 +364,293 @@ export function SystemMaintenanceTab() {
             </strong>
           </span>
         </div>
-      </div>
+      </Panel>
 
-      {error && (
-        <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)] flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {copiedMsg && (
-        <div className="card p-2.5 text-xs text-[var(--ok)] border-[var(--ok)]">{copiedMsg}</div>
-      )}
-      {exportMsg && (
-        <div className="card p-2.5 text-xs text-[var(--ok)] border-[var(--ok)] selectable">{exportMsg}</div>
-      )}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
+      {copiedMsg && <Toast tone="safe" message={copiedMsg} onDismiss={() => setCopiedMsg(null)} />}
+      {exportMsg && <Toast tone="safe" message={exportMsg} onDismiss={() => setExportMsg(null)} />}
 
       {/* Barra de controle da seleção */}
-      <div className="card p-3.5 flex items-center justify-between flex-wrap gap-3 text-xs">
-        <div className="flex items-center gap-4 flex-wrap">
-          <span className="font-semibold">
-            {selectedOps.size} de 6 operações selecionadas
-          </span>
+      <Panel className="space-y-2.5 text-[12.5px]">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center gap-4 flex-wrap">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {selectedOps.size} de 6 operações selecionadas
+            </span>
 
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Criar ponto de restauração antes de iniciar"
               checked={createRestorePoint}
               disabled={isRunning}
               onChange={(e) => setCreateRestorePoint(e.target.checked)}
-              className="accent-[var(--accent)]"
             />
-            <span>Criar ponto de restauração antes de iniciar</span>
-          </label>
-        </div>
+          </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => void handleCopyConfig()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer"
-          >
-            <ClipboardCopy className="w-3.5 h-3.5" />
-            Copiar configuração selecionada
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ClipboardCopy className="w-3.5 h-3.5" />}
+              onClick={() => void handleCopyConfig()}
+            >
+              Copiar configuração selecionada
+            </Button>
 
-          <button
-            type="button"
-            disabled={selectedOps.size === 0 || isRunning}
-            onClick={() => openReviewFor(Array.from(selectedOps))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-          >
-            Revisar e executar
-          </button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={selectedOps.size === 0 || isRunning}
+              onClick={() => openReviewFor(Array.from(selectedOps))}
+            >
+              Revisar e executar
+            </Button>
+          </div>
         </div>
 
         {createRestorePoint && (
-          <div className="w-full text-[11px] text-[var(--text-muted)]">
-            Aviso: pontos de restauração protegem configurações e arquivos de sistema do Windows, mas <strong>não recuperam arquivos temporários excluídos</strong>.
+          <div className="text-[11px] text-[var(--text-muted)]">
+            Aviso: pontos de restauração protegem configurações e arquivos de sistema do Windows, mas{' '}
+            <strong>não recuperam arquivos temporários excluídos</strong>.
           </div>
         )}
-      </div>
+      </Panel>
 
       {/* Painel de revisão antes da execução */}
       {reviewOps && reviewOps.length > 0 && (
-        <div className="card p-4 border-[var(--accent)] space-y-3 text-xs">
-          <div className="font-semibold text-sm">
-            Revisar e confirmar execução ({reviewOps.length} operação(ões))
-          </div>
-          <ul className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+        <Panel
+          title={`Revisar e confirmar execução (${reviewOps.length} operação(ões))`}
+          className="border-[var(--accent-border)] space-y-3 text-[12.5px]"
+        >
+          <List ariaLabel="Operações de manutenção selecionadas">
             {OPERATION_CARDS.filter((c) => reviewOps.includes(c.id)).map((c) => (
-              <li key={c.id} className="flex items-center justify-between gap-2">
+              <ListRow key={c.id} className="text-[11px] py-2">
                 <span>
                   <strong className="text-[var(--text-primary)]">{c.title}</strong> —{' '}
-                  <span className="mono-num">{c.command.replace('<unidade>', env?.systemDrive ?? 'C:')}</span>
+                  <span className="mono-num text-[var(--text-secondary)]">
+                    {c.command.replace('<unidade>', env?.systemDrive ?? 'C:')}
+                  </span>
                 </span>
                 {c.requiresAdmin && (
-                  <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--warn)] text-[10px]">
+                  <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--warn)] text-[11px]">
                     Requer Admin
                   </span>
                 )}
-              </li>
+              </ListRow>
             ))}
-          </ul>
+          </List>
 
           {reviewNeedsChkdskConfirm && (
-            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--warn)] cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)]">
+              <Checkbox
+                label={`Confirmação específica (chkdsk ${env?.systemDrive ?? 'C:'} /f): entendo que a reparação do volume do Windows pode ser agendada para o próximo boot e que qualquer reinicialização será feita manualmente por mim.`}
                 checked={confirmChkdskFix}
                 onChange={(e) => setConfirmChkdskFix(e.target.checked)}
-                className="mt-0.5 accent-[var(--accent)]"
               />
-              <span>
-                <strong>Confirmação específica (chkdsk {env?.systemDrive ?? 'C:'} /f):</strong> entendo que a reparação do volume do Windows pode ser agendada para o próximo boot e que qualquer reinicialização será feita manualmente por mim.
-              </span>
-            </label>
+            </div>
           )}
 
           {reviewNeedsTempConfirm && (
-            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--warn)] cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)]">
+              <Checkbox
+                label={
+                  preparingTempPlan
+                    ? 'Confirmação específica (limpeza de temporários): preparando plano imutável de prévia…'
+                    : tempPlan
+                      ? `Confirmação específica (limpeza de temporários): confirmo a remoção exclusiva dos ${tempPlan.fileCount} arquivo(s) (${formatBytes(tempPlan.totalBytes)}) congelados na prévia dos escopos selecionados (${Array.from(tempScopes).join(', ')}). Arquivos fora da prévia, novos, alterados ou atrás de junções permanecem intactos; pontos de restauração não recuperam arquivos temporários excluídos.`
+                      : 'Confirmação específica (limpeza de temporários): selecione ao menos um escopo para gerar a prévia imutável.'
+                }
                 checked={confirmTempCleanup}
                 disabled={preparingTempPlan || !tempPlan}
                 onChange={(e) => setConfirmTempCleanup(e.target.checked)}
-                className="mt-0.5 accent-[var(--accent)]"
               />
-              <span>
-                <strong>Confirmação específica (limpeza de temporários):</strong>{' '}
-                {preparingTempPlan
-                  ? 'Preparando plano imutável de prévia…'
-                  : tempPlan
-                    ? `confirmo a remoção exclusiva dos ${tempPlan.fileCount} arquivo(s) (${formatBytes(tempPlan.totalBytes)}) congelados na prévia dos escopos selecionados (${Array.from(tempScopes).join(', ')}). Arquivos fora da prévia, novos, alterados ou atrás de junções permanecem intactos; pontos de restauração não recuperam arquivos temporários excluídos.`
-                    : 'selecione ao menos um escopo para gerar a prévia imutável.'}
-              </span>
-            </label>
+            </div>
           )}
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={!canConfirmReview || starting || isRunning}
+            <Button
+              size="sm"
+              variant="primary"
+              loading={starting}
+              disabled={!canConfirmReview || isRunning}
               onClick={() => void handleStart(reviewOps, false)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
             >
-              {starting ? 'Iniciando...' : 'Confirmar e executar'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setReviewOps(null)}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
-            >
+              {starting ? 'Iniciando…' : 'Confirmar e executar'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setReviewOps(null)}>
               Cancelar
-            </button>
+            </Button>
           </div>
-        </div>
+        </Panel>
       )}
 
       {/* Aviso quando criação de ponto de restauração falhou/está indisponível */}
       {restorePointPaused && queue && (
-        <div className="card p-4 border-[var(--warn)] space-y-2.5 text-xs">
+        <Panel className="border-[var(--warn)] space-y-2.5 text-[12.5px]">
           <div className="flex items-center gap-2 font-semibold text-[var(--warn)]">
-            <AlertTriangle className="w-4 h-4" />
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Ponto de restauração não pôde ser criado — decisão necessária</span>
           </div>
           <p className="text-[var(--text-secondary)]">{queue.restorePoint.message}</p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={starting}
-              onClick={() =>
-                void handleStart(
-                  queue.items.map((i) => i.id),
-                  true
-                )
-              }
-              className="px-3.5 py-1.5 rounded-lg font-medium cursor-pointer"
-              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-            >
-              Continuar mesmo sem ponto de restauração
-            </button>
-          </div>
-        </div>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={starting}
+            onClick={() =>
+              void handleStart(
+                queue.items.map((i) => i.id),
+                true
+              )
+            }
+          >
+            Continuar mesmo sem ponto de restauração
+          </Button>
+        </Panel>
       )}
 
-      {/* Cartões das 6 operações */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {OPERATION_CARDS.map((card) => {
-          const checked = selectedOps.has(card.id);
-          const displayCommand = card.command.replace('<unidade>', env?.systemDrive ?? 'C:');
-          return (
-            <div
-              key={card.id}
-              className="card p-4 space-y-2.5 text-xs flex flex-col justify-between"
-              style={{
-                borderColor: checked ? 'var(--accent)' : undefined
-              }}
-            >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={isRunning}
-                    onClick={() => toggleOp(card.id)}
-                    className="flex items-start gap-2 text-left cursor-pointer disabled:opacity-50"
-                  >
-                    {checked ? (
-                      <CheckSquare className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
-                    ) : (
-                      <Square className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
-                    )}
-                    <div>
-                      <div className="font-semibold text-sm">{card.title}</div>
-                      <div className="text-[11px] mono-num text-[var(--text-muted)]">{displayCommand}</div>
-                    </div>
-                  </button>
+      {/* Lista das 6 operações */}
+      <Panel padded={false}>
+        <List ariaLabel="Operações de manutenção do sistema" className="border-0">
+          {OPERATION_CARDS.map((op) => {
+            const checked = selectedOps.has(op.id);
+            const displayCommand = op.command.replace('<unidade>', env?.systemDrive ?? 'C:');
+            return (
+              <ListRow key={op.id} selected={checked} className="flex-col items-stretch gap-2.5 py-3.5 px-4 text-[12.5px]">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Checkbox
+                      label={op.title}
+                      description={displayCommand}
+                      checked={checked}
+                      disabled={isRunning}
+                      onChange={() => toggleOp(op.id)}
+                    />
+                    <p className="pl-6 text-[var(--text-secondary)]">{op.description}</p>
+                    <p className="pl-6 text-[11px] text-[var(--text-muted)]">{op.effects}</p>
+                  </div>
 
-                  <span
-                    className="px-2 py-0.5 rounded text-[10px] shrink-0"
-                    style={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      color: card.requiresAdmin ? 'var(--warn)' : 'var(--ok)'
-                    }}
-                  >
-                    {card.requiresAdmin ? 'Administrador' : 'Usuário padrão'}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[11px] ${
+                        op.requiresAdmin ? 'text-[var(--warn)]' : 'text-[var(--ok)]'
+                      }`}
+                    >
+                      {op.requiresAdmin ? 'Administrador' : 'Usuário padrão'}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={isRunning}
+                      icon={<Play className="w-3 h-3" />}
+                      onClick={() => openReviewFor([op.id])}
+                    >
+                      Executar individualmente
+                    </Button>
+                  </div>
                 </div>
 
-                <p className="text-[var(--text-secondary)]">{card.description}</p>
-                <p className="text-[11px] text-[var(--text-muted)]">{card.effects}</p>
-
-                {/* Prévia separada dos escopos de temporários */}
-                {card.id === 'clean-temp' && env && (
-                  <div className="space-y-1.5 pt-1">
+                {op.id === 'clean-temp' && env && (
+                  <div className="pl-6 space-y-1.5 pt-1">
                     {env.tempScopes.map((tp) => {
                       const scopeSelected = tempScopes.has(tp.scope);
                       return (
                         <div
                           key={tp.scope}
-                          className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]"
+                          className="p-2 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]"
                         >
-                          <label className="flex items-start gap-2 cursor-pointer min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={scopeSelected}
-                              disabled={isRunning}
-                              onChange={() => toggleTempScope(tp.scope)}
-                              className="mt-0.5 accent-[var(--accent)]"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-medium flex items-center gap-1.5 flex-wrap">
-                                <span>{tp.label}</span>
-                                {tp.requiresAdmin && (
-                                  <span className="px-1.5 py-0.2 rounded bg-[var(--bg-surface)] text-[var(--warn)] text-[10px]">
-                                    Admin
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] mono-num text-[var(--text-muted)] truncate">
-                                {tp.path}
-                              </div>
-                            </div>
-                          </label>
+                          <Checkbox
+                            label={tp.requiresAdmin ? `${tp.label} (Admin)` : tp.label}
+                            description={tp.path}
+                            checked={scopeSelected}
+                            disabled={isRunning}
+                            onChange={() => toggleTempScope(tp.scope)}
+                          />
                           <div className="text-right shrink-0 mono-num">
-                            <div className="font-semibold">{formatBytes(tp.estimatedBytes)}</div>
-                            <div className="text-[10px] text-[var(--text-muted)]">{tp.fileCount} itens</div>
+                            <div className="font-semibold text-[var(--text-primary)]">
+                              {formatBytes(tp.estimatedBytes)}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">{tp.fileCount} itens</div>
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 )}
-              </div>
-
-              <div className="flex items-center justify-end pt-2 border-t border-[var(--border-subtle)]">
-                <button
-                  type="button"
-                  disabled={isRunning}
-                  onClick={() => openReviewFor([card.id])}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
-                >
-                  <Play className="w-3 h-3" />
-                  Executar individualmente
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              </ListRow>
+            );
+          })}
+        </List>
+      </Panel>
 
       {/* Progresso e resultados da fila */}
       {queue && queue.items.length > 0 && (
-        <div className="card p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2 font-semibold">
-              {isRunning ? (
-                <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-[var(--ok)]" />
-              )}
-              <span>{isRunning ? 'Manutenção em andamento' : 'Resultados da última execução'}</span>
-            </div>
-
+        <Panel
+          title={isRunning ? 'Manutenção em andamento' : 'Resultados da última execução'}
+          description={
+            queue.restorePoint.status !== 'not-requested'
+              ? `Ponto de restauração: ${queue.restorePoint.message}`
+              : undefined
+          }
+          actions={
             <div className="flex items-center gap-2">
               {isRunning && !queue.stopAfterCurrent && (
-                <button
-                  type="button"
-                  onClick={() => void handleStopAfterCurrent()}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] bg-[var(--bg-elevated)] cursor-pointer"
-                >
+                <Button size="sm" variant="secondary" onClick={() => void handleStopAfterCurrent()}>
                   Parar após a operação atual
-                </button>
+                </Button>
               )}
               {!isRunning && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Download className="w-3.5 h-3.5" />}
                   onClick={() => void handleExportLog()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
                   Exportar log
-                </button>
+                </Button>
               )}
             </div>
-          </div>
-
-          {queue.restorePoint.status !== 'not-requested' && (
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px]">
-              <strong>Ponto de restauração:</strong> {queue.restorePoint.message}
-            </div>
-          )}
-
-          <div className="space-y-2">
+          }
+          padded={false}
+        >
+          <List ariaLabel="Resultados da fila de manutenção" className="border-0">
             {queue.items.map((item) => {
               const meta = STATUS_META[item.status];
               return (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                <ListRow key={item.id} className="flex-col items-stretch gap-1.5 py-3 px-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-[12.5px]">
                     <div className="flex items-center gap-2">
-                      {item.status === 'running' && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />}
-                      {item.status === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" />}
-                      {item.status === 'failed' && <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" />}
+                      {item.status === 'running' && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" aria-hidden="true" />
+                      )}
+                      {item.status === 'success' && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" aria-hidden="true" />
+                      )}
+                      {item.status === 'failed' && (
+                        <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" aria-hidden="true" />
+                      )}
                       {(item.status === 'inconclusive' ||
                         item.status === 'scheduled-reboot' ||
                         item.status === 'reboot-required' ||
                         item.status === 'awaiting-decision') && (
-                        <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)]" />
+                        <HelpCircle className="w-3.5 h-3.5 text-[var(--warn)]" aria-hidden="true" />
                       )}
-                      {item.id === 'flush-dns' && item.status === 'queued' && <Wifi className="w-3.5 h-3.5 text-[var(--text-muted)]" />}
-                      {item.id === 'clean-temp' && item.status === 'queued' && <Trash2 className="w-3.5 h-3.5 text-[var(--text-muted)]" />}
-                      <span className="font-semibold">{item.title}</span>
+                      {item.id === 'flush-dns' && item.status === 'queued' && (
+                        <Wifi className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                      )}
+                      {item.id === 'clean-temp' && item.status === 'queued' && (
+                        <Trash2 className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                      )}
+                      <span className="font-semibold text-[var(--text-primary)]">{item.title}</span>
                       {item.durationMs !== null && (
                         <span className="text-[11px] text-[var(--text-muted)] mono-num">
                           {(item.durationMs / 1000).toFixed(1)}s
                         </span>
                       )}
                     </div>
-                    <span className="font-medium" style={{ color: meta.color }}>
-                      {meta.label}
-                    </span>
+                    <span className={`font-medium ${statusTokenToClass(meta.color)}`}>{meta.label}</span>
                   </div>
 
                   {item.status === 'running' && (
-                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                       <div className="h-full w-1/3 bg-[var(--accent)] animate-pulse rounded-full" />
                     </div>
                   )}
@@ -733,31 +670,29 @@ export function SystemMaintenanceTab() {
 
                   {item.status === 'awaiting-decision' && item.id === 'sfc-scan' && !isRunning && (
                     <div className="pt-1">
-                      <button
-                        type="button"
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Play className="w-3 h-3" />}
                         onClick={() => openReviewFor(['sfc-scan'])}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--warn)] text-[var(--warn)] bg-[var(--bg-surface)] cursor-pointer"
                       >
-                        <Play className="w-3 h-3" />
                         Executar SFC individualmente
-                      </button>
+                      </Button>
                     </div>
                   )}
 
-                  {item.error && (
-                    <div className="text-[11px] text-[var(--danger)]">{item.error}</div>
-                  )}
+                  {item.error && <div className="text-[11px] text-[var(--danger)]">{item.error}</div>}
 
                   {item.outputExcerpt && (
-                    <pre className="p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] mono-num whitespace-pre-wrap max-h-36 overflow-y-auto">
+                    <pre className="p-2 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] mono-num whitespace-pre-wrap max-h-36 overflow-y-auto">
                       {item.outputExcerpt}
                     </pre>
                   )}
-                </div>
+                </ListRow>
               );
             })}
-          </div>
-        </div>
+          </List>
+        </Panel>
       )}
     </div>
   );

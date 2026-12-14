@@ -25,10 +25,10 @@ export const RISK_META: Record<DeepCleanRisk, { label: string; color: string }> 
 
 export const STATUS_META: Record<DeepCleanSessionStatus, { label: string; color: string; bg: string }> = {
   running: { label: 'Varrendo…', color: 'var(--accent)', bg: 'var(--accent-soft)' },
-  completed: { label: 'Varredura completa', color: 'var(--ok)', bg: 'rgba(52,211,153,0.14)' },
-  partial: { label: 'Varredura parcial', color: 'var(--warn)', bg: 'rgba(245,165,36,0.14)' },
+  completed: { label: 'Varredura completa', color: 'var(--ok)', bg: 'var(--risk-safe-bg)' },
+  partial: { label: 'Varredura parcial', color: 'var(--warn)', bg: 'var(--risk-moderate-bg)' },
   cancelled: { label: 'Cancelada', color: 'var(--text-muted)', bg: 'var(--bg-elevated)' },
-  failed: { label: 'Falhou', color: 'var(--danger)', bg: 'rgba(244,63,94,0.14)' }
+  failed: { label: 'Falhou', color: 'var(--danger)', bg: 'var(--risk-experimental-bg)' }
 };
 
 export const PAGE_SIZE = 50;

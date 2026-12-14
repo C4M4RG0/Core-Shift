@@ -1,18 +1,39 @@
-import { BrowserWindow, app } from 'electron';
+import { BrowserWindow, app, nativeTheme } from 'electron';
 import { join } from 'node:path';
 import { APP_HOST, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
+import type { ThemeMode } from '@shared/types/app';
 import { isTrustedOrigin } from '@main/security/policy';
+
+export const WINDOW_BG_DARK = '#1E1F21';
+export const WINDOW_BG_LIGHT = '#F3F3F2';
+
+export function resolveWindowBackgroundColor(
+  theme: ThemeMode,
+  shouldUseDarkColors: boolean = nativeTheme.shouldUseDarkColors
+): string {
+  if (theme === 'light') return WINDOW_BG_LIGHT;
+  if (theme === 'dark') return WINDOW_BG_DARK;
+  return shouldUseDarkColors ? WINDOW_BG_DARK : WINDOW_BG_LIGHT;
+}
+
+export function syncNativeThemeSource(theme: ThemeMode): void {
+  nativeTheme.themeSource = theme;
+}
 
 export interface CreateMainWindowOptions {
   preloadPath: string;
   devRendererUrl?: string;
   iconPath?: string;
+  theme?: ThemeMode;
   startMinimized: boolean;
   shouldCloseToTray: () => boolean;
   isQuitting: () => boolean;
 }
 
 export function createMainWindow(opts: CreateMainWindowOptions): BrowserWindow {
+  const initialTheme = opts.theme ?? 'dark';
+  syncNativeThemeSource(initialTheme);
+
   const win = new BrowserWindow({
     title: APP_NAME,
     width: 1280,
@@ -20,7 +41,7 @@ export function createMainWindow(opts: CreateMainWindowOptions): BrowserWindow {
     minWidth: 1000,
     minHeight: 680,
     show: false,
-    backgroundColor: '#0b0e14',
+    backgroundColor: resolveWindowBackgroundColor(initialTheme),
     autoHideMenuBar: true,
     icon: opts.iconPath,
     webPreferences: {

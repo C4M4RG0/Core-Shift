@@ -2,18 +2,29 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  CheckSquare,
   ExternalLink,
   FlaskConical,
   Play,
   ScanSearch,
   ShieldCheck,
-  Sparkles,
-  Square
+  Sliders
 } from 'lucide-react';
 import type { ApplyExecutionReport, OptimizationProfile } from '@shared/types/backup';
 import type { OptimizationCategory, RiskLevel } from '@shared/types/optimization';
-import { OptimizationStateBadge, RiskBadge } from '@renderer/components/StatusBadge';
+import {
+  Button,
+  ChangeNote,
+  Checkbox,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  RiskMeter,
+  Select,
+  StateBadge,
+  TextField,
+  Toast
+} from '@renderer/components/ui';
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 const CATEGORY_LABELS: Record<OptimizationCategory, string> = {
@@ -26,6 +37,13 @@ const CATEGORY_LABELS: Record<OptimizationCategory, string> = {
   power: 'Energia',
   network: 'Rede',
   system: 'Sistema'
+};
+
+const RISK_LABELS: Record<RiskLevel, string> = {
+  safe: 'Segura',
+  moderate: 'Moderada',
+  advanced: 'Avançada',
+  experimental: 'Experimental'
 };
 
 const RESTART_LABELS = {
@@ -126,8 +144,8 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       setSimError(null);
       try {
         await simulateOptimizations(eligibleIds);
-      } catch (err) {
-        setSimError(err instanceof Error ? err.message : String(err));
+      } catch {
+        setSimError('Não foi possível simular o perfil selecionado. Tente detectar o estado novamente.');
       }
     } else {
       clearSimulation();
@@ -152,8 +170,8 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
     setApplyReport(null);
     try {
       await simulateOptimizations(Array.from(selected));
-    } catch (err) {
-      setSimError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setSimError('Não foi possível simular as otimizações selecionadas. Revise a seleção e tente novamente.');
     }
   };
 
@@ -175,7 +193,6 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       });
       setApplyReport(report);
       setConfirmingApply(false);
-      // Desmarca automaticamente as caixas de seleção dos itens aplicados
       const appliedIds = new Set(
         report.items
           .filter((item) => item.status === 'applied' || item.status === 'skipped')
@@ -190,8 +207,8 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
       }
       clearSimulation();
       await detectOptimizations();
-    } catch (err) {
-      setSimError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setSimError('Não foi possível concluir a aplicação. Verifique as permissões de administrador e tente novamente.');
     } finally {
       setApplying(false);
     }
@@ -202,254 +219,261 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
     void window.coreshift.app.openExternal(url);
   };
 
+  const categoryOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todas as categorias' },
+      ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))
+    ],
+    []
+  );
+
+  const riskOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todos os riscos' },
+      { value: 'safe', label: 'Segura' },
+      { value: 'moderate', label: 'Moderada' },
+      { value: 'advanced', label: 'Avançada' },
+      { value: 'experimental', label: 'Experimental' }
+    ],
+    []
+  );
+
   return (
     <div className="space-y-5 max-w-[1440px] mx-auto">
-      {/* Banner informativo v0.2.0 */}
-      <div
-        className="card p-4 flex items-start gap-3"
-        style={{ borderColor: 'var(--accent-border)', backgroundColor: 'var(--accent-soft)' }}
-      >
-        <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
-        <div className="text-xs space-y-1">
-          <div className="font-semibold text-[var(--text-primary)]">
-            {titleOverride ?? 'Motor de otimização com Backup e Restauração obrigatórios (v0.2.0)'}
+      {/* Banner informativo de segurança */}
+      <Panel className="border-[var(--accent-border)] bg-[var(--accent-soft)]">
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <div className="text-[12.5px] space-y-1">
+            <div className="font-semibold text-[var(--text-primary)]">
+              {titleOverride ?? 'Otimização com backup e restauração obrigatórios'}
+            </div>
+            <p className="text-[var(--text-secondary)]">
+              Antes de aplicar qualquer alteração, o CoreShift grava um snapshot completo com integridade SHA-256 em
+              SQLite e verifica cada mudança após a gravação. Em caso de falha parcial, a alteração é revertida
+              automaticamente. Nenhuma alteração ocorre sem simulação e confirmação explícita.
+            </p>
           </div>
-          <p className="text-[var(--text-secondary)]">
-            Antes de aplicar qualquer alteração, o CoreShift grava um snapshot completo com integridade SHA-256 em
-            SQLite e verifica cada mudança após a gravação. Em caso de falha parcial, a alteração é revertida
-            automaticamente. Nenhuma alteração ocorre sem simulação e confirmação explícita.
-          </p>
         </div>
-      </div>
+      </Panel>
 
-      {/* Perfis predefinidos (oculto na tela filtrada de Privacidade) */}
+      {/* Perfis predefinidos como lista de opções selecionáveis */}
       {!defaultCategories && profiles.length > 0 && (
-        <div className="card p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Sparkles className="w-4 h-4 text-[var(--accent)]" />
-            Perfis predefinidos (carregam simulação para revisão — nunca aplicam automaticamente)
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <Panel
+          title="Perfis predefinidos"
+          description="Carregam uma simulação para revisão e nunca aplicam alterações automaticamente."
+          padded={false}
+        >
+          <List ariaLabel="Perfis predefinidos de otimização" className="border-0">
             {profiles.map((p) => {
               const active = activeProfile === p.id;
               return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => void handleSelectProfile(p)}
-                  className="card-elevated p-3 text-left space-y-1 transition-colors cursor-pointer"
-                  style={{
-                    borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
-                    backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-elevated)'
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-xs">{p.name}</span>
-                    {p.optimizationIds.length > 0 && (
-                      <span className="mono-num text-[10px] text-[var(--text-muted)]">
-                        {p.optimizationIds.length} itens
+                <ListRow key={p.id} selected={active}>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                        {p.name}
                       </span>
-                    )}
+                      {p.optimizationIds.length > 0 && (
+                        <span className="mono-num text-[11px] text-[var(--text-muted)]">
+                          {p.optimizationIds.length} itens
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12.5px] text-[var(--text-secondary)] leading-snug">
+                      {p.description}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-snug">{p.description}</p>
-                </button>
+                  <div className="shrink-0">
+                    <Button
+                      size="sm"
+                      variant={active ? 'secondary' : 'ghost'}
+                      aria-pressed={active}
+                      onClick={() => void handleSelectProfile(p)}
+                    >
+                      {active ? 'Selecionado' : 'Selecionar perfil'}
+                    </Button>
+                  </div>
+                </ListRow>
               );
             })}
-          </div>
-        </div>
+          </List>
+        </Panel>
       )}
 
       {/* Resultado da aplicação */}
       {applyReport && (
-        <div className="card p-4 space-y-2.5 border-[var(--ok)]/40 text-xs">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2 font-semibold text-[var(--ok)]">
-              <CheckCircle2 className="w-4 h-4" />
-              Execução concluída: {applyReport.summary.applied} aplicada(s), {applyReport.summary.skipped} ignorada(s),{' '}
-              {applyReport.summary.rolledBack} revertida(s) por falha, {applyReport.summary.failed} erro(s)
+        <Panel className="border-[var(--ok)]">
+          <div className="space-y-2.5 text-[12.5px]">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2 font-semibold text-[var(--ok)]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Execução concluída: {applyReport.summary.applied} aplicada(s), {applyReport.summary.skipped}{' '}
+                  ignorada(s), {applyReport.summary.rolledBack} revertida(s) por falha, {applyReport.summary.failed}{' '}
+                  erro(s).
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {applyReport.items.some((item) => {
+                  if (item.status !== 'applied') return false;
+                  const def = optimizations.find((o) => o.id === item.optimizationId);
+                  return def?.restart === 'explorer';
+                }) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={restartingExplorer}
+                    onClick={async () => {
+                      setRestartingExplorer(true);
+                      setExplorerMsg(null);
+                      try {
+                        const res = await window.coreshift.tools.restartExplorer();
+                        setExplorerMsg(res.message);
+                      } catch {
+                        setExplorerMsg(
+                          'Não foi possível reiniciar o Windows Explorer. Reinicie manualmente pelo Gerenciador de Tarefas.'
+                        );
+                      } finally {
+                        setRestartingExplorer(false);
+                      }
+                    }}
+                  >
+                    {restartingExplorer ? 'Reiniciando Explorer…' : 'Reiniciar Windows Explorer'}
+                  </Button>
+                )}
+                {applyReport.snapshotId && (
+                  <Button size="sm" variant="secondary" onClick={() => setRoute('history')}>
+                    Abrir restauração
+                  </Button>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {applyReport.items.some((item) => {
-                if (item.status !== 'applied') return false;
-                const def = optimizations.find((o) => o.id === item.optimizationId);
-                return def?.restart === 'explorer';
-              }) && (
-                <button
-                  type="button"
-                  disabled={restartingExplorer}
-                  onClick={async () => {
-                    setRestartingExplorer(true);
-                    setExplorerMsg(null);
-                    try {
-                      const res = await window.coreshift.tools.restartExplorer();
-                      setExplorerMsg(res.message);
-                    } catch (err) {
-                      setExplorerMsg(err instanceof Error ? err.message : String(err));
-                    } finally {
-                      setRestartingExplorer(false);
-                    }
-                  }}
-                  className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--warn)]/60 bg-[var(--bg-elevated)] text-[var(--warn)] cursor-pointer disabled:opacity-50"
-                  title="Ação explícita opcional: reinicia explorer.exe para aplicar alterações de interface imediatamente"
-                >
-                  {restartingExplorer ? 'Reiniciando Explorer…' : 'Reiniciar Windows Explorer (opcional)'}
-                </button>
-              )}
-              {applyReport.snapshotId && (
-                <button
-                  type="button"
-                  onClick={() => setRoute('history')}
-                  className="cs-focus-ring px-3 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer"
-                >
-                  Ver snapshot e restauração →
-                </button>
-              )}
-            </div>
+            {explorerMsg && <div className="text-[11px] text-[var(--text-secondary)]">{explorerMsg}</div>}
+            {applyReport.items.some((i) => i.status === 'failed' || i.status === 'rolled-back') && (
+              <div className="space-y-1 text-[var(--warn)]">
+                {applyReport.items
+                  .filter((i) => i.status === 'failed' || i.status === 'rolled-back')
+                  .map((i) => (
+                    <div key={i.optimizationId}>
+                      • {i.optimizationName}: {i.status} — {i.reason}
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
-          {explorerMsg && <div className="text-[11px] text-[var(--text-secondary)]">{explorerMsg}</div>}
-          {applyReport.items.some((i) => i.status === 'failed' || i.status === 'rolled-back') && (
-            <div className="space-y-1 text-[var(--warn)]">
-              {applyReport.items
-                .filter((i) => i.status === 'failed' || i.status === 'rolled-back')
-                .map((i) => (
-                  <div key={i.optimizationId}>
-                    • {i.optimizationName}: {i.status} — {i.reason}
-                  </div>
-                ))}
-            </div>
-          )}
-        </div>
+        </Panel>
       )}
 
       {/* Barra de ações e filtros */}
-      <div className="card p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filtrar otimizações…"
-            className="px-3 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] w-52"
-          />
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <TextField
+              label="Buscar"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filtrar otimizações…"
+              className="w-56"
+            />
 
-          {!defaultCategories && (
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+            {!defaultCategories && (
+              <Select
+                label="Categoria"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                options={categoryOptions}
+              />
+            )}
+
+            <Select
+              label="Risco"
+              value={riskFilter}
+              onChange={(e) => setRiskFilter(e.target.value)}
+              options={riskOptions}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={selectAllFiltered}>
+              Selecionar elegíveis
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={selected.size === 0}
+              onClick={() => {
+                setSelected(new Set());
+                setActiveProfile('custom');
+              }}
             >
-              <option value="all">Todas as categorias</option>
-              {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select
-            value={riskFilter}
-            onChange={(e) => setRiskFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-          >
-            <option value="all">Todos os riscos</option>
-            <option value="safe">Segura</option>
-            <option value="moderate">Moderada</option>
-            <option value="advanced">Avançada</option>
-            <option value="experimental">Experimental</option>
-          </select>
+              Limpar seleção ({selected.size})
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={detecting}
+              icon={<ScanSearch className="w-3.5 h-3.5" />}
+              onClick={() => void detectOptimizations()}
+            >
+              {detecting ? 'Detectando…' : 'Detectar estado'}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={simulating}
+              disabled={selected.size === 0}
+              disabledReason={selected.size === 0 ? 'Selecione ao menos uma otimização elegível' : undefined}
+              icon={<FlaskConical className="w-3.5 h-3.5" />}
+              onClick={() => void handleSimulate()}
+            >
+              {simulating ? 'Simulando…' : `Simular (${selected.size})`}
+            </Button>
+          </div>
         </div>
+      </Panel>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={selectAllFiltered}
-            className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            Selecionar elegíveis
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelected(new Set());
-              setActiveProfile('custom');
-            }}
-            disabled={selected.size === 0}
-            className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
-          >
-            Limpar seleção ({selected.size})
-          </button>
-          <button
-            type="button"
-            onClick={() => void detectOptimizations()}
-            disabled={detecting}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
-          >
-            <ScanSearch className="w-3.5 h-3.5" />
-            {detecting ? 'Detectando…' : 'Detectar estado'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSimulate()}
-            disabled={selected.size === 0 || simulating}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#061210] disabled:opacity-40 cursor-pointer"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            <FlaskConical className="w-3.5 h-3.5" />
-            {simulating ? 'Simulando…' : `Simular (${selected.size})`}
-          </button>
-        </div>
-      </div>
-
-      {simError && (
-        <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{simError}</div>
-      )}
+      {simError && <Toast tone="danger" message={simError} onDismiss={() => setSimError(null)} />}
 
       {/* Resultado da simulação + confirmação de aplicação com backup */}
       {simulationPlan && (
-        <div className="card p-4 space-y-4 border-[var(--accent-border)]">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div>
-              <h3 className="text-sm font-semibold flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-[var(--accent)]" />
-                Revisão da simulação
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                {simulationPlan.summary.willApply} aplicável(is) • {simulationPlan.summary.skipped} ignorada(s) •
-                Risco máximo: <strong className="uppercase">{simulationPlan.summary.highestRisk}</strong> •{' '}
-                {RESTART_LABELS[simulationPlan.summary.restart]}
-                {simulationPlan.summary.requiresAdmin ? ' • Requer administrador' : ''}
-              </p>
-            </div>
+        <Panel
+          title="Revisão da simulação"
+          description={`${simulationPlan.summary.willApply} aplicável(is) • ${simulationPlan.summary.skipped} ignorada(s) • Risco máximo: ${
+            RISK_LABELS[simulationPlan.summary.highestRisk as RiskLevel] ?? simulationPlan.summary.highestRisk
+          } • ${RESTART_LABELS[simulationPlan.summary.restart]}${
+            simulationPlan.summary.requiresAdmin ? ' • Requer administrador' : ''
+          }`}
+          actions={
             <div className="flex items-center gap-2">
               {simulationPlan.applyAvailable && simulationPlan.summary.willApply > 0 && !confirmingApply && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Play className="w-3.5 h-3.5" />}
                   onClick={() => setConfirmingApply(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#061210] cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)' }}
                 >
-                  <Play className="w-3.5 h-3.5" />
                   Criar backup e aplicar ({simulationPlan.summary.willApply})
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="secondary"
                 onClick={() => {
                   setConfirmingApply(false);
                   clearSimulation();
                 }}
-                className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
-                Fechar
-              </button>
+                Fechar simulação
+              </Button>
             </div>
-          </div>
-
+          }
+          className="border-[var(--accent-border)] space-y-4"
+        >
           {confirmingApply && (
-            <div className="card-elevated p-3.5 border border-[var(--warn)]/50 space-y-2.5 text-xs">
+            <Panel className="border-[var(--warn)] bg-[var(--bg-elevated)] space-y-2.5 text-[12.5px]">
               <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4" />
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Confirmar aplicação com backup automático
               </div>
               <p className="text-[var(--text-secondary)]">
@@ -458,51 +482,42 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
                 individualmente ou restaurar o lote inteiro em <strong>Histórico e restauração</strong>.
               </p>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={applying}
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={applying}
+                  icon={<ShieldCheck className="w-3.5 h-3.5" />}
                   onClick={() => void handleConfirmApply()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#061210] cursor-pointer disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--accent)' }}
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
                   {applying ? 'Aplicando e verificando…' : 'Confirmar e aplicar agora'}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
                   disabled={applying}
                   onClick={() => setConfirmingApply(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] cursor-pointer"
                 >
                   Cancelar
-                </button>
+                </Button>
               </div>
-            </div>
+            </Panel>
           )}
 
-          <div className="space-y-2.5">
+          <List ariaLabel="Itens da simulação" className="border-t border-[var(--border-subtle)]">
             {simulationPlan.items.map((item) => (
-              <div key={item.id} className="card-elevated p-3 space-y-2 text-xs">
+              <ListRow key={item.id} className="flex-col items-stretch gap-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{item.name}</span>
-                    <RiskBadge risk={item.risk as RiskLevel} />
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[11px]"
-                      style={{
-                        backgroundColor: item.willApply ? 'rgba(52,211,153,0.14)' : 'rgba(148,163,184,0.14)',
-                        color: item.willApply ? '#34d399' : 'var(--text-secondary)'
-                      }}
-                    >
-                      {item.willApply ? 'Será aplicada' : 'Ignorada'}
-                    </span>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="font-semibold text-[12.5px] text-[var(--text-primary)]">{item.name}</span>
+                    <RiskMeter level={item.risk as RiskLevel} />
+                    <StateBadge state={item.willApply ? 'applied' : 'not-applied'} />
                   </div>
                   <span className="mono-num text-[11px] text-[var(--text-muted)]">{item.id}</span>
                 </div>
 
                 {item.blockDetails.length > 0 && (
-                  <div className="text-[var(--warn)] flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <div className="text-[12.5px] text-[var(--warn)] flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{item.blockDetails.join(' ')}</span>
                   </div>
                 )}
@@ -543,116 +558,115 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
                     </table>
                   </div>
                 )}
-              </div>
+              </ListRow>
             ))}
-          </div>
-        </div>
+          </List>
+        </Panel>
       )}
 
       {/* Lista de otimizações */}
-      <div className="space-y-2.5">
-        {filtered.map((opt) => {
-          const det = detections[opt.id];
-          const isApplied = det?.state === 'applied';
-          const isSelectable = !opt.detectOnly && !isApplied;
-          const isSelected = isSelectable && selected.has(opt.id);
-          return (
-            <div key={opt.id} className="card p-4 space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <button
-                    type="button"
-                    disabled={!isSelectable}
-                    aria-disabled={!isSelectable}
-                    aria-label={
-                      isApplied
-                        ? `${opt.name} (já aplicada)`
-                        : opt.detectOnly
-                          ? `${opt.name} (somente detecção)`
-                          : `Selecionar ${opt.name}`
-                    }
-                    onClick={() => toggleSelect(opt.id)}
-                    className="mt-0.5 text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:text-[var(--text-secondary)]"
-                    title={
-                      isApplied
-                        ? 'Já aplicada — use Histórico e restauração para reverter'
-                        : opt.detectOnly
-                          ? 'Somente detecção'
-                          : 'Selecionar para simulação'
-                    }
-                  >
-                    {isSelected ? (
-                      <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                    ) : (
-                      <Square className="w-4 h-4" />
-                    )}
-                  </button>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm">{opt.name}</span>
-                      <RiskBadge risk={opt.risk} />
-                      <OptimizationStateBadge state={det?.state} />
-                      <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                        {CATEGORY_LABELS[opt.category]}
-                      </span>
-                      {opt.requiresAdmin && (
-                        <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--warn)]">
-                          Requer admin
+      <Panel padded={false}>
+        {filtered.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              icon={<Sliders className="w-5 h-5" />}
+              title="Nenhuma otimização encontrada com estes filtros"
+              description="Limpe os filtros ativos ou altere a busca para visualizar todo o catálogo disponível."
+              actionLabel="Limpar filtros"
+              onAction={() => {
+                setSearch('');
+                setCategoryFilter('all');
+                setRiskFilter('all');
+              }}
+            />
+          </div>
+        ) : (
+          <List ariaLabel="Catálogo de otimizações" className="border-0">
+            {filtered.map((opt) => {
+              const det = detections[opt.id];
+              const isApplied = det?.state === 'applied';
+              const isSelectable = !opt.detectOnly && !isApplied;
+              const isSelected = isSelectable && selected.has(opt.id);
+              return (
+                <ListRow key={opt.id} selected={isSelected} className="flex-col items-stretch gap-2.5 py-3.5 px-4">
+                  <div className="flex items-start justify-between gap-4 flex-wrap lg:flex-nowrap">
+                    <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                      <Checkbox
+                        label={opt.name}
+                        description={opt.description}
+                        checked={isSelected}
+                        disabled={!isSelectable}
+                        onChange={() => toggleSelect(opt.id)}
+                      />
+                      <div className="flex items-center gap-2 flex-wrap pl-6">
+                        <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+                          {CATEGORY_LABELS[opt.category]}
                         </span>
-                      )}
-                      {opt.detectOnly && (
-                        <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--info)]">
-                          Somente diagnóstico
-                        </span>
-                      )}
+                        {opt.requiresAdmin && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--warn)]">
+                            Requer administrador
+                          </span>
+                        )}
+                        {opt.detectOnly && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--info)]">
+                            Somente diagnóstico
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)]">{opt.description}</p>
-                  </div>
-                </div>
-                <span className="mono-num text-[11px] text-[var(--text-muted)] shrink-0 hidden lg:inline">
-                  {opt.id}
-                </span>
-              </div>
 
-              <div className="pl-7 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1 border-t border-[var(--border-subtle)]">
-                <div>
-                  <span className="text-[11px] text-[var(--text-muted)] block">Finalidade</span>
-                  <span className="text-[var(--text-secondary)]">{opt.purpose}</span>
-                </div>
-                <div>
-                  <span className="text-[11px] text-[var(--text-muted)] block">Efeitos colaterais</span>
-                  <span className="text-[var(--text-secondary)]">{opt.sideEffects.join(' ')}</span>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] text-[var(--text-muted)] block">
-                    Reinicialização e evidências
-                  </span>
-                  <div className="text-[var(--text-secondary)]">{RESTART_LABELS[opt.restart]}</div>
-                  <div className="flex flex-wrap gap-2">
-                    {opt.evidence.map((ev, idx) =>
-                      ev.url ? (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => openRef(ev.url)}
-                          className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
-                        >
-                          {ev.title}
-                          <ExternalLink className="w-3 h-3" />
-                        </button>
-                      ) : (
-                        <span key={idx} className="text-[11px] text-[var(--text-muted)]">
-                          {ev.title}
-                        </span>
-                      )
-                    )}
+                    {/* Posição padronizada: RiskMeter + ChangeNote + StateBadge */}
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <div className="flex items-center gap-3 flex-wrap justify-end">
+                        <RiskMeter level={opt.risk} />
+                        <StateBadge state={det?.state ?? 'unknown'} />
+                      </div>
+                      <ChangeNote reversible={opt.reversible} restart={opt.restart} />
+                    </div>
                   </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+
+                  <div className="pl-7 grid grid-cols-1 md:grid-cols-3 gap-3 text-[12.5px] pt-2 border-t border-[var(--border-subtle)]">
+                    <div>
+                      <span className="text-[11px] text-[var(--text-muted)] block">Finalidade</span>
+                      <span className="text-[var(--text-secondary)]">{opt.purpose}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-[var(--text-muted)] block">Efeitos colaterais</span>
+                      <span className="text-[var(--text-secondary)]">{opt.sideEffects.join(' ')}</span>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-[var(--text-muted)] block">
+                        Reinicialização e evidências
+                      </span>
+                      <div className="text-[var(--text-secondary)]">{RESTART_LABELS[opt.restart]}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {opt.evidence.map((ev, idx) =>
+                          ev.url ? (
+                            <Button
+                              key={idx}
+                              size="sm"
+                              variant="ghost"
+                              icon={<ExternalLink className="w-3 h-3" />}
+                              onClick={() => openRef(ev.url)}
+                              className="h-6 px-1.5 text-[11px] text-[var(--accent)]"
+                            >
+                              {ev.title}
+                            </Button>
+                          ) : (
+                            <span key={idx} className="text-[11px] text-[var(--text-muted)]">
+                              {ev.title}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </ListRow>
+              );
+            })}
+          </List>
+        )}
+      </Panel>
     </div>
   );
 }

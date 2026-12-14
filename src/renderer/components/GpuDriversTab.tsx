@@ -21,7 +21,25 @@ import type {
   GpuInstallJobState,
   GpuInstallJobStatus
 } from '@shared/types/gpu-drivers';
+import { Button, EmptyState, Panel, Toast } from '@renderer/components/ui';
 import { formatDateTime, textOrUnavailable, UNAVAILABLE } from '@renderer/lib/format';
+
+function gpuTokenToText(color: string): string {
+  if (color.includes('--ok')) return 'text-[var(--ok)]';
+  if (color.includes('--danger')) return 'text-[var(--danger)]';
+  if (color.includes('--warn')) return 'text-[var(--warn)]';
+  if (color.includes('--accent')) return 'text-[var(--accent)]';
+  return 'text-[var(--text-secondary)]';
+}
+
+function gpuDecisionClass(bg: string, color: string): string {
+  const txt = gpuTokenToText(color);
+  if (bg.includes('--risk-safe-bg')) return `bg-[var(--risk-safe-bg)] ${txt}`;
+  if (bg.includes('--risk-moderate-bg')) return `bg-[var(--risk-moderate-bg)] ${txt}`;
+  if (bg.includes('--risk-experimental-bg')) return `bg-[var(--risk-experimental-bg)] ${txt}`;
+  if (bg.includes('--accent-soft')) return `bg-[var(--accent-soft)] ${txt}`;
+  return `bg-[var(--bg-elevated)] ${txt}`;
+}
 
 const BRANCH_LABELS: Record<GpuDriverBranch, string> = {
   recommended: 'Recomendado',
@@ -55,22 +73,22 @@ const DECISION_BADGE: Record<GpuCompatibilityDecision, { label: string; color: s
   'legacy-driver-only': {
     label: 'Somente driver compatível',
     color: 'var(--warn)',
-    bg: 'rgba(245,165,36,0.14)'
+    bg: 'var(--risk-moderate-bg)'
   },
   'up-to-date': {
     label: 'Driver atualizado',
     color: 'var(--ok)',
-    bg: 'rgba(52,211,153,0.14)'
+    bg: 'var(--risk-safe-bg)'
   },
   'oem-or-pro-required': {
     label: 'OEM / Profissional',
     color: 'var(--warn)',
-    bg: 'rgba(245,165,36,0.14)'
+    bg: 'var(--risk-moderate-bg)'
   },
   ambiguous: {
     label: 'Compatibilidade não confirmada',
     color: 'var(--warn)',
-    bg: 'rgba(245,165,36,0.14)'
+    bg: 'var(--risk-moderate-bg)'
   },
   'unsupported-vendor': {
     label: 'Outro fabricante',
@@ -159,43 +177,35 @@ export function GpuDriversTab() {
 
   return (
     <div className="space-y-4">
-      {/* Cabeçalho */}
-      <div className="card p-4 flex items-center justify-between flex-wrap gap-3 text-xs">
-        <div className="space-y-0.5">
-          <div className="font-semibold text-sm flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
-            Drivers de vídeo (AMD &amp; NVIDIA)
-          </div>
-          <p className="text-[var(--text-secondary)]">
-            Identificação por IDs de hardware (VEN/DEV/SUBSYS), verificação separada de driver e software do fabricante,
-            e validação de integridade antes de qualquer instalador.
-          </p>
-          {report && (
-            <div className="text-[11px] text-[var(--text-muted)] mono-num">
-              {report.osSummary}
-              {report.isHybridSystem ? ' • Sistema híbrido (múltiplos adaptadores)' : ''}
-            </div>
-          )}
-        </div>
+      <Panel
+        title="Drivers de vídeo (AMD e NVIDIA)"
+        description={
+          report
+            ? `Identificação por VEN/DEV/SUBSYS com validação de integridade. ${report.osSummary}${
+                report.isHybridSystem ? ' • Sistema híbrido' : ''
+              }`
+            : 'Identificação por IDs de hardware (VEN/DEV/SUBSYS), verificação separada de driver e software do fabricante e validação de integridade.'
+        }
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={loading}
+            disabled={isJobActive}
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            onClick={() => void load(true)}
+          >
+            {loading ? 'Reverificando…' : 'Reverificar drivers'}
+          </Button>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={() => void load(true)}
-          disabled={loading || isJobActive}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-45"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          {loading ? 'Reverificando…' : 'Reverificar drivers'}
-        </button>
-      </div>
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
-
-      {/* Atualizações pendentes de reinicialização */}
       {report && report.pendingUpdates.some((p) => p.status === 'pending-reboot') && (
-        <div className="card p-4 border-[var(--warn)]/60 space-y-2 text-xs">
+        <Panel className="border-[var(--warn)] space-y-2 text-[12.5px]">
           <div className="font-semibold text-[var(--warn)] flex items-center gap-2">
-            <RotateCw className="w-4 h-4 shrink-0" />
+            <RotateCw className="w-4 h-4 shrink-0" aria-hidden="true" />
             Atualização aguardando reinicialização do Windows
           </div>
           {report.pendingUpdates
@@ -208,24 +218,23 @@ export function GpuDriversTab() {
                 esta aba ou clique em <em>Reverificar drivers</em> para confirmar automaticamente.
               </div>
             ))}
-        </div>
+        </Panel>
       )}
 
-      {/* Acompanhamento de instalação */}
       {job && job.status !== 'idle' && (
-        <div className="card p-4 space-y-2 text-xs">
+        <Panel className="space-y-2 text-[12.5px]">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
-              {isJobActive && <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" />}
-              {job.status === 'confirmed' && <CheckCircle2 className="w-4 h-4 text-[var(--ok)]" />}
-              {job.status === 'failed' && <XCircle className="w-4 h-4 text-[var(--danger)]" />}
+              {isJobActive && <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" aria-hidden="true" />}
+              {job.status === 'confirmed' && <CheckCircle2 className="w-4 h-4 text-[var(--ok)]" aria-hidden="true" />}
+              {job.status === 'failed' && <XCircle className="w-4 h-4 text-[var(--danger)]" aria-hidden="true" />}
               {(job.status === 'reboot-required' || job.status === 'inconclusive') && (
-                <HelpCircle className="w-4 h-4 text-[var(--warn)]" />
+                <HelpCircle className="w-4 h-4 text-[var(--warn)]" aria-hidden="true" />
               )}
               <span className="font-semibold">{job.offerTitle ?? 'Instalação de driver de vídeo'}</span>
               {job.gpuName && <span className="text-[var(--text-muted)]">({job.gpuName})</span>}
             </div>
-            <span className="font-semibold" style={{ color: JOB_STATUS_LABELS[job.status].color }}>
+            <span className={`font-semibold ${gpuTokenToText(JOB_STATUS_LABELS[job.status].color)}`}>
               {JOB_STATUS_LABELS[job.status].label}
               {job.status === 'downloading' && job.progressPct !== null ? ` (${job.progressPct}%)` : ''}
             </span>
@@ -233,34 +242,31 @@ export function GpuDriversTab() {
 
           {job.status === 'downloading' && job.progressPct !== null && (
             <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-              <div
-                className="h-full rounded-full"
-                style={{ width: `${job.progressPct}%`, backgroundColor: 'var(--accent)' }}
-              />
+              <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${job.progressPct}%` }} />
             </div>
           )}
 
           {job.message && <p className="text-[var(--text-secondary)] selectable">{job.message}</p>}
 
           {job.status === 'failed' && job.officialFallbackUrl && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ExternalLink className="w-3.5 h-3.5" />}
               onClick={() => openOfficialUrl(job.officialFallbackUrl)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
               Abrir página oficial do fabricante
-            </button>
+            </Button>
           )}
-        </div>
+        </Panel>
       )}
 
-      {/* Revisão e confirmação explícita antes de iniciar qualquer oferta */}
       {reviewTarget && (
-        <div className="card p-4 border-[var(--accent-border)] space-y-3 text-xs">
-          <div className="font-semibold text-sm">Revisar e confirmar ação de driver de vídeo</div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+        <Panel
+          title="Revisar e confirmar ação de driver de vídeo"
+          className="border-[var(--accent-border)] space-y-3 text-[12.5px]"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
             <div>
               <span className="text-[var(--text-muted)]">GPU selecionada: </span>
               <strong>{reviewTarget.gpu.name}</strong>
@@ -289,9 +295,9 @@ export function GpuDriversTab() {
             </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] space-y-1">
+          <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] space-y-1">
             <div className="font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-[var(--warn)]" />
+              <AlertTriangle className="w-3.5 h-3.5 text-[var(--warn)]" aria-hidden="true" />
               Avisos importantes antes de prosseguir:
             </div>
             <ul className="list-disc pl-4 space-y-0.5">
@@ -303,50 +309,47 @@ export function GpuDriversTab() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={starting || isJobActive}
+            <Button
+              size="sm"
+              variant="primary"
+              loading={starting}
+              disabled={isJobActive}
+              icon={
+                reviewTarget.offer.hasDirectDownload ? (
+                  <Download className="w-3.5 h-3.5" />
+                ) : (
+                  <ExternalLink className="w-3.5 h-3.5" />
+                )
+              }
               onClick={() => void handleConfirmOffer()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-45"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
-              {reviewTarget.offer.hasDirectDownload ? (
-                <Download className="w-3.5 h-3.5" />
-              ) : (
-                <ExternalLink className="w-3.5 h-3.5" />
-              )}
               {starting ? 'Iniciando…' : `Confirmar: ${reviewTarget.offer.title}`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setReviewTarget(null)}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
-            >
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setReviewTarget(null)}>
               Cancelar
-            </button>
+            </Button>
           </div>
-        </div>
+        </Panel>
       )}
 
-      {/* Lista de GPUs detectadas */}
       <div className="space-y-3">
         {(report?.gpus ?? []).map((gpu) => {
           const badge = DECISION_BADGE[gpu.decision];
           return (
-            <div key={gpu.gpuId} className="card p-4 space-y-3 text-xs">
+            <Panel key={gpu.gpuId} className="space-y-3 text-[12.5px]">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Monitor className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                    <span className="font-semibold text-sm">{gpu.name}</span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[11px] text-[var(--text-secondary)]">
+                    <Monitor className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                    <span className="font-semibold text-[14px] text-[var(--text-primary)]">{gpu.name}</span>
+                    <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-secondary)]">
                       {gpu.vendor}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
+                    <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
                       {gpu.isIntegrated ? 'Integrada' : 'Dedicada'}
                     </span>
                     {gpu.isOemSystem && gpu.oemManufacturer && (
-                      <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
+                      <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
                         OEM: {gpu.oemManufacturer}
                       </span>
                     )}
@@ -358,20 +361,19 @@ export function GpuDriversTab() {
                 </div>
 
                 <span
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0"
-                  style={{ backgroundColor: badge.bg, color: badge.color }}
+                  className={`px-2.5 py-1 rounded-[var(--radius-control)] text-[11px] font-medium shrink-0 ${gpuDecisionClass(
+                    badge.bg,
+                    badge.color
+                  )}`}
                 >
                   {badge.label}
                 </span>
               </div>
 
-              {/* Driver & Software detectados */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                   <div className="text-[11px] text-[var(--text-muted)]">Driver instalado (Windows)</div>
-                  <div className="font-semibold mono-num mt-0.5">
-                    {textOrUnavailable(gpu.installedDriverVersion)}
-                  </div>
+                  <div className="font-semibold mono-num mt-0.5">{textOrUnavailable(gpu.installedDriverVersion)}</div>
                   {gpu.installedDriverCommercial && (
                     <div className="text-[11px] text-[var(--accent)] mono-num">
                       Comercial: {gpu.installedDriverCommercial}
@@ -379,7 +381,7 @@ export function GpuDriversTab() {
                   )}
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                   <div className="text-[11px] text-[var(--text-muted)]">Software do fabricante</div>
                   <div className="font-semibold mt-0.5">
                     {gpu.software.installed
@@ -388,7 +390,7 @@ export function GpuDriversTab() {
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                   <div className="text-[11px] text-[var(--text-muted)]">Análise de compatibilidade</div>
                   <div className="font-semibold mt-0.5">{gpu.decisionHeadline}</div>
                 </div>
@@ -396,36 +398,43 @@ export function GpuDriversTab() {
 
               <p className="text-[var(--text-secondary)]">{gpu.decisionDetail}</p>
 
-              {/* Ofertas / Ações */}
               {gpu.offers.length > 0 && (
                 <div className="flex items-center gap-2 flex-wrap pt-1">
                   {gpu.offers.map((offer) => (
-                    <button
+                    <Button
                       key={offer.offerId}
-                      type="button"
+                      size="sm"
+                      variant="secondary"
                       disabled={isJobActive}
+                      icon={
+                        offer.hasDirectDownload ? (
+                          <Download className="w-3.5 h-3.5" />
+                        ) : (
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        )
+                      }
                       onClick={() => setReviewTarget({ gpu, offer })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium cursor-pointer disabled:opacity-45"
                     >
-                      {offer.hasDirectDownload ? (
-                        <Download className="w-3.5 h-3.5" />
-                      ) : (
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      )}
                       {offer.title}
                       {offer.proposedVersion ? ` (${offer.proposedVersion})` : ''}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}
-            </div>
+            </Panel>
           );
         })}
 
         {!loading && report && report.gpus.length === 0 && (
-          <div className="card p-6 text-center text-xs text-[var(--text-muted)]">
-            Nenhum adaptador de vídeo identificado no inventário atual.
-          </div>
+          <Panel>
+            <EmptyState
+              icon={<ShieldCheck className="w-5 h-5" />}
+              title="Nenhum adaptador de vídeo identificado"
+              description="Reverifique os drivers para consultar novamente os adaptadores de vídeo no Windows."
+              actionLabel="Reverificar drivers"
+              onAction={() => void load(true)}
+            />
+          </Panel>
         )}
       </div>
     </div>

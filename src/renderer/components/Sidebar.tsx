@@ -1,20 +1,35 @@
 import { useEffect, useState, type FocusEvent, type MouseEvent } from 'react';
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Sun
+} from 'lucide-react';
 import {
   findGroupForRoute,
   NAV_BY_ID,
+  NAV_FOOTER_IDS,
   NAV_GROUPS,
+  resolveSidebarActiveId,
   type NavGroup,
   type NavItem,
   type RouteId
 } from '@renderer/lib/navigation';
+import type { ThemeMode } from '@shared/types/app';
 
-interface SidebarProps {
+export interface SidebarProps {
   route: RouteId;
   collapsed: boolean;
-  version: string;
+  version: string | null;
+  theme: ThemeMode;
+  loadingSystem: boolean;
   onSelectRoute: (route: RouteId) => void;
   onToggleCollapse: () => void;
+  onRefreshSystemInfo: () => void;
+  onToggleTheme: () => void;
 }
 
 interface TooltipState {
@@ -27,15 +42,21 @@ export function Sidebar({
   route,
   collapsed,
   version,
+  theme,
+  loadingSystem,
   onSelectRoute,
-  onToggleCollapse
+  onToggleCollapse,
+  onRefreshSystemInfo,
+  onToggleTheme
 }: SidebarProps) {
   const [closedGroups, setClosedGroups] = useState<Record<NavGroup['id'], boolean>>({
-    performance: false,
-    system: false,
-    'diagnostics-tools': false
+    monitor: false,
+    optimize: false,
+    maintain: false
   });
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  const activeSidebarId = resolveSidebarActiveId(route);
 
   // Garante que o grupo da rota ativa fique expandido quando a navegação ocorre pela bandeja ou outro módulo
   useEffect(() => {
@@ -45,7 +66,6 @@ export function Sidebar({
     }
   }, [route]);
 
-  // Limpa tooltip ao expandir
   useEffect(() => {
     if (!collapsed) setTooltip(null);
   }, [collapsed]);
@@ -60,7 +80,7 @@ export function Sidebar({
     setTooltip({
       label,
       top: rect.top + rect.height / 2,
-      left: rect.right + 12
+      left: rect.right + 10
     });
   };
 
@@ -75,72 +95,61 @@ export function Sidebar({
   const hideTooltip = () => setTooltip(null);
 
   const overviewItem = NAV_BY_ID.overview;
-  const settingsItem = NAV_BY_ID.settings;
+  const footerItems = NAV_FOOTER_IDS.map((id) => NAV_BY_ID[id]);
 
   const renderNavButton = (item: NavItem) => {
     const Icon = item.icon;
-    const isActive = route === item.id;
+    const isActive = activeSidebarId === item.id;
+    const displayLabel = item.sidebarLabel ?? item.label;
 
     return (
       <button
         key={item.id}
         type="button"
         onClick={() => onSelectRoute(item.id)}
-        onMouseEnter={handleMouseEnter(item.label)}
+        onMouseEnter={handleMouseEnter(displayLabel)}
         onMouseLeave={hideTooltip}
-        onFocus={handleFocus(item.label)}
+        onFocus={handleFocus(displayLabel)}
         onBlur={hideTooltip}
         aria-current={isActive ? 'page' : undefined}
-        aria-label={item.label}
-        title={collapsed ? item.label : undefined}
-        className={`cs-nav-btn cs-focus-ring w-full flex items-center rounded-xl text-left text-[13px] cursor-pointer ${
-          collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+        aria-label={displayLabel}
+        title={collapsed ? displayLabel : undefined}
+        className={`cs-nav-btn cs-focus-ring w-full flex items-center text-left text-[12.5px] cursor-pointer ${
+          collapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-1.5'
         }`}
       >
-        <Icon
-          className="w-4 h-4 shrink-0"
-          style={{ color: isActive ? 'var(--accent)' : undefined }}
-          aria-hidden="true"
-        />
-        {!collapsed && <span className="truncate flex-1 font-medium">{item.label}</span>}
+        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+        {!collapsed && <span className="truncate flex-1 font-medium">{displayLabel}</span>}
       </button>
     );
   };
+
+  const isDarkTheme = theme === 'dark';
 
   return (
     <>
       <aside
         aria-label="Navegação principal"
-        className="cs-sidebar-panel h-full flex flex-col shrink-0 rounded-2xl overflow-hidden transition-[width] duration-200"
-        style={{ width: collapsed ? 68 : 252 }}
+        className="h-full flex flex-col shrink-0 bg-[var(--bg-base)] border-r border-[var(--border-subtle)] overflow-hidden transition-[width] duration-150"
+        style={{ width: collapsed ? 56 : 228 }}
       >
         {/* Topo: marca CoreShift + recolher/expandir */}
         <div
-          className={`shrink-0 h-14 flex items-center border-b border-[var(--border-subtle)] ${
-            collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+          className={`shrink-0 h-12 flex items-center border-b border-[var(--border-subtle)] ${
+            collapsed ? 'justify-center px-1.5' : 'justify-between px-3'
           }`}
         >
           {!collapsed && (
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 font-bold text-xs tracking-tight"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  border: '1px solid var(--accent-border)',
-                  color: 'var(--accent)'
-                }}
+                className="w-6 h-6 rounded-[var(--radius-control)] flex items-center justify-center shrink-0 cs-display font-bold text-[12.5px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
                 aria-hidden="true"
               >
                 CS
               </div>
-              <div className="min-w-0">
-                <div className="font-semibold text-[14px] leading-tight tracking-tight text-[var(--text-primary)] truncate">
-                  CoreShift
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] leading-tight truncate">
-                  Central do Windows
-                </div>
-              </div>
+              <span className="cs-display font-semibold text-[17px] leading-none text-[var(--text-primary)] truncate">
+                CoreShift
+              </span>
             </div>
           )}
 
@@ -154,7 +163,7 @@ export function Sidebar({
             aria-label={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
             aria-expanded={!collapsed}
             title={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
-            className="cs-focus-ring p-2 rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
+            className="cs-focus-ring p-1.5 rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
           >
             {collapsed ? (
               <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
@@ -164,25 +173,23 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Centro: rolagem independente com acesso direto + grupos */}
+        {/* Centro: Visão geral + grupos por intenção */}
         <nav
           aria-label="Módulos do CoreShift"
           className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5 space-y-3"
           onScroll={hideTooltip}
         >
-          {/* Acesso direto: Visão geral */}
           <div>{renderNavButton(overviewItem)}</div>
 
-          {/* Grupos organizados por assunto */}
           {NAV_GROUPS.map((group) => {
             const isClosed = !collapsed && closedGroups[group.id];
             const items = group.itemIds.map((id) => NAV_BY_ID[id]);
 
             return (
-              <section key={group.id} aria-label={group.label} className="space-y-1">
+              <section key={group.id} aria-label={group.label} className="space-y-0.5">
                 {collapsed ? (
                   <div
-                    className="mx-3 my-1.5 h-px bg-[var(--border-subtle)]"
+                    className="mx-2 my-1.5 h-px bg-[var(--border-subtle)]"
                     role="separator"
                     aria-hidden="true"
                   />
@@ -191,7 +198,7 @@ export function Sidebar({
                     type="button"
                     onClick={() => toggleGroup(group.id)}
                     aria-expanded={!isClosed}
-                    className="cs-focus-ring w-full flex items-center justify-between px-2.5 py-1 rounded-lg text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors cursor-pointer"
+                    className="cs-focus-ring w-full flex items-center justify-between px-2.5 py-1 rounded-[var(--radius-control)] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors cursor-pointer"
                   >
                     <span className="truncate">{group.label}</span>
                     {isClosed ? (
@@ -208,18 +215,58 @@ export function Sidebar({
           })}
         </nav>
 
-        {/* Rodapé fixo: Configurações + versão real */}
-        <div className="shrink-0 p-2 border-t border-[var(--border-subtle)] space-y-1.5">
-          {renderNavButton(settingsItem)}
+        {/* Rodapé fixo: Restauração, Configurações, ações utilitárias e versão */}
+        <div className="shrink-0 p-2 border-t border-[var(--border-subtle)] space-y-1">
+          <div className="space-y-0.5">{footerItems.map(renderNavButton)}</div>
 
           <div
-            className={`flex items-center text-[11px] text-[var(--text-muted)] mono-num ${
-              collapsed ? 'justify-center py-0.5' : 'justify-between px-3 py-0.5'
+            className={`pt-1.5 mt-1 border-t border-[var(--border-subtle)] flex items-center ${
+              collapsed ? 'flex-col gap-1' : 'justify-between px-1'
             }`}
-            title={`CoreShift v${version}`}
           >
-            {!collapsed && <span className="truncate text-[var(--text-muted)]">CoreShift</span>}
-            <span>v{version}</span>
+            <div className={`flex items-center ${collapsed ? 'flex-col gap-1' : 'gap-1'}`}>
+              <button
+                type="button"
+                onClick={onRefreshSystemInfo}
+                disabled={loadingSystem}
+                onMouseEnter={handleMouseEnter('Atualizar inventário de hardware')}
+                onMouseLeave={hideTooltip}
+                onFocus={handleFocus('Atualizar inventário de hardware')}
+                onBlur={hideTooltip}
+                aria-label="Atualizar inventário de hardware"
+                title="Atualizar inventário de hardware"
+                className="cs-focus-ring p-1.5 rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingSystem ? 'animate-spin' : ''}`} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                onMouseEnter={handleMouseEnter(isDarkTheme ? 'Alternar para tema claro' : 'Alternar para tema escuro')}
+                onMouseLeave={hideTooltip}
+                onFocus={handleFocus(isDarkTheme ? 'Alternar para tema claro' : 'Alternar para tema escuro')}
+                onBlur={hideTooltip}
+                aria-label={isDarkTheme ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
+                title={isDarkTheme ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
+                className="cs-focus-ring p-1.5 rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {isDarkTheme ? (
+                  <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            {!collapsed && version && (
+              <span
+                className="text-[11px] text-[var(--text-muted)] mono-num pr-1"
+                title={`CoreShift v${version}`}
+              >
+                v{version}
+              </span>
+            )}
           </div>
         </div>
       </aside>
@@ -228,7 +275,7 @@ export function Sidebar({
       {collapsed && tooltip && (
         <div
           role="tooltip"
-          className="fixed z-50 pointer-events-none px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-lg"
+          className="fixed z-50 pointer-events-none px-2.5 py-1 rounded-[var(--radius-control)] text-[12.5px] font-medium whitespace-nowrap border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
           style={{
             top: tooltip.top,
             left: tooltip.left,

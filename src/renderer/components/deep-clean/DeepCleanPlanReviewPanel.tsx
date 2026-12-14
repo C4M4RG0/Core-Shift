@@ -1,7 +1,8 @@
 import { AlertTriangle, ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import type { DeepCleanExecutionPlan } from '@shared/types/deep-clean';
+import { Button, Checkbox, List, ListRow, Panel, RiskMeter } from '@renderer/components/ui';
 import { formatBytes } from '@renderer/lib/format';
-import { CATEGORY_LABELS, RISK_META } from './deep-clean-ui-constants';
+import { CATEGORY_LABELS } from './deep-clean-ui-constants';
 
 interface DeepCleanPlanReviewPanelProps {
   plan: DeepCleanExecutionPlan;
@@ -34,66 +35,57 @@ export function DeepCleanPlanReviewPanel({
 }: DeepCleanPlanReviewPanelProps) {
   if (plan.requiresElevatedRiskConfirmation && confirmedElevatedPlanDigest !== plan.planDigest) {
     return (
-      <div
+      <Panel
         role="alertdialog"
         aria-labelledby="dc-elevated-risk-title"
-        className="card p-4 border-[var(--danger)]/60 space-y-3 text-xs"
+        className="border-[var(--danger)] space-y-3 text-[12.5px]"
       >
         <div className="space-y-1">
           <div
             id="dc-elevated-risk-title"
-            className="font-semibold text-sm text-[var(--danger)] flex items-center gap-2"
+            className="font-semibold text-[14px] text-[var(--danger)] flex items-center gap-2"
           >
-            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
             Deseja realmente prosseguir?
           </div>
-          <p className="text-[11px] text-[var(--text-secondary)]">
+          <p className="text-[12.5px] text-[var(--text-secondary)]">
             Sua seleção inclui itens classificados como <strong>Moderado</strong> ou <strong>Avançado</strong>. Revise
             os grupos de risco, efeitos esperados e possibilidade de recuperação antes de decidir. Caso clique em{' '}
             <strong>Voltar</strong>, sua seleção continuará editável.
           </p>
         </div>
 
-        <div className="space-y-2.5">
+        <List ariaLabel="Grupos de risco do plano">
           {plan.riskGroups.map((group) => {
-            const rMeta = RISK_META[group.risk];
             const isExpanded = expandedRiskGroups.has(group.risk);
             return (
-              <div
-                key={group.risk}
-                className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2"
-              >
+              <ListRow key={group.risk} className="flex-col items-stretch gap-2.5 py-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-surface)]"
-                      style={{ color: rMeta.color }}
-                    >
-                      Risco {rMeta.label}
-                    </span>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <RiskMeter level={group.risk} />
                     <span className="font-medium text-[var(--text-primary)] mono-num">
                       {group.itemCount} arquivo(s) • {formatBytes(group.totalEstimatedReclaimableBytes)}
                     </span>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                     onClick={() => onToggleRiskGroupFiles(group.risk)}
-                    className="cs-focus-ring inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
                   >
-                    {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                     {isExpanded ? 'Ocultar arquivos' : `Verificar arquivos (${group.items.length})`}
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="space-y-1.5">
                   {group.rules.map((r) => (
                     <div
                       key={r.ruleId}
-                      className="p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-0.5 text-[11px]"
+                      className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-0.5 text-[11px]"
                     >
                       <div className="font-medium text-[var(--text-primary)]">
                         {r.ruleName}{' '}
-                        <span className="text-[10px] mono-num text-[var(--text-muted)]">
+                        <span className="text-[11px] mono-num text-[var(--text-muted)]">
                           ({r.ruleId} • {r.itemCount} item(ns))
                         </span>
                       </div>
@@ -108,7 +100,7 @@ export function DeepCleanPlanReviewPanel({
                 </div>
 
                 {isExpanded && (
-                  <div className="max-h-44 overflow-y-auto space-y-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2">
+                  <div className="max-h-44 overflow-y-auto space-y-1 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-2">
                     {group.items.map((item) => (
                       <div
                         key={item.candidateId}
@@ -116,7 +108,7 @@ export function DeepCleanPlanReviewPanel({
                       >
                         <div className="min-w-0 flex-1">
                           <span className="font-medium text-[var(--text-primary)]">{item.fileName}</span>{' '}
-                          <span className="text-[10px] mono-num text-[var(--text-muted)] break-all">
+                          <span className="text-[11px] mono-num text-[var(--text-muted)] break-all">
                             ({item.relativePath})
                           </span>
                         </div>
@@ -127,40 +119,32 @@ export function DeepCleanPlanReviewPanel({
                     ))}
                   </div>
                 )}
-              </div>
+              </ListRow>
             );
           })}
-        </div>
+        </List>
 
         <div className="flex items-center gap-2 flex-wrap pt-1">
-          <button
-            type="button"
-            onClick={onBackFromElevatedRisk}
-            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] cursor-pointer"
-          >
+          <Button size="sm" variant="secondary" onClick={onBackFromElevatedRisk}>
             Voltar
-          </button>
-          <button
-            type="button"
-            onClick={() => onConfirmElevatedRisk(plan.planDigest)}
-            className="cs-focus-ring px-3.5 py-1.5 rounded-lg font-medium bg-[var(--danger)] text-white cursor-pointer"
-          >
+          </Button>
+          <Button size="sm" variant="danger" onClick={() => onConfirmElevatedRisk(plan.planDigest)}>
             Sim, prosseguir com os itens selecionados
-          </button>
+          </Button>
         </div>
-      </div>
+      </Panel>
     );
   }
 
   return (
-    <div className="card p-4 border-[var(--warn)]/60 space-y-3 text-xs">
+    <Panel className="border-[var(--warn)] space-y-3 text-[12.5px]">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <div className="font-semibold text-sm text-[var(--warn)] flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4" />
+          <div className="font-semibold text-[14px] text-[var(--warn)] flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
             Plano imutável pronto ({plan.itemCount} arquivo(s) • {formatBytes(plan.totalEstimatedReclaimableBytes)})
           </div>
-          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+          <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5">
             Cada arquivo será revalidado (cadeia sem symlinks + identidade dev/ino/tamanho/mtime) imediatamente
             antes de agir. Itens alterados ou em uso serão ignorados com segurança.
           </p>
@@ -197,72 +181,63 @@ export function DeepCleanPlanReviewPanel({
       </div>
 
       {!useQuarantine && (
-        <label className="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--danger)]/40 text-[var(--danger)] cursor-pointer">
-          <input
-            type="checkbox"
+        <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--danger)]">
+          <Checkbox
+            label={`Confirmo separadamente que a exclusão permanente dos ${plan.itemCount} arquivo(s) é irreversível.`}
             checked={confirmedIrreversible}
             onChange={(e) => onChangeConfirmedIrreversible(e.target.checked)}
           />
-          <span>Confirmo separadamente que a exclusão permanente dos {plan.itemCount} arquivo(s) é irreversível.</span>
-        </label>
+        </div>
       )}
 
       <div className="space-y-1.5">
         <div className="text-[11px] font-medium text-[var(--text-secondary)]">
           Todos os {plan.items.length} item(ns) incluídos na revisão final:
         </div>
-        <div className="max-h-52 overflow-y-auto space-y-1 pr-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-2">
-          {plan.items.map((item) => {
-            const rMeta = RISK_META[item.risk];
-            return (
-              <div
-                key={item.candidateId}
-                className="flex items-center justify-between gap-2 py-1 px-1.5 rounded hover:bg-[var(--bg-surface)] text-[11px]"
-              >
+        <div className="max-h-52 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-subtle)]">
+          <List ariaLabel="Itens incluídos no plano imutável" className="border-0">
+            {plan.items.map((item) => (
+              <ListRow key={item.candidateId} className="py-1.5 px-2.5 text-[11px]">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium text-[var(--text-primary)] break-all">{item.fileName}</span>
-                    <span
-                      className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--bg-surface)]"
-                      style={{ color: rMeta.color }}
-                    >
-                      {rMeta.label}
-                    </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">
+                    {item.risk === 'protected' ? (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--accent)]">
+                        Protegido
+                      </span>
+                    ) : (
+                      <RiskMeter level={item.risk} />
+                    )}
+                    <span className="text-[11px] text-[var(--text-muted)]">
                       {CATEGORY_LABELS[item.category]}
                     </span>
                   </div>
-                  <div className="text-[10px] mono-num text-[var(--text-muted)] truncate" title={item.relativePath}>
+                  <div className="text-[11px] mono-num text-[var(--text-muted)] truncate" title={item.relativePath}>
                     {item.relativePath}
                   </div>
                 </div>
                 <span className="mono-num shrink-0 text-[var(--text-secondary)]">
                   {formatBytes(item.estimatedReclaimableBytes)}
                 </span>
-              </div>
-            );
-          })}
+              </ListRow>
+            ))}
+          </List>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={useQuarantine ? 'primary' : 'danger'}
           disabled={!useQuarantine && !confirmedIrreversible}
           onClick={onExecutePlan}
-          className="cs-focus-ring inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-white cursor-pointer disabled:opacity-40"
-          style={{ backgroundColor: useQuarantine ? 'var(--accent)' : 'var(--danger)', color: useQuarantine ? '#061210' : '#fff' }}
         >
           {useQuarantine ? 'Executar com Quarentena' : 'Confirmar exclusão permanente'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancelPlan}
-          className="cs-focus-ring px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
-        >
+        </Button>
+        <Button size="sm" variant="secondary" onClick={onCancelPlan}>
           Cancelar plano
-        </button>
+        </Button>
       </div>
-    </div>
+    </Panel>
   );
 }

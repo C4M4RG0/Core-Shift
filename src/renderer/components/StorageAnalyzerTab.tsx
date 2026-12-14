@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
   Download,
@@ -10,6 +10,18 @@ import {
   StopCircle
 } from 'lucide-react';
 import type { StorageAnalysisReport, StorageFileCategory } from '@shared/types/deep-clean';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  Select,
+  Tabs,
+  Toast,
+  type TabItem
+} from '@renderer/components/ui';
 import { formatBytes } from '@renderer/lib/format';
 
 const CAT_LABELS: Record<StorageFileCategory, string> = {
@@ -22,6 +34,13 @@ const CAT_LABELS: Record<StorageFileCategory, string> = {
   'code-data': 'Código e dados',
   other: 'Outros'
 };
+
+const AGE_OPTIONS = [
+  { value: '0', label: 'Qualquer data' },
+  { value: '30', label: 'Mais antigos que 30 dias' },
+  { value: '90', label: 'Mais antigos que 90 dias' },
+  { value: '365', label: 'Mais antigos que 1 ano' }
+];
 
 type SubView = 'dirs' | 'largest' | 'duplicates' | 'archives' | 'empty' | 'distribution';
 
@@ -48,8 +67,8 @@ export function StorageAnalyzerTab() {
       if (res.selected && res.rootPath) {
         setRootPath(res.rootPath);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível abrir o seletor de pasta. Tente novamente.');
     }
   };
 
@@ -64,8 +83,8 @@ export function StorageAnalyzerTab() {
         includeDuplicates
       });
       setReport(rep);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível iniciar a análise de armazenamento. Verifique a pasta selecionada.');
     }
   };
 
@@ -74,8 +93,8 @@ export function StorageAnalyzerTab() {
     try {
       const rep = await window.coreshift.deepClean.cancelStorageAnalysis(report.analysisId);
       if (rep) setReport(rep);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível cancelar a análise em andamento.');
     }
   };
 
@@ -88,117 +107,121 @@ export function StorageAnalyzerTab() {
       if (res.saved && res.path) {
         setInfoMsg(`Análise sanitizada exportada para ${res.path}.`);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível exportar a análise sanitizada. Tente novamente.');
     }
   };
 
   const isRunning = report?.status === 'running';
 
+  const subViewTabs = useMemo<readonly TabItem<SubView>[]>(() => {
+    if (!report) return [];
+    return [
+      { id: 'dirs', label: `Diretórios pesados (${report.heaviestDirs.length})` },
+      { id: 'largest', label: `Arquivos grandes (${report.largestFiles.length})` },
+      { id: 'duplicates', label: `Duplicados (${report.duplicateGroups.length})` },
+      { id: 'archives', label: `Compactados e instaladores (${report.archivesAndInstallers.length})` },
+      { id: 'empty', label: `Pastas vazias (${report.emptyDirs.length})` },
+      { id: 'distribution', label: 'Distribuição' }
+    ];
+  }, [report]);
+
   return (
-    <div className="space-y-4 text-xs">
-      {/* Controles de análise */}
-      <div className="card p-4 space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <div className="font-semibold text-sm flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-[var(--accent)]" />
-              Análise de armazenamento (somente leitura)
-            </div>
-            <p className="text-[var(--text-secondary)]">
-              Identifica diretórios pesados, arquivos grandes, duplicados validados por hash SHA-256 (ignorando hard
-              links), compactados/instaladores e pastas vazias sem alterar nenhum arquivo pessoal.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
+    <div className="space-y-4 text-[12.5px]">
+      <Panel
+        title="Análise de armazenamento (somente leitura)"
+        description="Identifica diretórios pesados, arquivos grandes, duplicados validados por hash SHA-256 (ignorando hard links), compactados/instaladores e pastas vazias sem alterar nenhum arquivo pessoal."
+        className="space-y-3"
+      >
+        <div className="flex items-end gap-2.5 flex-wrap">
+          <Button
+            size="sm"
+            variant="secondary"
             disabled={isRunning}
+            icon={<FolderOpen className="w-3.5 h-3.5" />}
             onClick={() => void handlePickRoot()}
-            className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-40"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
             Escolher pasta ou disco…
-          </button>
+          </Button>
 
-          <span className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] mono-num text-[11px] max-w-md truncate">
+          <span className="px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] mono-num text-[11px] max-w-md truncate">
             {rootPath || 'Nenhuma raiz selecionada'}
           </span>
 
-          <select
-            aria-label="Filtrar por idade"
+          <Select
+            label="Idade dos arquivos"
             disabled={isRunning}
-            value={olderThanDays}
+            value={String(olderThanDays)}
             onChange={(e) => setOlderThanDays(Number(e.target.value))}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-          >
-            <option value={0}>Qualquer data</option>
-            <option value={30}>Mais antigos que 30 dias</option>
-            <option value={90}>Mais antigos que 90 dias</option>
-            <option value={365}>Mais antigos que 1 ano</option>
-          </select>
+            options={AGE_OPTIONS}
+          />
 
-          <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)]">
-            <input
-              type="checkbox"
+          <div className="pb-1">
+            <Checkbox
+              label="Detectar duplicados (hash SHA-256)"
               disabled={isRunning}
               checked={includeDuplicates}
               onChange={(e) => setIncludeDuplicates(e.target.checked)}
             />
-            Detectar duplicados (hash SHA-256)
-          </label>
+          </div>
 
           {isRunning ? (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<StopCircle className="w-3.5 h-3.5 text-[var(--warn)]" />}
               onClick={() => void handleCancel()}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--warn)] text-[var(--warn)] cursor-pointer"
             >
-              <StopCircle className="w-3.5 h-3.5" />
               Cancelar análise
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="primary"
               disabled={!rootPath}
+              disabledReason={!rootPath ? 'Escolha uma pasta ou disco antes de analisar' : undefined}
+              icon={<HardDrive className="w-3.5 h-3.5" />}
               onClick={() => void handleStart()}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
               Analisar agora
-            </button>
+            </Button>
           )}
 
           {report && !isRunning && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Download className="w-3.5 h-3.5" />}
               onClick={() => void handleExport()}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
               Exportar sanitizado
-            </button>
+            </Button>
           )}
         </div>
-      </div>
+      </Panel>
 
-      {error && <div className="card p-3 text-[var(--danger)] border-[var(--danger)]">{error}</div>}
-      {infoMsg && <div className="card p-3 text-[var(--ok)] selectable">{infoMsg}</div>}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
+      {infoMsg && <Toast tone="safe" message={infoMsg} onDismiss={() => setInfoMsg(null)} />}
 
-      {/* Resumo e progresso indeterminado */}
       {report && (
-        <div className="card p-4 space-y-3">
+        <Panel className="space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2 font-semibold">
-              {isRunning && <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" />}
+            <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+              {isRunning && <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" aria-hidden="true" />}
               <span>
                 {isRunning
                   ? report.phase === 'hashing-duplicates'
                     ? 'Calculando pré-hash e SHA-256 de possíveis duplicados…'
                     : 'Enumerando arquivos e diretórios…'
-                  : `Análise ${report.status === 'completed' ? 'completa' : report.status === 'partial' ? 'parcial' : report.status === 'cancelled' ? 'cancelada' : 'com erro'}`}
+                  : `Análise ${
+                      report.status === 'completed'
+                        ? 'completa'
+                        : report.status === 'partial'
+                          ? 'parcial'
+                          : report.status === 'cancelled'
+                            ? 'cancelada'
+                            : 'com erro'
+                    }`}
               </span>
             </div>
             <div className="text-[11px] mono-num text-[var(--text-muted)]">
@@ -207,190 +230,182 @@ export function StorageAnalyzerTab() {
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              <div className="text-[10.5px] text-[var(--text-muted)]">Espaço analisado</div>
-              <div className="text-sm font-semibold mono-num">{formatBytes(report.totalBytes)}</div>
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="text-[11px] text-[var(--text-muted)]">Espaço analisado</div>
+              <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+                {formatBytes(report.totalBytes)}
+              </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              <div className="text-[10.5px] text-[var(--text-muted)]">Duplicados (potencial)</div>
-              <div className="text-sm font-semibold mono-num text-[var(--warn)]">
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="text-[11px] text-[var(--text-muted)]">Duplicados (potencial)</div>
+              <div className="text-[14px] font-semibold mono-num text-[var(--warn)]">
                 {formatBytes(report.duplicateWastedBytes)} ({report.duplicateGroups.length} grupos)
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              <div className="text-[10.5px] text-[var(--text-muted)]">Pastas vazias</div>
-              <div className="text-sm font-semibold mono-num">{report.emptyDirs.length}</div>
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="text-[11px] text-[var(--text-muted)]">Pastas vazias</div>
+              <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+                {report.emptyDirs.length}
+              </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              <div className="text-[10.5px] text-[var(--text-muted)]">Inacessíveis / Reparse / Hard links</div>
-              <div className="text-sm font-semibold mono-num">
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="text-[11px] text-[var(--text-muted)]">Inacessíveis / Reparse / Hard links</div>
+              <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
                 {report.inaccessibleCount} / {report.reparseSkippedCount} / {report.hardLinkIgnoredCount}
               </div>
             </div>
           </div>
 
-          {/* Sub-abas de visualização */}
           {!isRunning && (
             <>
-              <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-[var(--border-subtle)]">
-                {(
-                  [
-                    ['dirs', `Diretórios pesados (${report.heaviestDirs.length})`],
-                    ['largest', `Arquivos grandes (${report.largestFiles.length})`],
-                    ['duplicates', `Duplicados (${report.duplicateGroups.length})`],
-                    ['archives', `Compactados/Instaladores (${report.archivesAndInstallers.length})`],
-                    ['empty', `Pastas vazias (${report.emptyDirs.length})`],
-                    ['distribution', 'Distribuição']
-                  ] as Array<[SubView, string]>
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setSubView(k)}
-                    className="cs-focus-ring px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
-                    style={{
-                      borderColor: subView === k ? 'var(--accent)' : 'var(--border-subtle)',
-                      backgroundColor: subView === k ? 'var(--accent-soft)' : 'var(--bg-elevated)'
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Tabs
+                ariaLabel="Visualizações da análise de armazenamento"
+                items={subViewTabs}
+                activeId={subView}
+                onChange={setSubView}
+              />
 
               {subView === 'dirs' && (
-                <div className="space-y-1.5">
+                <List ariaLabel="Diretórios pesados">
                   {report.heaviestDirs.map((d) => (
-                    <div
-                      key={d.relativePath}
-                      className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3"
-                    >
+                    <ListRow key={d.relativePath}>
                       <div className="min-w-0 flex-1 flex items-center gap-2">
-                        <FolderTree className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                        <FolderTree className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
                         <span className="font-medium truncate">{d.relativePath}</span>
-                        <span className="text-[10.5px] text-[var(--text-muted)] mono-num">({d.fileCount} arquivos)</span>
+                        <span className="text-[11px] text-[var(--text-muted)] mono-num">({d.fileCount} arquivos)</span>
                       </div>
                       <span className="font-semibold mono-num shrink-0">{formatBytes(d.totalBytes)}</span>
-                    </div>
+                    </ListRow>
                   ))}
-                </div>
+                </List>
               )}
 
               {subView === 'largest' && (
-                <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
-                  {report.largestFiles.slice(0, 50).map((f) => (
-                    <div
-                      key={f.path}
-                      className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="font-medium truncate">{f.name}</div>
-                        <div className="text-[10.5px] mono-num text-[var(--text-muted)] truncate">{f.relativePath}</div>
-                      </div>
-                      <span className="font-semibold mono-num shrink-0">{formatBytes(f.sizeBytes)}</span>
-                    </div>
-                  ))}
+                <div className="max-h-96 overflow-y-auto">
+                  <List ariaLabel="Arquivos grandes">
+                    {report.largestFiles.slice(0, 50).map((f) => (
+                      <ListRow key={f.path}>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium truncate">{f.name}</div>
+                          <div className="text-[11px] mono-num text-[var(--text-muted)] truncate">{f.relativePath}</div>
+                        </div>
+                        <span className="font-semibold mono-num shrink-0">{formatBytes(f.sizeBytes)}</span>
+                      </ListRow>
+                    ))}
+                  </List>
                 </div>
               )}
 
               {subView === 'duplicates' && (
-                <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                <div className="max-h-96 overflow-y-auto">
                   {report.duplicateGroups.length === 0 ? (
-                    <div className="py-4 text-center text-[var(--text-muted)]">Nenhum grupo de duplicados encontrado.</div>
+                    <EmptyState
+                      title="Nenhum grupo de duplicados encontrado"
+                      description="Nenhum arquivo idêntico foi detectado na raiz analisada."
+                    />
                   ) : (
-                    report.duplicateGroups.map((g) => (
-                      <div
-                        key={g.hash}
-                        className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="font-semibold inline-flex items-center gap-1.5">
-                            <Copy className="w-3.5 h-3.5 text-[var(--warn)]" />
-                            {g.files.length} cópias idênticas • {formatBytes(g.sizeBytes)} cada
-                          </span>
-                          <span className="text-[11px] mono-num text-[var(--warn)]">
-                            Desperdício potencial: {formatBytes(g.wastedBytes)}
-                          </span>
-                        </div>
-                        <div className="text-[10px] mono-num text-[var(--text-muted)]">SHA-256: {g.hash.slice(0, 24)}…</div>
-                        <div className="space-y-0.5 text-[11px] mono-num text-[var(--text-secondary)]">
-                          {g.files.map((f) => (
-                            <div key={f.path} className="truncate">
-                              • {f.relativePath}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))
+                    <List ariaLabel="Grupos de arquivos duplicados">
+                      {report.duplicateGroups.map((g) => (
+                        <ListRow key={g.hash} className="flex-col items-stretch gap-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-semibold inline-flex items-center gap-1.5">
+                              <Copy className="w-3.5 h-3.5 text-[var(--warn)]" aria-hidden="true" />
+                              {g.files.length} cópias idênticas • {formatBytes(g.sizeBytes)} cada
+                            </span>
+                            <span className="text-[11px] mono-num text-[var(--warn)]">
+                              Desperdício potencial: {formatBytes(g.wastedBytes)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] mono-num text-[var(--text-muted)]">
+                            SHA-256: {g.hash.slice(0, 24)}…
+                          </div>
+                          <div className="space-y-0.5 text-[11px] mono-num text-[var(--text-secondary)]">
+                            {g.files.map((f) => (
+                              <div key={f.path} className="truncate">
+                                • {f.relativePath}
+                              </div>
+                            ))}
+                          </div>
+                        </ListRow>
+                      ))}
+                    </List>
                   )}
                 </div>
               )}
 
               {subView === 'archives' && (
-                <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
-                  {report.archivesAndInstallers.map((f) => (
-                    <div
-                      key={f.path}
-                      className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1 flex items-center gap-2">
-                        <FileArchive className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{f.name}</div>
-                          <div className="text-[10.5px] mono-num text-[var(--text-muted)] truncate">{f.relativePath}</div>
+                <div className="max-h-96 overflow-y-auto">
+                  <List ariaLabel="Compactados e instaladores">
+                    {report.archivesAndInstallers.map((f) => (
+                      <ListRow key={f.path}>
+                        <div className="min-w-0 flex-1 flex items-center gap-2">
+                          <FileArchive className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{f.name}</div>
+                            <div className="text-[11px] mono-num text-[var(--text-muted)] truncate">
+                              {f.relativePath}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                      <span className="font-semibold mono-num shrink-0">{formatBytes(f.sizeBytes)}</span>
-                    </div>
-                  ))}
+                        <span className="font-semibold mono-num shrink-0">{formatBytes(f.sizeBytes)}</span>
+                      </ListRow>
+                    ))}
+                  </List>
                 </div>
               )}
 
               {subView === 'empty' && (
-                <div className="space-y-1 max-h-80 overflow-y-auto pr-1 text-[11px] mono-num text-[var(--text-secondary)]">
+                <div className="max-h-80 overflow-y-auto text-[11px] mono-num text-[var(--text-secondary)]">
                   {report.emptyDirs.length === 0 ? (
-                    <div className="py-4 text-center text-[var(--text-muted)]">Nenhuma pasta vazia encontrada.</div>
+                    <EmptyState
+                      title="Nenhuma pasta vazia encontrada"
+                      description="Todos os diretórios analisados possuem conteúdo."
+                    />
                   ) : (
-                    report.emptyDirs.map((d) => <div key={d}>• {d}</div>)
+                    <List ariaLabel="Pastas vazias">
+                      {report.emptyDirs.map((d) => (
+                        <ListRow key={d} className="py-1.5">
+                          <span className="truncate">{d}</span>
+                        </ListRow>
+                      ))}
+                    </List>
                   )}
                 </div>
               )}
 
               {subView === 'distribution' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <div className="font-semibold text-[var(--text-secondary)]">Por categoria</div>
-                    {report.byCategory.map((c) => (
-                      <div
-                        key={c.key}
-                        className="p-2 rounded bg-[var(--bg-elevated)] flex items-center justify-between mono-num"
-                      >
-                        <span>{CAT_LABELS[c.key as StorageFileCategory] ?? c.key}</span>
-                        <span>
-                          {c.fileCount} • {formatBytes(c.totalBytes)}
-                        </span>
-                      </div>
-                    ))}
+                    <List ariaLabel="Distribuição por categoria">
+                      {report.byCategory.map((c) => (
+                        <ListRow key={c.key} className="py-2 mono-num">
+                          <span>{CAT_LABELS[c.key as StorageFileCategory] ?? c.key}</span>
+                          <span>
+                            {c.fileCount} • {formatBytes(c.totalBytes)}
+                          </span>
+                        </ListRow>
+                      ))}
+                    </List>
                   </div>
                   <div className="space-y-1.5">
                     <div className="font-semibold text-[var(--text-secondary)]">Top extensões</div>
-                    {report.byExtension.slice(0, 12).map((e) => (
-                      <div
-                        key={e.key}
-                        className="p-2 rounded bg-[var(--bg-elevated)] flex items-center justify-between mono-num"
-                      >
-                        <span>{e.key}</span>
-                        <span>
-                          {e.fileCount} • {formatBytes(e.totalBytes)}
-                        </span>
-                      </div>
-                    ))}
+                    <List ariaLabel="Principais extensões">
+                      {report.byExtension.slice(0, 12).map((e) => (
+                        <ListRow key={e.key} className="py-2 mono-num">
+                          <span>{e.key}</span>
+                          <span>
+                            {e.fileCount} • {formatBytes(e.totalBytes)}
+                          </span>
+                        </ListRow>
+                      ))}
+                    </List>
                   </div>
                 </div>
               )}
             </>
           )}
-        </div>
+        </Panel>
       )}
     </div>
   );

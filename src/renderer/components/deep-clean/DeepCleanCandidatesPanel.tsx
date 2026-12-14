@@ -22,8 +22,33 @@ import type {
   DeepCleanSortDirection,
   DeepCleanSortField
 } from '@shared/types/deep-clean';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  List,
+  ListRow,
+  Panel,
+  RiskMeter,
+  Select,
+  TextField
+} from '@renderer/components/ui';
 import { formatBytes } from '@renderer/lib/format';
-import { CATEGORY_LABELS, PAGE_SIZE, RISK_META } from './deep-clean-ui-constants';
+import { CATEGORY_LABELS, PAGE_SIZE } from './deep-clean-ui-constants';
+
+const RISK_FILTER_OPTIONS = [
+  { value: 'all', label: 'Todos os riscos' },
+  { value: 'safe', label: 'Seguro' },
+  { value: 'moderate', label: 'Moderado' },
+  { value: 'advanced', label: 'Avançado' }
+];
+
+const SORT_OPTIONS = [
+  { value: 'size', label: 'Tamanho' },
+  { value: 'name', label: 'Nome' },
+  { value: 'mtime', label: 'Data de modificação' },
+  { value: 'type', label: 'Tipo' }
+];
 
 interface DeepCleanCandidatesPanelProps {
   session: DeepCleanScanSession;
@@ -73,49 +98,47 @@ function CandidateRow({
   showCategoryBadge: boolean;
   onToggle: (c: DeepCleanCandidate) => void;
 }) {
-  const rMeta = RISK_META[c.risk];
   const isProtected = c.risk === 'protected';
   return (
-    <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-start justify-between gap-3">
-      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-        <button
-          type="button"
-          disabled={isProtected}
-          aria-label={`Selecionar ${c.fileName}`}
-          onClick={() => onToggle(c)}
-          className="mt-0.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-35 shrink-0"
-        >
-          {selected ? <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)]" /> : <Square className="w-3.5 h-3.5" />}
-        </button>
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-medium text-[var(--text-primary)] break-all">{c.fileName}</span>
-            <span
-              className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)]"
-              style={{ color: rMeta.color }}
-            >
-              {rMeta.label}
-            </span>
-            {showCategoryBadge && (
-              <span className="text-[10.5px] text-[var(--text-muted)]">{CATEGORY_LABELS[c.category]}</span>
+    <ListRow selected={selected} className="items-start py-2.5 px-3 gap-3">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-start gap-2 flex-wrap">
+          <Checkbox
+            label={c.fileName}
+            checked={selected}
+            disabled={isProtected}
+            onChange={() => onToggle(c)}
+          />
+          <div className="flex items-center gap-2 flex-wrap pl-6 sm:pl-0">
+            {c.risk === 'protected' ? (
+              <span className="text-[11px] px-1.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--accent)]">
+                Protegido
+              </span>
+            ) : (
+              <RiskMeter level={c.risk} />
             )}
-            <span className="text-[10.5px] mono-num text-[var(--text-muted)]">{c.ruleId}</span>
+            {showCategoryBadge && (
+              <span className="text-[11px] text-[var(--text-muted)]">{CATEGORY_LABELS[c.category]}</span>
+            )}
+            <span className="text-[11px] mono-num text-[var(--text-muted)]">{c.ruleId}</span>
             {c.isHardLinkDuplicate && (
-              <span className="text-[10px] text-[var(--warn)]">Hard link (0 B adicionais)</span>
+              <span className="text-[11px] text-[var(--warn)]">Hard link (0 B adicionais)</span>
             )}
           </div>
-          <div className="text-[11px] mono-num text-[var(--text-muted)] break-all">{c.relativePath}</div>
-          <div className="text-[11px] text-[var(--text-secondary)]">{c.reason}</div>
         </div>
+        <div className="pl-6 text-[11px] mono-num text-[var(--text-muted)] break-all">{c.relativePath}</div>
+        <div className="pl-6 text-[11px] text-[var(--text-secondary)]">{c.reason}</div>
       </div>
 
       <div className="text-right shrink-0 mono-num">
-        <div className="font-semibold">{formatBytes(c.estimatedReclaimableBytes)}</div>
+        <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+          {formatBytes(c.estimatedReclaimableBytes)}
+        </div>
         {c.logicalBytes !== c.estimatedReclaimableBytes && (
-          <div className="text-[10.5px] text-[var(--text-muted)]">lógico: {formatBytes(c.logicalBytes)}</div>
+          <div className="text-[11px] text-[var(--text-muted)]">lógico: {formatBytes(c.logicalBytes)}</div>
         )}
       </div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -156,62 +179,56 @@ export function DeepCleanCandidatesPanel({
   onToggleCandidate
 }: DeepCleanCandidatesPanelProps) {
   return (
-    <div className="card p-4 space-y-3 text-xs">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <input
-            type="text"
+    <Panel className="space-y-3 text-[12.5px]">
+      <div className="flex items-end justify-between flex-wrap gap-2">
+        <div className="flex items-end gap-2 flex-wrap">
+          <TextField
+            label="Filtrar candidatos"
             value={search}
             onChange={(e) => onChangeSearch(e.target.value)}
-            placeholder="Filtrar arquivo, caminho ou regra…"
-            className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)] w-56"
+            placeholder="Arquivo, caminho ou regra…"
+            className="w-56"
           />
 
           <div className="relative">
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant={selectedCategories.size > 0 ? 'secondary' : 'ghost'}
               aria-expanded={showCategoriesMenu}
               onClick={onToggleCategoriesMenu}
-              className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer"
-              style={{
-                borderColor: selectedCategories.size > 0 ? 'var(--accent)' : 'var(--border-subtle)',
-                color: selectedCategories.size > 0 ? 'var(--accent-text)' : 'var(--text-primary)'
-              }}
+              icon={<Filter className="w-3.5 h-3.5" />}
+              className={`border ${
+                selectedCategories.size > 0
+                  ? 'border-[var(--accent-border)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)]'
+              }`}
             >
-              <Filter className="w-3.5 h-3.5" />
-              <span>
-                Categorias
-                {selectedCategories.size === 0 ? ' (Todas)' : ` (${selectedCategories.size})`}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
+              Categorias{selectedCategories.size === 0 ? ' (Todas)' : ` (${selectedCategories.size})`}
+            </Button>
 
             {showCategoriesMenu && (
-              <div className="absolute left-0 mt-1.5 z-30 w-96 max-w-[92vw] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl p-3 space-y-2">
+              <div className="absolute left-0 mt-1.5 z-30 w-96 max-w-[92vw] rounded-[var(--radius-container)] bg-[var(--bg-surface)] border border-[var(--border-strong)] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border-subtle)]">
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="ghost"
                     onClick={onResetCategories}
-                    className="cs-focus-ring inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
-                    style={{ color: selectedCategories.size === 0 ? 'var(--accent)' : 'var(--text-primary)' }}
+                    icon={
+                      selectedCategories.size === 0 ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      )
+                    }
                   >
-                    {selectedCategories.size === 0 ? (
-                      <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    ) : (
-                      <Square className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    )}
                     Todas ({session.matchedCandidates})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onCloseCategoriesMenu}
-                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={onCloseCategoriesMenu}>
                     Fechar
-                  </button>
+                  </Button>
                 </div>
 
-                <div className="text-[10.5px] text-[var(--text-muted)]">
+                <div className="text-[11px] text-[var(--text-muted)]">
                   Marcar categorias filtra apenas a visualização. Use &quot;Selecionar seguros&quot; para adicionar
                   itens elegíveis da categoria à seleção.
                 </div>
@@ -222,36 +239,24 @@ export function DeepCleanCandidatesPanel({
                     return (
                       <div
                         key={cat.category}
-                        className="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)]"
+                        className="flex items-center justify-between gap-2 p-1.5 rounded-[var(--radius-control)] hover:bg-[var(--bg-elevated)]"
                       >
-                        <button
-                          type="button"
-                          onClick={() => onToggleCategoryFilter(cat.category)}
-                          className="cs-focus-ring flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          {isFiltered ? (
-                            <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                          ) : (
-                            <Square className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="font-medium text-[var(--text-primary)] truncate">
-                              {CATEGORY_LABELS[cat.category]}
-                            </div>
-                            <div className="text-[10.5px] mono-num text-[var(--text-muted)]">
-                              {cat.candidateCount} item(ns) • {formatBytes(cat.estimatedReclaimableBytes)}
-                            </div>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
+                        <Checkbox
+                          label={CATEGORY_LABELS[cat.category]}
+                          description={`${cat.candidateCount} item(ns) • ${formatBytes(
+                            cat.estimatedReclaimableBytes
+                          )}`}
+                          checked={isFiltered}
+                          onChange={() => onToggleCategoryFilter(cat.category)}
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
                           disabled={selectingBulk || cat.candidateCount === 0}
-                          title="Adiciona somente itens seguros e elegíveis desta categoria à seleção"
                           onClick={() => onSelectCategorySafe(cat.category)}
-                          className="cs-focus-ring shrink-0 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-40"
                         >
                           Selecionar seguros
-                        </button>
+                        </Button>
                       </div>
                     );
                   })}
@@ -260,133 +265,116 @@ export function DeepCleanCandidatesPanel({
             )}
           </div>
 
-          <select
-            aria-label="Filtrar por risco"
+          <Select
+            label="Risco"
             value={riskFilter}
             onChange={(e) => onChangeRiskFilter(e.target.value as 'all' | DeepCleanRisk)}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-          >
-            <option value="all">Todos os riscos</option>
-            <option value="safe">Seguro</option>
-            <option value="moderate">Moderado</option>
-            <option value="advanced">Avançado</option>
-          </select>
+            options={RISK_FILTER_OPTIONS}
+          />
 
-          <div className="inline-flex items-center gap-1">
-            <select
-              aria-label="Organizar por"
+          <div className="inline-flex items-end gap-1">
+            <Select
+              label="Organizar por"
               value={sortBy}
               onChange={(e) => onChangeSortBy(e.target.value as DeepCleanSortField)}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-            >
-              <option value="size">Organizar: Tamanho</option>
-              <option value="name">Organizar: Nome</option>
-              <option value="mtime">Organizar: Data de modificação</option>
-              <option value="type">Organizar: Tipo</option>
-            </select>
-            <button
-              type="button"
+              options={SORT_OPTIONS}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
               aria-label={sortDirection === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
-              title={sortDirection === 'asc' ? 'Crescente (clique para alternar)' : 'Decrescente (clique para alternar)'}
-              onClick={onToggleSortDirection}
-              className="cs-focus-ring inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer text-[11px]"
-            >
-              {sortDirection === 'asc' ? (
-                <>
+              icon={
+                sortDirection === 'asc' ? (
                   <ArrowUp className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  Crescente
-                </>
-              ) : (
-                <>
+                ) : (
                   <ArrowDown className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  Decrescente
-                </>
-              )}
-            </button>
+                )
+              }
+              onClick={onToggleSortDirection}
+            >
+              {sortDirection === 'asc' ? 'Crescente' : 'Decrescente'}
+            </Button>
           </div>
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant={groupByCategory ? 'secondary' : 'ghost'}
+            aria-pressed={groupByCategory}
+            icon={<Layers className="w-3.5 h-3.5" />}
             onClick={onToggleGroupByCategory}
-            className="cs-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-[var(--bg-elevated)] cursor-pointer"
-            style={{
-              borderColor: groupByCategory ? 'var(--accent)' : 'var(--border-subtle)',
-              color: groupByCategory ? 'var(--accent-text)' : 'var(--text-secondary)'
-            }}
+            className={`border ${
+              groupByCategory ? 'border-[var(--accent-border)] text-[var(--accent)]' : 'border-[var(--border-subtle)]'
+            }`}
           >
-            <Layers className="w-3.5 h-3.5" />
             Agrupar
-          </button>
+          </Button>
 
-          <span className="text-[var(--text-muted)] mono-num">{page?.total ?? 0} exibido(s)</span>
+          <span className="text-[11px] text-[var(--text-muted)] mono-num pb-1.5">
+            {page?.total ?? 0} exibido(s)
+          </span>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            disabled={selectingBulk || session.matchedCandidates === 0 || Boolean(execReport?.running)}
-            title="Seleciona somente itens seguros e elegíveis do resultado atual. Itens moderados e avançados exigem seleção explícita."
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={selectingBulk}
+            disabled={session.matchedCandidates === 0 || Boolean(execReport?.running)}
             onClick={onSelectAllEligibleSafe}
-            className="cs-focus-ring px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
           >
             {selectingBulk ? 'Selecionando…' : 'Selecionar todos elegíveis'}
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             disabled={selectedCandidateIds.size === 0 || Boolean(execReport?.running)}
-            title="Desmarca todos os itens da sessão, inclusive os ocultos por filtros"
             onClick={onClearSelection}
-            className="cs-focus-ring px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
           >
             Limpar seleção ({selectedCandidateIds.size})
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="primary"
             disabled={selectedCandidateIds.size === 0 || Boolean(execReport?.running) || volumesChangedSinceScan}
+            icon={<ShieldCheck className="w-3.5 h-3.5" />}
             onClick={onCreatePlan}
-            className="cs-focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-40"
-            style={{
-              backgroundColor:
-                selectedCandidateIds.size > 0 && !volumesChangedSinceScan ? 'var(--accent)' : 'var(--bg-elevated)',
-              color:
-                selectedCandidateIds.size > 0 && !volumesChangedSinceScan ? '#061210' : 'var(--text-muted)'
-            }}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
             Revisar plano ({selectedCandidateIds.size})
-          </button>
+          </Button>
 
           {page && page.total > PAGE_SIZE && (
             <div className="flex items-center gap-1.5 mono-num text-[11px]">
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="secondary"
                 disabled={offset === 0}
                 onClick={() => onChangeOffset(Math.max(0, offset - PAGE_SIZE))}
-                className="cs-focus-ring p-1 rounded border border-[var(--border-subtle)] disabled:opacity-35 cursor-pointer"
                 aria-label="Página anterior"
+                icon={<ChevronLeft className="w-3.5 h-3.5" />}
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
+                Anterior
+              </Button>
               <span>
                 {offset + 1}–{Math.min(offset + PAGE_SIZE, page.total)} de {page.total}
               </span>
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="secondary"
                 disabled={offset + PAGE_SIZE >= page.total}
                 onClick={() => onChangeOffset(offset + PAGE_SIZE)}
-                className="cs-focus-ring p-1 rounded border border-[var(--border-subtle)] disabled:opacity-35 cursor-pointer"
                 aria-label="Próxima página"
+                icon={<ChevronRight className="w-3.5 h-3.5" />}
               >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+                Próxima
+              </Button>
             </div>
           )}
         </div>
       </div>
 
-      <div className="flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px]">
+      <div className="flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px]">
         <div className="text-[var(--text-secondary)]">
           {selectedCandidateIds.size > 0 && selectionSummary ? (
             <span className="mono-num">
@@ -415,13 +403,13 @@ export function DeepCleanCandidatesPanel({
 
         {selectionSummary && selectionSummary.hiddenSelectedCount > 0 && (
           <div className="inline-flex items-center gap-2 text-[var(--warn)] font-medium">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
               {selectionSummary.hiddenSelectedCount} item(ns) selecionado(s) oculto(s) pelos filtros atuais
             </span>
-            <button type="button" onClick={onResetAllFilters} className="underline cursor-pointer hover:opacity-80">
+            <Button size="sm" variant="ghost" onClick={onResetAllFilters}>
               Mostrar todos
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -433,34 +421,31 @@ export function DeepCleanCandidatesPanel({
               const collapsed = collapsedGroups.has(catId);
               const selectedInGroup = items.filter((i) => selectedCandidateIds.has(i.candidateId)).length;
               return (
-                <div
-                  key={catId}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 overflow-hidden"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onToggleGroupCollapse(catId)}
-                    className="w-full px-3 py-2 flex items-center justify-between gap-2 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2">
-                      {collapsed ? (
-                        <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      )}
-                      <span className="font-semibold text-[var(--text-primary)]">{CATEGORY_LABELS[catId]}</span>
-                      <span className="text-[11px] mono-num text-[var(--text-muted)]">
-                        ({items.length} na página
-                        {selectedInGroup > 0 ? ` • ${selectedInGroup} selecionado(s)` : ''})
-                      </span>
-                    </div>
+                <Panel key={catId} padded={false} className="overflow-hidden">
+                  <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)]">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-expanded={!collapsed}
+                      icon={
+                        collapsed ? (
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        )
+                      }
+                      onClick={() => onToggleGroupCollapse(catId)}
+                    >
+                      {CATEGORY_LABELS[catId]} ({items.length} na página
+                      {selectedInGroup > 0 ? ` • ${selectedInGroup} selecionado(s)` : ''})
+                    </Button>
                     <span className="text-[11px] mono-num text-[var(--text-secondary)]">
                       {formatBytes(items.reduce((acc, i) => acc + i.estimatedReclaimableBytes, 0))}
                     </span>
-                  </button>
+                  </div>
 
                   {!collapsed && (
-                    <div className="p-2 space-y-1.5">
+                    <List ariaLabel={`Candidatos de ${CATEGORY_LABELS[catId]}`} className="border-0">
                       {items.map((c) => (
                         <CandidateRow
                           key={c.candidateId}
@@ -470,14 +455,14 @@ export function DeepCleanCandidatesPanel({
                           onToggle={onToggleCandidate}
                         />
                       ))}
-                    </div>
+                    </List>
                   )}
-                </div>
+                </Panel>
               );
             })}
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <List ariaLabel="Candidatos de limpeza">
             {page.items.map((c) => (
               <CandidateRow
                 key={c.candidateId}
@@ -487,13 +472,16 @@ export function DeepCleanCandidatesPanel({
                 onToggle={onToggleCandidate}
               />
             ))}
-          </div>
+          </List>
         )
       ) : (
-        <div className="py-6 text-center text-[var(--text-muted)]">
-          Nenhum candidato correspondente aos filtros atuais.
-        </div>
+        <EmptyState
+          title="Nenhum candidato correspondente aos filtros atuais"
+          description="Limpe os filtros ativos para visualizar todos os itens encontrados na varredura."
+          actionLabel="Limpar filtros"
+          onAction={onResetAllFilters}
+        />
       )}
-    </div>
+    </Panel>
   );
 }

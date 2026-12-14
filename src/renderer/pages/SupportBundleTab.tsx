@@ -6,6 +6,7 @@ import type {
   SupportBundlePreview
 } from '@shared/types/support-bundle';
 import { formatBytes } from '@renderer/lib/format';
+import { Button, Checkbox, Panel, Switch, Tabs, Toast } from '@renderer/components/ui';
 
 export function SupportBundleTab() {
   const [options, setOptions] = useState<SupportBundleOptions>({
@@ -33,8 +34,8 @@ export function SupportBundleTab() {
     try {
       const data = await window.coreshift.supportBundle.preview(opts);
       setPreview(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível gerar a prévia do pacote de suporte.');
     } finally {
       setLoading(false);
     }
@@ -62,8 +63,8 @@ export function SupportBundleTab() {
       if (res.saved && res.directory) {
         setSavedPath(`Pacote salvo localmente em: ${res.directory} (${res.filesWritten.join(', ')})`);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível salvar o pacote de suporte localmente.');
     } finally {
       setExporting(false);
     }
@@ -71,181 +72,147 @@ export function SupportBundleTab() {
 
   return (
     <div className="space-y-4">
-      <div
-        className="card p-4 flex items-center justify-between gap-4 flex-wrap text-xs"
-        style={{ borderColor: 'var(--accent-border)', backgroundColor: 'var(--accent-soft)' }}
-      >
-        <div className="flex items-start gap-2.5">
-          <EyeOff className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
-          <div>
-            <div className="font-semibold text-[var(--text-primary)]">
-              Ocultação automática de dados sensíveis (ativa por padrão)
+      <Panel>
+        <div className="flex items-center justify-between gap-4 flex-wrap text-xs">
+          <div className="flex items-start gap-2.5 flex-1 min-w-0">
+            <EyeOff className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
+            <div>
+              <div className="font-semibold text-[var(--text-primary)]">
+                Ocultação automática de dados sensíveis (ativa por padrão)
+              </div>
+              <p className="text-[var(--text-secondary)] mt-0.5">
+                Aplica as mesmas regras a <code>report.md</code>, <code>bundle.json</code> e <code>logs.txt</code>:
+                oculta nomes de usuário, identificadores do dispositivo, IPs/MACs, caminhos pessoais, argumentos de
+                processos e possíveis segredos/tokens. O pacote é salvo apenas localmente; o envio cabe a você.
+              </p>
             </div>
-            <p className="text-[var(--text-secondary)] mt-0.5">
-              Aplica as mesmas regras a <code>report.md</code>, <code>bundle.json</code> e <code>logs.txt</code>:
-              oculta nomes de usuário, identificadores do dispositivo, IPs/MACs, caminhos pessoais, argumentos de
-              processos e possíveis segredos/tokens. O pacote é salvo apenas localmente; o envio cabe a você.
-            </p>
           </div>
-        </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={options.redactSensitiveData}
-          onClick={() => setOptions((o) => ({ ...o, redactSensitiveData: !o.redactSensitiveData }))}
-          className="w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0"
-          style={{ backgroundColor: options.redactSensitiveData ? 'var(--accent)' : 'var(--bg-elevated)' }}
-        >
-          <span
-            className="block w-5 h-5 rounded-full bg-white transition-transform"
-            style={{ transform: options.redactSensitiveData ? 'translateX(20px)' : 'translateX(0)' }}
+          <Switch
+            label="Ocultar dados sensíveis"
+            checked={options.redactSensitiveData}
+            onChange={(checked) => setOptions((o) => ({ ...o, redactSensitiveData: checked }))}
           />
-        </button>
-      </div>
+        </div>
+      </Panel>
 
       {/* Configuração das categorias e intervalo */}
-      <div className="card p-4 space-y-3 text-xs">
-        <div className="flex items-center justify-between flex-wrap gap-3">
+      <Panel
+        title="Conteúdo do pacote"
+        actions={
           <div className="flex items-center gap-2">
-            <span className="font-semibold">Intervalo incluído:</span>
-            <div className="flex items-center rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-0.5">
-              {[1, 7, 14, 30].map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setOptions((o) => ({ ...o, days: d }))}
-                  className="px-2.5 py-1 rounded-md mono-num cursor-pointer"
-                  style={{
-                    backgroundColor: options.days === d ? 'var(--accent-soft)' : 'transparent',
-                    color: options.days === d ? 'var(--accent)' : 'var(--text-secondary)'
-                  }}
-                >
-                  {d}d
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={loading}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
               onClick={() => void loadPreview(options)}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Atualizar prévia
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={exporting}
+              disabled={loading}
+              icon={<Download className="w-3.5 h-3.5" />}
               onClick={() => void handleExport()}
-              disabled={exporting || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-[#061210] cursor-pointer disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
-              <Download className="w-3.5 h-3.5" />
               {exporting ? 'Salvando…' : 'Gerar pacote local…'}
-            </button>
+            </Button>
           </div>
-        </div>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-semibold text-[var(--text-primary)]">Intervalo incluído:</span>
+            <Tabs
+              ariaLabel="Intervalo do pacote de suporte"
+              activeId={String(options.days)}
+              onChange={(id) => setOptions((o) => ({ ...o, days: Number(id) }))}
+              items={[1, 7, 14, 30].map((d) => ({ id: String(d), label: `${d}d` }))}
+            />
+          </div>
 
-        <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-[var(--border-subtle)]">
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
+          <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-[var(--border-subtle)]">
+            <Checkbox
+              label="Versão do CoreShift"
               checked={options.includeAppInfo}
               onChange={(e) => setOptions((o) => ({ ...o, includeAppInfo: e.target.checked }))}
             />
-            Versão do CoreShift
-          </label>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Informações do sistema"
               checked={options.includeSystemInfo}
               onChange={(e) => setOptions((o) => ({ ...o, includeSystemInfo: e.target.checked }))}
             />
-            Informações do sistema
-          </label>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Erros e avisos recentes"
               checked={options.includeRecentErrors}
               onChange={(e) => setOptions((o) => ({ ...o, includeRecentErrors: e.target.checked }))}
             />
-            Erros e avisos recentes
-          </label>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Eventos de confiabilidade"
               checked={options.includeReliabilityEvents}
               onChange={(e) => setOptions((o) => ({ ...o, includeReliabilityEvents: e.target.checked }))}
             />
-            Eventos de confiabilidade
-          </label>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Comparação de inventário"
               checked={options.includeInventoryDiff}
               onChange={(e) => setOptions((o) => ({ ...o, includeInventoryDiff: e.target.checked }))}
             />
-            Comparação de inventário
-          </label>
-        </div>
-
-        {preview && (
-          <div className="text-[11px] text-[var(--text-secondary)]">
-            {preview.redactionStats.enabled
-              ? `Ocultação aplicada: ${preview.redactionStats.totalRedactions} item(ns) sanitizado(s)${
-                  preview.redactionStats.categoriesApplied.length > 0
-                    ? ` (${preview.redactionStats.categoriesApplied.join(', ')})`
-                    : ''
-                }.`
-              : 'Atenção: ocultação desativada — revise o conteúdo antes de compartilhar.'}
           </div>
-        )}
-      </div>
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
-      {savedPath && <div className="card p-3 text-xs text-[var(--ok)] border-[var(--ok)]/40 selectable">{savedPath}</div>}
+          {preview && (
+            <div className="text-[11px] text-[var(--text-secondary)]">
+              {preview.redactionStats.enabled
+                ? `Ocultação aplicada: ${preview.redactionStats.totalRedactions} item(ns) sanitizado(s)${
+                    preview.redactionStats.categoriesApplied.length > 0
+                      ? ` (${preview.redactionStats.categoriesApplied.join(', ')})`
+                      : ''
+                  }.`
+                : 'Atenção: ocultação desativada — revise o conteúdo antes de compartilhar.'}
+            </div>
+          )}
+        </div>
+      </Panel>
+
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
+      {savedPath && <Toast tone="safe" message={savedPath} onDismiss={() => setSavedPath(null)} />}
 
       {/* Visualizador da prévia dos arquivos */}
-      <div className="card p-4 space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-1.5">
-            {(preview?.files ?? []).map((f) => (
-              <button
-                key={f.name}
-                type="button"
-                onClick={() => setActiveFile(f.name)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs mono-num cursor-pointer"
-                style={{
-                  backgroundColor: activeFile === f.name ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                  color: activeFile === f.name ? 'var(--accent)' : 'var(--text-secondary)',
-                  border: activeFile === f.name ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)'
-                }}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                {f.name} ({formatBytes(f.bytes, 1)})
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
+      <Panel
+        title="Prévia dos arquivos"
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={!currentFile}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-40"
+            icon={copied ? <Check className="w-3.5 h-3.5 text-[var(--ok)]" /> : <Copy className="w-3.5 h-3.5" />}
+            onClick={() => void handleCopy()}
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-[var(--ok)]" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copiado' : 'Copiar este arquivo'}
-          </button>
-        </div>
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          {(preview?.files ?? []).length > 0 && (
+            <Tabs
+              ariaLabel="Arquivos do pacote de suporte"
+              activeId={currentFile?.name ?? activeFile}
+              onChange={(id) => setActiveFile(id as SupportBundleFile['name'])}
+              items={(preview?.files ?? []).map((f) => ({
+                id: f.name,
+                label: `${f.name} (${formatBytes(f.bytes, 1)})`,
+                icon: <FileText className="w-3.5 h-3.5" />
+              }))}
+            />
+          )}
 
-        <pre className="p-3 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[11px] font-mono overflow-auto max-h-96 whitespace-pre-wrap selectable">
-          {loading ? 'Gerando prévia do pacote de suporte…' : currentFile?.content ?? 'Sem prévia.'}
-        </pre>
-      </div>
+          <pre className="p-3 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[11px] font-mono overflow-auto max-h-96 whitespace-pre-wrap selectable">
+            {loading ? 'Gerando prévia do pacote de suporte…' : currentFile?.content ?? 'Sem prévia.'}
+          </pre>
+        </div>
+      </Panel>
     </div>
   );
 }

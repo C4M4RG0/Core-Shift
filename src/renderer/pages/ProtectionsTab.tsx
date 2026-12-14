@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { ProtectionsReport, ProtectionState } from '@shared/types/protections';
+import { Button, Panel, Toast } from '@renderer/components/ui';
 import { formatDateTime } from '@renderer/lib/format';
 
-const STATE_META: Record<ProtectionState, { label: string; bg: string; color: string }> = {
-  enabled: { label: 'Habilitado', bg: 'rgba(52, 211, 153, 0.14)', color: '#34d399' },
-  disabled: { label: 'Desabilitado', bg: 'rgba(244, 63, 94, 0.16)', color: '#f43f5e' },
-  absent: { label: 'Recurso ausente', bg: 'rgba(148, 163, 184, 0.16)', color: 'var(--text-secondary)' },
-  'access-denied': { label: 'Sem permissão', bg: 'rgba(245, 165, 36, 0.16)', color: '#f5a524' },
-  unavailable: { label: 'Consulta indisponível', bg: 'rgba(148, 163, 184, 0.14)', color: 'var(--text-muted)' }
+const STATE_META: Record<ProtectionState, { label: string; className: string }> = {
+  enabled: { label: 'Habilitado', className: 'bg-[var(--risk-safe-bg)] text-[var(--risk-safe)]' },
+  disabled: { label: 'Desabilitado', className: 'bg-[var(--risk-experimental-bg)] text-[var(--risk-experimental)]' },
+  absent: { label: 'Recurso ausente', className: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]' },
+  'access-denied': { label: 'Sem permissão', className: 'bg-[var(--risk-moderate-bg)] text-[var(--risk-moderate)]' },
+  unavailable: { label: 'Consulta indisponível', className: 'bg-[var(--neutral-bg)] text-[var(--text-muted)]' }
 };
 
 export function ProtectionsTab() {
@@ -23,8 +24,8 @@ export function ProtectionsTab() {
     try {
       const data = await window.coreshift.protections.check();
       setReport(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Não foi possível consultar o estado das proteções do Windows. Tente verificar novamente.');
     } finally {
       setLoading(false);
     }
@@ -41,44 +42,40 @@ export function ProtectionsTab() {
 
   return (
     <div className="space-y-4">
-      <div
-        className="card p-3.5 flex items-center justify-between gap-3 flex-wrap text-xs"
-        style={{ borderColor: 'var(--accent-border)', backgroundColor: 'var(--accent-soft)' }}
-      >
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" />
-          <div className="text-[var(--text-secondary)]">
-            <strong className="text-[var(--text-primary)]">Verificação somente leitura:</strong> nenhuma proteção é
-            alterada e nenhuma chave de recuperação, credencial ou segredo é coletado. Ausência de permissão aparece
-            como <em>Sem permissão</em> e nunca como proteção desabilitada.
+      <Panel className="border-[var(--accent-border)] bg-[var(--accent-soft)]">
+        <div className="flex items-center justify-between gap-3 flex-wrap text-[12.5px]">
+          <div className="flex items-start gap-2.5 flex-1 min-w-0">
+            <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <div className="text-[var(--text-secondary)]">
+              <strong className="text-[var(--text-primary)]">Verificação somente leitura:</strong> nenhuma proteção é
+              alterada e nenhuma chave de recuperação, credencial ou segredo é coletado. Ausência de permissão aparece
+              como <em>Sem permissão</em> e nunca como proteção desabilitada.
+            </div>
           </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={loading}
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            onClick={() => void load()}
+          >
+            Verificar novamente
+          </Button>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] cursor-pointer disabled:opacity-50 shrink-0"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Verificar novamente
-        </button>
-      </div>
+      </Panel>
 
-      {error && <div className="card p-3 text-xs text-[var(--danger)] border-[var(--danger)]">{error}</div>}
+      {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         {(report?.items ?? []).map((item) => {
           const meta = STATE_META[item.state];
           return (
-            <div key={item.id} className="card p-4 space-y-3 text-xs">
+            <Panel key={item.id} className="space-y-3 text-[12.5px]">
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-sm">{item.name}</span>
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[11px] font-medium"
-                      style={{ backgroundColor: meta.bg, color: meta.color }}
-                    >
+                    <span className="font-semibold text-[14px] text-[var(--text-primary)]">{item.name}</span>
+                    <span className={`px-2 py-0.5 rounded-[var(--radius-control)] text-[11px] font-medium ${meta.className}`}>
                       {meta.label}
                     </span>
                   </div>
@@ -86,21 +83,24 @@ export function ProtectionsTab() {
                 </div>
 
                 {item.windowsSettingsUri && (
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<ExternalLink className="w-3 h-3" />}
                     onClick={() => openSettings(item.windowsSettingsUri)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
                   >
-                    Configurações
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
+                    Abrir configurações
+                  </Button>
                 )}
               </div>
 
               {item.details.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)]">
                   {item.details.map((d, idx) => (
-                    <div key={idx} className="card-elevated px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <div
+                      key={idx}
+                      className="px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-2"
+                    >
                       <span className="text-[var(--text-muted)]">{d.label}</span>
                       <span className="mono-num font-medium">{d.value}</span>
                     </div>
@@ -112,15 +112,15 @@ export function ProtectionsTab() {
                 <span>Fonte: {item.source}</span>
                 <span className="mono-num">Leitura: {formatDateTime(item.checkedAt)}</span>
               </div>
-            </div>
+            </Panel>
           );
         })}
       </div>
 
       {loading && !report && (
-        <div className="card p-6 text-center text-xs text-[var(--text-muted)]">
+        <Panel className="text-center text-[12.5px] text-[var(--text-muted)]">
           Consultando estado das proteções do Windows…
-        </div>
+        </Panel>
       )}
     </div>
   );
