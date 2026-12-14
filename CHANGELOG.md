@@ -6,6 +6,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [2.0.3] - 2026-12-14
 
 ### Corrigido
+- **Etapa 3 — `ConfirmDialog` acessível e confirmação obrigatória antes de restaurar lote ou item** (`src/renderer/components/ui/{ConfirmDialog,Button,index}.tsx`, `src/renderer/pages/HistoryPage.tsx`, `tests/confirm-revert-etapa3-v203.test.ts`):
+  - Criado componente `ConfirmDialog` em `components/ui/` com `role="alertdialog"`, `aria-modal="true"`, foco inicial em **"Cancelar"**, fechamento por `Escape`, focus trap (`Tab`/`Shift+Tab`) e restauração de foco ao fechar.
+  - Removida toda invocação direta de `backup.revert({ confirmed: true })`: tanto **Restaurar lote** quanto **Reverter item** / **Restaurar original** agora executam `backup.compare` previamente e abrem o diálogo listando otimizações a desfazer, itens já revertidos, aviso de reinício do Explorer/PC e aviso destacado quando houver valores alterados por outro programa que serão sobrescritos.
+  - Substituído o botão desabilitado sem explicação por rótulos claros (**"Tudo revertido"** e **"Integridade inválida: restauração bloqueada"**).
+  - Exibido o resultado da reversão na própria linha do snapshot (além do aviso geral), com botão **"Reiniciar Windows Explorer"** quando algum item revertido exigir reinício do Explorer.
+  - Adicionada suíte `tests/confirm-revert-etapa3-v203.test.ts` (**300 testes em 71 suítes**).
 - **Etapa 2 — Conteúdo agrupado em "Itens" e "Comparação", formatação legível e comparação ciente de reversão** (`src/shared/lib/registry-format.ts`, `src/shared/types/backup.ts`, `src/core/backup/backup-service.ts`, `src/renderer/components/SnapshotDetailPanels.tsx`, `src/renderer/pages/HistoryPage.tsx`, `tests/snapshot-compare-etapa2-v203.test.ts`):
   - Criado `src/shared/lib/registry-format.ts` com formatação legível para valor padrão (`(Padrão)` no lugar de `\` no fim da chave), string vazia (`(vazio)`), chave/valor ausente (`Não existe`), `REG_DWORD` em decimal e hexadecimal (`0 (0x0)`), truncamento de textos longos com `title` + botão **Copiar** e resumo pt-BR sem contagens zeradas (`formatComparisonSummaryPt`).
   - Atualizado `BackupService.compareWithCurrent` para distinguir itens já revertidos: `reverted-matches-original` (*"Revertida, valor original"*) como estado esperado e `reverted-reapplied` (*"Reaplicada depois da reversão"*) como divergência, preservando `readErrorDetail` em erros de leitura.

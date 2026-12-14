@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Download,
   FolderOpen,
   GitCompare,
@@ -14,10 +15,14 @@ import type { LogEntry, LogLevel, OperationRecord } from '@shared/types/app';
 import type {
   BackupSnapshotRecord,
   BackupSnapshotSummary,
-  SnapshotComparisonReport
+  RevertExecutionReport,
+  SnapshotComparisonReport,
+  SnapshotDriftItem
 } from '@shared/types/backup';
+import type { RestartRequirement } from '@shared/types/optimization';
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   List,
   ListRow,
@@ -47,6 +52,26 @@ const LOG_LEVEL_OPTIONS = [
   { value: 'debug', label: 'Debug' }
 ];
 
+interface PendingRevertState {
+  snapshotId: string;
+  snapshotLabel: string;
+  optimizationId?: string;
+  mode: 'batch' | 'item';
+  preparing: boolean;
+  prepareError: string | null;
+  toRevert: Array<{ id: string; name: string; restart: RestartRequirement }>;
+  alreadyReverted: Array<{ id: string; name: string }>;
+  externallyModified: SnapshotDriftItem[];
+}
+
+interface RowRevertResult {
+  report: RevertExecutionReport;
+  summaryText: string;
+  needsExplorerRestart: boolean;
+  restartingExplorer: boolean;
+  explorerMsg: string | null;
+}
+
 export function HistoryPage() {
   const reducedMotionSetting = useAppStore((s) => s.settings?.reducedMotion ?? false);
   const optimizations = useAppStore((s) => s.optimizations);
@@ -61,6 +86,9 @@ export function HistoryPage() {
   const [openComparison, setOpenComparison] = useState<SnapshotComparisonReport | null>(null);
   const [loadingView, setLoadingView] = useState<SnapshotDetailView | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
+  const [pendingRevert, setPendingRevert] = useState<PendingRevertState | null>(null);
+  const [reverting, setReverting] = useState(false);
+  const [rowRevertResults, setRowRevertResults] = useState<Record<string, RowRevertResult>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -71,6 +99,7 @@ export function HistoryPage() {
 
   const activeSnapshotRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
+  const confirmSeqRef = useRef(0);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const load = async () => {
@@ -183,7 +212,99 @@ export function HistoryPage() {
     void loadSnapshotView(openSnapshotId, nextView);
   };
 
-  const handleRevert = async (snapshotId: string, optimizationId?: string) => {
+  const requestRevertConfirmation = async (snapshotId: string, optimizationId?: string) => {
+    const snapSummary = snapshots.find((s) => s.id === snapshotId);
+    const seq = ++confirmSeqRef.current;
+    setErrorMessage(null);
+    setPendingRevert({
+      snapshotId,
+      snapshotLabel: snapSummary?.label ?? snapshotId,
+      optimizationId,
+      mode: optimizationId ? 'item' : 'batch',
+      preparing: true,
+      prepareError: null,
+      toRevert: [],
+      alreadyReverted: [],
+      externallyModified: []
+    });
+
+    try {
+      const [record, cmp] = await Promise.all([
+        openRecord?.id === snapshotId ? Promise.resolve(openRecord) : window.coreshift.backup.get(snapshotId),
+        window.coreshift.backup.compare(snapshotId).catch(() => null)
+      ]);
+      if (confirmSeqRef.current !== seq) return;
+      if (!record) {
+        setPendingRevert((prev) =>
+          prev
+            ? { ...prev, preparing: false, prepareError: 'Não foi possível carregar os itens deste snapshot.' }
+            : null
+        );
+        return;
+      }
+
+      const relevantEntries = optimizationId
+        ? record.payload.entries.filter((e) => e.optimizationId === optimizationId)
+        : record.payload.entries;
+
+      const toRevert = relevantEntries
+        .filter((e) => e.revertedAt === null || Boolean(optimizationId))
+        .map((e) => ({
+          id: e.optimizationId,
+          name: e.optimizationName,
+          restart: (optById.get(e.optimizationId)?.restart ?? 'none') as RestartRequirement
+        }));
+
+      const alreadyReverted = optimizationId
+        ? []
+        : relevantEntries
+            .filter((e) => e.revertedAt !== null)
+            .map((e) => ({ id: e.optimizationId, name: e.optimizationName }));
+
+      const targetIds = new Set(toRevert.map((i) => i.id));
+      const externallyModified = (cmp?.items ?? []).filter(
+        (i) => i.status === 'externally-modified' && targetIds.has(i.optimizationId)
+      );
+
+      setPendingRevert({
+        snapshotId,
+        snapshotLabel: record.label,
+        optimizationId,
+        mode: optimizationId ? 'item' : 'batch',
+        preparing: false,
+        prepareError: null,
+        toRevert,
+        alreadyReverted,
+        externallyModified
+      });
+    } catch (err) {
+      if (confirmSeqRef.current !== seq) return;
+      setPendingRevert((prev) =>
+        prev
+          ? {
+              ...prev,
+              preparing: false,
+              prepareError: err instanceof Error ? err.message : String(err)
+            }
+          : null
+      );
+    }
+  };
+
+  const cancelRevertConfirmation = () => {
+    if (reverting) return;
+    confirmSeqRef.current += 1;
+    setPendingRevert(null);
+  };
+
+  /**
+   * Única chamada de `backup.revert` da interface: `confirmed: true` só é enviado
+   * após o aceite explícito do usuário no ConfirmDialog.
+   */
+  const executeConfirmedRevert = async () => {
+    if (!pendingRevert || pendingRevert.preparing || pendingRevert.prepareError) return;
+    const { snapshotId, optimizationId } = pendingRevert;
+    setReverting(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
@@ -192,7 +313,23 @@ export function HistoryPage() {
         optimizationId,
         confirmed: true
       });
-      setStatusMessage(`Reversão concluída: ${formatRevertSummaryPt(rep.summary)}`);
+      const summaryText = `Reversão concluída: ${formatRevertSummaryPt(rep.summary)}`;
+      const needsExplorerRestart = rep.items.some((item) => {
+        if (item.status !== 'reverted') return false;
+        return optById.get(item.optimizationId)?.restart === 'explorer';
+      });
+      setStatusMessage(summaryText);
+      setRowRevertResults((prev) => ({
+        ...prev,
+        [snapshotId]: {
+          report: rep,
+          summaryText,
+          needsExplorerRestart,
+          restartingExplorer: false,
+          explorerMsg: null
+        }
+      }));
+      setPendingRevert(null);
       await load();
       // Recarrega a área aberta (itens e comparação) se o snapshot revertido estiver aberto
       if (activeSnapshotRef.current === snapshotId) {
@@ -218,7 +355,40 @@ export function HistoryPage() {
         }
       }
     } catch (err) {
+      setPendingRevert(null);
       setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReverting(false);
+    }
+  };
+
+  const handleRestartExplorerForRow = async (snapshotId: string) => {
+    setRowRevertResults((prev) => {
+      const curr = prev[snapshotId];
+      if (!curr) return prev;
+      return { ...prev, [snapshotId]: { ...curr, restartingExplorer: true, explorerMsg: null } };
+    });
+    try {
+      const res = await window.coreshift.tools.restartExplorer();
+      setRowRevertResults((prev) => {
+        const curr = prev[snapshotId];
+        if (!curr) return prev;
+        return { ...prev, [snapshotId]: { ...curr, restartingExplorer: false, explorerMsg: res.message } };
+      });
+    } catch {
+      setRowRevertResults((prev) => {
+        const curr = prev[snapshotId];
+        if (!curr) return prev;
+        return {
+          ...prev,
+          [snapshotId]: {
+            ...curr,
+            restartingExplorer: false,
+            explorerMsg:
+              'Não foi possível reiniciar o Windows Explorer. Reinicie manualmente pelo Gerenciador de Tarefas.'
+          }
+        };
+      });
     }
   };
 
@@ -355,17 +525,69 @@ export function HistoryPage() {
                       >
                         Exportar
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={!s.integrityOk || s.revertedCount >= s.optimizationCount}
-                        icon={<RotateCcw className="w-3 h-3" />}
-                        onClick={() => void handleRevert(s.id)}
-                      >
-                        Restaurar lote
-                      </Button>
+                      {!s.integrityOk ? (
+                        <span className="px-2.5 py-1 rounded-[var(--radius-control)] text-[11px] font-medium bg-[var(--risk-experimental-bg)] text-[var(--risk-experimental)]">
+                          Integridade inválida: restauração bloqueada
+                        </span>
+                      ) : s.revertedCount >= s.optimizationCount ? (
+                        <span className="px-2.5 py-1 rounded-[var(--radius-control)] text-[11px] font-medium bg-[var(--neutral-bg)] text-[var(--text-muted)]">
+                          Tudo revertido
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={<RotateCcw className="w-3 h-3" />}
+                          onClick={() => void requestRevertConfirmation(s.id)}
+                        >
+                          Restaurar lote
+                        </Button>
+                      )}
                     </div>
                   </div>
+
+                  {rowRevertResults[s.id] && (() => {
+                    const rowRes = rowRevertResults[s.id]!;
+                    const hasFail = rowRes.report.summary.failed > 0;
+                    return (
+                      <div
+                        data-testid="snapshot-revert-result"
+                        className={`rounded-[var(--radius-control)] border px-3 py-2 text-[12px] space-y-1.5 bg-[var(--bg-surface)] ${
+                          hasFail ? 'border-[var(--risk-moderate)]' : 'border-[var(--ok)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div
+                            className={`flex items-center gap-2 font-medium ${
+                              hasFail ? 'text-[var(--risk-moderate)]' : 'text-[var(--ok)]'
+                            }`}
+                          >
+                            {hasFail ? (
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{rowRes.summaryText}</span>
+                          </div>
+                          {rowRes.needsExplorerRestart && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              loading={rowRes.restartingExplorer}
+                              onClick={() => void handleRestartExplorerForRow(s.id)}
+                            >
+                              {rowRes.restartingExplorer
+                                ? 'Reiniciando Explorer…'
+                                : 'Reiniciar Windows Explorer'}
+                            </Button>
+                          )}
+                        </div>
+                        {rowRes.explorerMsg && (
+                          <div className="text-[11px] text-[var(--text-secondary)]">{rowRes.explorerMsg}</div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {isOpen && (
                     <div
@@ -415,13 +637,13 @@ export function HistoryPage() {
                         <SnapshotItemsView
                           record={openRecord}
                           optById={optById}
-                          onRevertItem={(snapId, optId) => void handleRevert(snapId, optId)}
+                          onRevertItem={(snapId, optId) => void requestRevertConfirmation(snapId, optId)}
                         />
                       ) : openView === 'compare' && openComparison?.snapshotId === s.id ? (
                         <SnapshotCompareView
                           comparison={openComparison}
                           optById={optById}
-                          onRestoreOriginal={(snapId, optId) => void handleRevert(snapId, optId)}
+                          onRestoreOriginal={(snapId, optId) => void requestRevertConfirmation(snapId, optId)}
                         />
                       ) : null}
                     </div>
@@ -513,6 +735,123 @@ export function HistoryPage() {
           )}
         </div>
       </Panel>
+
+      <ConfirmDialog
+        open={pendingRevert !== null}
+        title={
+          pendingRevert?.mode === 'item'
+            ? 'Confirmar reversão de item'
+            : 'Confirmar restauração do lote'
+        }
+        description={
+          pendingRevert?.mode === 'item'
+            ? `Os valores originais de "${pendingRevert.toRevert[0]?.name ?? pendingRevert.optimizationId ?? ''}" serão restaurados no Registro do Windows.`
+            : pendingRevert
+              ? `As otimizações ativas do snapshot "${pendingRevert.snapshotLabel}" serão desfeitas para o estado original.`
+              : undefined
+        }
+        confirmLabel={
+          pendingRevert?.mode === 'item'
+            ? 'Reverter item'
+            : `Restaurar ${pluralPt(pendingRevert?.toRevert.length ?? 0, 'otimização', 'otimizações')}`
+        }
+        confirmLoading={reverting}
+        confirmDisabled={
+          !pendingRevert ||
+          pendingRevert.preparing ||
+          Boolean(pendingRevert.prepareError) ||
+          pendingRevert.toRevert.length === 0
+        }
+        onCancel={cancelRevertConfirmation}
+        onConfirm={() => void executeConfirmedRevert()}
+      >
+        {pendingRevert?.preparing ? (
+          <div
+            className="flex items-center gap-2 py-3 px-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+            role="status"
+          >
+            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" aria-hidden="true" />
+            <span>Verificando o estado atual no Registro…</span>
+          </div>
+        ) : pendingRevert?.prepareError ? (
+          <div className="rounded-[var(--radius-control)] border border-[var(--danger)] bg-[var(--risk-experimental-bg)] px-3 py-2 text-[var(--danger)]">
+            {pendingRevert.prepareError}
+          </div>
+        ) : pendingRevert ? (
+          <>
+            {pendingRevert.toRevert.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  {pendingRevert.mode === 'item'
+                    ? 'Otimização a reverter:'
+                    : `Otimizações que serão desfeitas (${pendingRevert.toRevert.length}):`}
+                </div>
+                <ul className="space-y-1 max-h-40 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+                  {pendingRevert.toRevert.map((item) => (
+                    <li key={item.id} className="text-[12px] text-[var(--text-primary)]">
+                      • {item.name}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {pendingRevert.alreadyReverted.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Já revertidas ({pendingRevert.alreadyReverted.length}):
+                </div>
+                <ul className="space-y-0.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] px-3 py-2">
+                  {pendingRevert.alreadyReverted.map((item) => (
+                    <li key={item.id} className="text-[11.5px] text-[var(--text-muted)]">
+                      • {item.name}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(() => {
+              const needsReboot = pendingRevert.toRevert.some(
+                (i) => i.restart === 'reboot' || i.restart === 'logoff'
+              );
+              const needsExplorer = pendingRevert.toRevert.some((i) => i.restart === 'explorer');
+              if (!needsReboot && !needsExplorer) return null;
+              return (
+                <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[11.5px] text-[var(--text-secondary)]">
+                  {needsReboot
+                    ? 'Alguma otimização deste conjunto exige reiniciar o PC ou encerrar a sessão para que a reversão tenha efeito completo.'
+                    : 'Alguma otimização deste conjunto exige reiniciar o Windows Explorer após a reversão.'}
+                </div>
+              );
+            })()}
+
+            {pendingRevert.externallyModified.length > 0 && (
+              <div
+                data-testid="external-overwrite-warning"
+                className="rounded-[var(--radius-control)] border border-[var(--risk-moderate)] bg-[var(--risk-moderate-bg)] px-3 py-2.5 space-y-1.5 text-[12px]"
+              >
+                <div className="font-semibold text-[var(--risk-moderate)] flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Valores alterados por outro programa serão sobrescritos</span>
+                </div>
+                <p className="text-[var(--text-primary)]">
+                  {pluralPt(pendingRevert.externallyModified.length, 'entrada foi alterada', 'entradas foram alteradas')}{' '}
+                  por outro programa depois da aplicação. Confirmar vai sobrescrever esses valores pelo original salvo no
+                  snapshot:
+                </p>
+                <ul className="space-y-0.5 text-[11px] mono-num text-[var(--text-secondary)]">
+                  {pendingRevert.externallyModified.map((d, idx) => (
+                    <li key={idx} className="break-all">
+                      • {d.optimizationName} ({d.keyPath})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

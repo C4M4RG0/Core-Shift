@@ -18,3 +18,4 @@ export { List, ListRow, type ListProps, type ListRowProps } from './List';
 export { Panel, type PanelProps } from './Panel';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Toast, type ToastProps, type ToastTone } from './Toast';
+export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog';
