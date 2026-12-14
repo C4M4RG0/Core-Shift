@@ -197,7 +197,7 @@ export function OptimizationsPage({ defaultCategories, titleOverride }: Optimiza
         sourceProfile: activeProfile !== 'custom' ? profileName : null,
         label:
           activeProfile !== 'custom' && profileName
-            ? `Perfil ${profileName} (${ids.length} otimizações)`
+            ? `Perfil ${profileName} (${pluralPt(ids.length, 'otimização', 'otimizações')})`
             : undefined
       });
       setApplyReport(report);

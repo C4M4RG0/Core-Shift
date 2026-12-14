@@ -149,8 +149,13 @@ describe('v2.0.3 Etapa 1 — Expansão inline de Ver itens e Comparar atual na l
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
   async function runScenario() {
     for (let i = 0; i < 40; i++) {
-      if (document.querySelectorAll('[data-snapshot-id]').length === 17) break;
+      if (document.querySelectorAll('[data-snapshot-id]').length >= 10) break;
       await wait(50);
+    }
+    const moreBtn = Array.from(document.querySelectorAll('button')).find(b => /Mostrar mais/i.test(b.textContent || ''));
+    if (moreBtn) {
+      moreBtn.click();
+      await wait(80);
     }
     const rows = Array.from(document.querySelectorAll('[data-snapshot-id]'));
     const row3 = rows[2];
@@ -180,9 +185,12 @@ describe('v2.0.3 Etapa 1 — Expansão inline de Ver itens e Comparar atual na l
     const switchedToCompareSameSnap = Boolean(panel3Cmp && segCompare.getAttribute('aria-checked') === 'true');
     const compareShowsTable = Boolean(panel3Cmp && panel3Cmp.querySelector('table'));
 
-    // 4. Abre 7º snapshot em Comparar atual -> fecha o 3º e dispara erro do IPC com "Tentar de novo"
-    const btn7Compare = Array.from(row7.querySelectorAll('button')).find(b => /Comparar atual/i.test(b.textContent || ''));
-    btn7Compare.click();
+    // 4. Abre 7º snapshot em Comparar atual (via menu Mais ações) -> fecha o 3º e dispara erro do IPC com "Tentar de novo"
+    const btn7More = Array.from(row7.querySelectorAll('button')).find(b => /Mais ações/i.test(b.textContent || ''));
+    btn7More.click();
+    await wait(60);
+    const menuCompare = Array.from(row7.querySelectorAll('[role="menuitem"]')).find(b => /Comparar atual/i.test(b.textContent || ''));
+    menuCompare.click();
     await wait(120);
     const allOpen = document.querySelectorAll('[data-testid="snapshot-expanded-panel"]');
     const onlyOneOpenPanel = allOpen.length === 1;

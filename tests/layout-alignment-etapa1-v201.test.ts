@@ -20,6 +20,29 @@ function collectRendererFiles(dir: string): string[] {
   return results;
 }
 
+const OUT_RENDERER_DIR = path.resolve(process.cwd(), 'out/renderer');
+const EDGE_EXE_PATH = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const HAS_RENDERER_BUILD = fs.existsSync(path.join(OUT_RENDERER_DIR, 'index.html'));
+const HAS_EDGE_BROWSER = fs.existsSync(EDGE_EXE_PATH);
+const LAYOUT_SKIP_REASON = !HAS_RENDERER_BUILD
+  ? 'out/renderer/index.html ausente (execute npm run build antes)'
+  : !HAS_EDGE_BROWSER
+    ? 'Microsoft Edge não encontrado no ambiente'
+    : null;
+
+function getNewestMtimeMs(dir: string): number {
+  let newest = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      newest = Math.max(newest, getNewestMtimeMs(full));
+    } else if (entry.isFile()) {
+      newest = Math.max(newest, fs.statSync(full).mtimeMs);
+    }
+  }
+  return newest;
+}
+
 describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espaçamento vertical', () => {
   it('mantém max-w-[1440px] apenas em AppShell.tsx e zero margem negativa -mx- em src/renderer', () => {
     const rendererRoot = path.resolve(process.cwd(), 'src/renderer');
@@ -56,14 +79,18 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
     expect(tabs).toContain('scrollIntoView');
   });
 
-  it(
-    'alinha getBoundingClientRect().left de título, abas e primeiro painel e mantém margens simétricas em 1000px e 1920px',
+  it.skipIf(LAYOUT_SKIP_REASON !== null)(
+    `alinha getBoundingClientRect().left de título, abas e primeiro painel e mantém margens simétricas em 1000px e 1920px${LAYOUT_SKIP_REASON ? ` [pulado: ${LAYOUT_SKIP_REASON}]` : ''}`,
     async () => {
-      const outRenderer = path.resolve(process.cwd(), 'out/renderer');
-      const edgePath = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-      if (!fs.existsSync(path.join(outRenderer, 'index.html')) || !fs.existsSync(edgePath)) {
-        return;
-      }
+      const outRenderer = OUT_RENDERER_DIR;
+      const edgePath = EDGE_EXE_PATH;
+      const srcNewest = getNewestMtimeMs(path.resolve(process.cwd(), 'src/renderer'));
+      const buildMtime = fs.statSync(path.join(outRenderer, 'index.html')).mtimeMs;
+      // Garante que o bundle testado não está desatualizado em relação a src/renderer (tolerância de 2s)
+      expect(
+        buildMtime + 2000,
+        'out/renderer está mais antigo que src/renderer — execute npm run build antes de rodar o teste de layout'
+      ).toBeGreaterThanOrEqual(srcNewest);
 
       const MIME: Record<string, string> = {
         '.html': 'text/html; charset=utf-8',
@@ -132,34 +159,58 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
     reliability: { query: async () => ({ queriedAt: now, days: 14, page: 1, pageSize: 20, totalEvents: 0, totalGroups: 0, availableSources: [], summaryCounts: { appCrash: 0, unexpectedShutdown: 0, hardwareStorage: 0 }, sources: [], correlations: [], groups: [], events: [] }) },
     backup: { list: async () => [] }, logs: { list: async () => [] }, operations: { list: async () => [] }
   };
-  setTimeout(() => {
+  const routesWithTabs = new Set(['hardware', 'diagnostics', 'cleanup']);
+  const expectedTitleRx = {
+    overview: /Visão geral/i,
+    hardware: /Hardware/i,
+    diagnostics: /Diagnóstico/i,
+    optimizations: /Otimizações/i,
+    cleanup: /Limpeza/i
+  }[${JSON.stringify(route)}];
+
+  const startedAt = Date.now();
+  function pollReady() {
     const main = document.querySelector('main');
     const h1 = document.querySelector('main header h1');
     const header = document.querySelector('main header');
     const tablist = document.querySelector('main [role="tablist"]');
     const firstPanel = document.querySelector('main section');
-    const mainRect = main ? main.getBoundingClientRect() : null;
+
     const h1Rect = h1 ? h1.getBoundingClientRect() : null;
     const headerRect = header ? header.getBoundingClientRect() : null;
     const tabRect = tablist ? tablist.getBoundingClientRect() : null;
     const panelRect = firstPanel ? firstPanel.getBoundingClientRect() : null;
-    const contentRight = mainRect && main ? mainRect.left + main.clientWidth : null;
-    fetch('/__measure', {
-      method: 'POST',
-      body: JSON.stringify({
-        route: ${JSON.stringify(route)},
-        viewportWidth: window.innerWidth,
-        titleLeft: h1Rect ? Math.round(h1Rect.left * 10) / 10 : null,
-        headerLeft: headerRect ? Math.round(headerRect.left * 10) / 10 : null,
-        headerWidth: headerRect ? Math.round(headerRect.width * 10) / 10 : null,
-        tabLeft: tabRect ? Math.round(tabRect.left * 10) / 10 : null,
-        tabWidth: tabRect ? Math.round(tabRect.width * 10) / 10 : null,
-        panelLeft: panelRect ? Math.round(panelRect.left * 10) / 10 : null,
-        marginLeft: mainRect && headerRect ? Math.round((headerRect.left - mainRect.left) * 10) / 10 : null,
-        marginRight: contentRight !== null && headerRect ? Math.round((contentRight - headerRect.right) * 10) / 10 : null
-      })
-    });
-  }, 600);
+
+    const titleMatches = !expectedTitleRx || (h1 && expectedTitleRx.test(h1.textContent || ''));
+    const h1Ready = Boolean(h1Rect && h1Rect.width > 0 && h1Rect.height > 0 && h1Rect.left > 0 && titleMatches);
+    const panelReady = Boolean(panelRect && panelRect.width > 0 && panelRect.height > 0 && panelRect.left > 0);
+    const tabRequired = routesWithTabs.has(${JSON.stringify(route)});
+    const tabReady = !tabRequired || Boolean(tabRect && tabRect.width > 0 && tabRect.height > 0 && tabRect.left > 0);
+    const timedOut = Date.now() - startedAt > 3500;
+
+    if ((h1Ready && panelReady && tabReady) || timedOut) {
+      const mainRect = main ? main.getBoundingClientRect() : null;
+      const contentRight = mainRect && main ? mainRect.left + main.clientWidth : null;
+      fetch('/__measure', {
+        method: 'POST',
+        body: JSON.stringify({
+          route: ${JSON.stringify(route)},
+          viewportWidth: window.innerWidth,
+          titleLeft: h1Rect ? Math.round(h1Rect.left * 10) / 10 : null,
+          headerLeft: headerRect ? Math.round(headerRect.left * 10) / 10 : null,
+          headerWidth: headerRect ? Math.round(headerRect.width * 10) / 10 : null,
+          tabLeft: tabRect ? Math.round(tabRect.left * 10) / 10 : null,
+          tabWidth: tabRect ? Math.round(tabRect.width * 10) / 10 : null,
+          panelLeft: panelRect ? Math.round(panelRect.left * 10) / 10 : null,
+          marginLeft: mainRect && headerRect ? Math.round((headerRect.left - mainRect.left) * 10) / 10 : null,
+          marginRight: contentRight !== null && headerRect ? Math.round((contentRight - headerRect.right) * 10) / 10 : null
+        })
+      });
+      return;
+    }
+    setTimeout(pollReady, 50);
+  }
+  setTimeout(pollReady, 80);
 })();
 </script>`;
 
@@ -170,7 +221,7 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
           req.on('data', (chunk) => { body += chunk; });
           req.on('end', () => {
             measurements.push(JSON.parse(body) as RectMeasurement);
-            res.writeHead(200);
+            res.writeHead(200, { Connection: 'close' });
             res.end('ok');
           });
           return;
@@ -179,19 +230,19 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
           const route = url.searchParams.get('route') || 'overview';
           const html = fs
             .readFileSync(path.join(outRenderer, 'index.html'), 'utf8')
-            .replace('<head>', `<head>${buildMock(route)}`);
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            .replace('<head>', () => `<head>${buildMock(route)}`);
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
           res.end(html);
           return;
         }
         const filePath = path.join(outRenderer, url.pathname.replace(/^\//, ''));
         if (!fs.existsSync(filePath)) {
-          res.writeHead(404);
+          res.writeHead(404, { Connection: 'close' });
           res.end('Not found');
           return;
         }
         const ext = path.extname(filePath).toLowerCase();
-        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', Connection: 'close' });
         fs.createReadStream(filePath).pipe(res);
       });
 
@@ -221,7 +272,7 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
               '--no-first-run',
               '--disable-extensions',
               `--window-size=${size}`,
-              '--virtual-time-budget=2000',
+              '--virtual-time-budget=4500',
               '--dump-dom',
               `http://127.0.0.1:${port}/index.html?route=${route}`
             ],
