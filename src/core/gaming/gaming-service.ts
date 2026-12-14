@@ -1,3 +1,4 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { RegistryReader } from '@core/optimization-engine/registry-reader';
@@ -113,7 +114,7 @@ export class GamingService {
 
     const res = await runBinary('powercfg', ['/setactive', guid], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
-      throw new Error(res.stderr.trim() || `powercfg retornou código ${res.exitCode}.`);
+      throw new Error(sanitizeConsoleOutput(res.stderr) || `powercfg retornou código ${res.exitCode}.`);
     }
     this.logger?.info('gaming', `Plano de energia alterado para ${guid}`);
     return { ok: true, activeGuid: guid.toLowerCase(), previousGuid: this.previousPowerPlanGuid };
@@ -126,7 +127,7 @@ export class GamingService {
     const target = this.previousPowerPlanGuid;
     const res = await runBinary('powercfg', ['/setactive', target], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
-      throw new Error(res.stderr.trim() || `Falha ao restaurar plano de energia (código ${res.exitCode}).`);
+      throw new Error(sanitizeConsoleOutput(res.stderr) || `Falha ao restaurar plano de energia (código ${res.exitCode}).`);
     }
     this.previousPowerPlanGuid = null;
     this.logger?.info('gaming', `Plano de energia anterior restaurado (${target})`);

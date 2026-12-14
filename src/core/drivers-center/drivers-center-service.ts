@@ -17,6 +17,7 @@ import {
   FILE_TAMPERED_REASON,
   verifySha256BeforeExecution
 } from '@core/security/verified-staging';
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
@@ -212,7 +213,7 @@ export function createDefaultDriversCenterAdapters(
         };
       }
       await fs.promises.mkdir(destDir, { recursive: true });
-      const res = await runBinary('pnputil', ['/export-driver', infName, destDir], { timeoutMs: 45000 });
+      const res = await runBinary('pnputil', ['/export-driver', infName, destDir], { timeoutMs: 45000, encoding: 'oem' });
       if (res.exitCode === 0) {
         return {
           exported: true,
@@ -229,16 +230,15 @@ export function createDefaultDriversCenterAdapters(
 
     async installInfDriver(infPath) {
       // Usa PnPUtil documentado sem /force — deixa o Windows decidir pela classificação de compatibilidade
-      const res = await runBinary('pnputil', ['/add-driver', infPath, '/install'], { timeoutMs: 120000 });
-      const combined = `${res.stdout}\n${res.stderr}`;
-      const rebootRequired = res.exitCode === 3010 || /reboot|reinicializa/i.test(combined);
-      const keptByWindows = /better match|melhor correspond[eê]ncia|already installed|j[aá] est[aá] instalado/i.test(
-        combined
-      );
+      const res = await runBinary('pnputil', ['/add-driver', infPath, '/install'], { timeoutMs: 120000, encoding: 'oem' });
+      // Códigos oficiais do PnPUtil (independentes do idioma):
+      // 3010 = ERROR_SUCCESS_REBOOT_REQUIRED; 259 = ERROR_NO_MORE_ITEMS (driver já instalado / melhor correspondência)
+      const rebootRequired = res.exitCode === 3010;
+      const keptByWindows = res.exitCode === 259;
       return {
         exitCode: res.exitCode,
-        stdout: res.stdout,
-        stderr: res.stderr,
+        stdout: sanitizeConsoleOutput(res.stdout, 4000),
+        stderr: sanitizeConsoleOutput(res.stderr, 1000),
         rebootRequired,
         keptByWindows
       };
@@ -260,9 +260,9 @@ export function createDefaultDriversCenterAdapters(
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          "try { Checkpoint-Computer -Description 'CoreShift Drivers' -RestorePointType 'DEVICE_DRIVER_INSTALL' -ErrorAction Stop; Write-Output 'CREATED' } catch { Write-Error $_.Exception.Message; exit 1 }"
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; try { Checkpoint-Computer -Description 'CoreShift Drivers' -RestorePointType 'DEVICE_DRIVER_INSTALL' -ErrorAction Stop; Write-Output 'CREATED' } catch { Write-Error $_.Exception.Message; exit 1 }"
         ],
-        { timeoutMs: 60000 }
+        { timeoutMs: 60000, encoding: 'utf8' }
       );
       if (res.exitCode === 0 && /CREATED/i.test(res.stdout)) {
         return { ok: true, message: 'Ponto de restauração criado antes da atualização de drivers.' };

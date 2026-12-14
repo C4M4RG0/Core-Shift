@@ -1,3 +1,4 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary, spawnDetachedBinary } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -11,7 +12,8 @@ export class ToolsService {
 
   async checkTrim(): Promise<TrimStatusReport> {
     const res = await runBinary('fsutil', ['behavior', 'query', 'DisableDeleteNotify'], {
-      timeoutMs: 10000
+      timeoutMs: 10000,
+      encoding: 'oem'
     });
     const raw = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
     return parseTrimOutput(raw);
@@ -37,10 +39,10 @@ export class ToolsService {
       args = ['/Online', '/Cleanup-Image', '/ScanHealth'];
     }
 
-    const res = await runBinary(binary, args, { timeoutMs: 120000 });
+    const res = await runBinary(binary, args, { timeoutMs: 120000, encoding: 'oem' });
     const durationMs = Date.now() - started;
     const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
-    const requiresAdmin = /740|elevad|administrad|administrator|elevation/i.test(output) || res.exitCode === 740;
+    const requiresAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(output);
     const ok = res.exitCode === 0 && !requiresAdmin;
 
     let summary: string;
@@ -70,7 +72,7 @@ export class ToolsService {
    * após ajustes de preferências do Explorador ou da Barra de Tarefas.
    */
   async restartExplorer(): Promise<{ restarted: boolean; message: string }> {
-    await runBinary('taskkill', ['/F', '/IM', 'explorer.exe'], { timeoutMs: 8000 });
+    await runBinary('taskkill', ['/F', '/IM', 'explorer.exe'], { timeoutMs: 8000, encoding: 'oem' });
     spawnDetachedBinary('explorer', []);
     this.logger?.info('tools', 'Windows Explorer reiniciado a pedido explícito do usuário.');
     return {
@@ -98,6 +100,5 @@ export function parseTrimOutput(raw: string): TrimStatusReport {
 }
 
 function cleanText(raw: string): string {
-  // sfc.exe frequentemente grava UTF-16LE (com bytes NUL intercalados)
-  return raw.replace(/\0/g, '').replace(/\r\n/g, '\n').trim();
+  return sanitizeConsoleOutput(raw, 12000);
 }

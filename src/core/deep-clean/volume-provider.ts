@@ -57,9 +57,9 @@ export async function listWindowsVolumes(): Promise<DeepCleanVolumeInfo[]> {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "$v = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue | Select-Object DeviceID,VolumeName,FileSystem,Size,FreeSpace,DriveType,VolumeSerialNumber); $v | ConvertTo-Json -Compress"
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $v = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue | Select-Object DeviceID,VolumeName,FileSystem,Size,FreeSpace,DriveType,VolumeSerialNumber); $v | ConvertTo-Json -Compress"
       ],
-      { timeoutMs: 8000 }
+      { timeoutMs: 8000, encoding: 'utf8' }
     );
 
     const trimmed = res.stdout.trim();

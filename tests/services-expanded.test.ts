@@ -104,13 +104,16 @@ describe('Etapa 4 — Services (parse PowerShell, erros/timeouts, ações sc.exe
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'START_PENDING', stderr: '' });
     const restarted = await mgr.control('Spooler', 'restart');
     expect(restarted.ok).toBe(true);
-    expect(runBinaryMock).toHaveBeenCalledWith('sc', ['stop', 'Spooler'], { timeoutMs: 10000 });
-    expect(runBinaryMock).toHaveBeenCalledWith('sc', ['start', 'Spooler'], { timeoutMs: 10000 });
+    expect(runBinaryMock).toHaveBeenCalledWith('sc', ['stop', 'Spooler'], { timeoutMs: 10000, encoding: 'oem' });
+    expect(runBinaryMock).toHaveBeenCalledWith('sc', ['start', 'Spooler'], { timeoutMs: 10000, encoding: 'oem' });
 
     // Alteração de modo de inicialização
     runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: '[SC] ChangeServiceConfig SUCCESS', stderr: '' });
     await mgr.control('Spooler', 'set-manual');
-    expect(runBinaryMock).toHaveBeenLastCalledWith('sc', ['config', 'Spooler', 'start=', 'demand'], { timeoutMs: 10000 });
+    expect(runBinaryMock).toHaveBeenLastCalledWith('sc', ['config', 'Spooler', 'start=', 'demand'], {
+      timeoutMs: 10000,
+      encoding: 'oem'
+    });
 
     // Falha sc.exe sem stdout/stderr devolve mensagem orientativa sobre privilégios
     runBinaryMock.mockResolvedValueOnce({ exitCode: 5, stdout: '', stderr: '' });

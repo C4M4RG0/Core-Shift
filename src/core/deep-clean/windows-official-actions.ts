@@ -1,5 +1,6 @@
 import { access, lstat } from 'node:fs/promises';
 import path from 'node:path';
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary, type AllowedBinary, type ExecResult } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -17,7 +18,7 @@ export type OfficialCommandRunner = (
 ) => Promise<ExecResult>;
 
 const defaultRunner: OfficialCommandRunner = (binary, args, timeoutMs = 180000) =>
-  runBinary(binary, args, { timeoutMs });
+  runBinary(binary, args, { timeoutMs, encoding: binary === 'powershell' ? 'utf8' : 'oem' });
 
 /**
  * Mecanismos oficiais do Windows para resíduos de componentes, rollback e Lixeira (Rodada 4.1).
@@ -91,15 +92,21 @@ export class WindowsOfficialCleanupService {
     } else if (actionId === 'recycle-bin-empty') {
       res = await this.runner(
         'powershell',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Clear-RecycleBin -Force -ErrorAction Stop'],
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Clear-RecycleBin -Force -ErrorAction Stop'
+        ],
         60000
       );
     } else {
       throw new Error(`Ação oficial não autorizada: ${String(actionId)}`);
     }
 
-    const output = [res.stdout, res.stderr].filter(Boolean).join('\n').replace(/\0/g, '').trim().slice(0, 6000);
-    const requiresAdmin = res.exitCode === 740 || /740|elevad|administrad|administrator/i.test(output);
+    const output = sanitizeConsoleOutput([res.stdout, res.stderr].filter(Boolean).join('\n'), 6000);
+    const requiresAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(output);
     const rebootRequired = res.exitCode === 3010;
     const ok = (res.exitCode === 0 || rebootRequired) && !requiresAdmin;
 

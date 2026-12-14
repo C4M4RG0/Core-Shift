@@ -1,4 +1,6 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
+import { parseRegQueryOutput } from '@core/optimization-engine/registry-reader';
 import type { RegistryData, RegistryHive } from '@shared/types/optimization';
 
 export interface RegistryWriteResult {
@@ -27,6 +29,7 @@ const VALID_NAME_PATTERN = /^[A-Za-z0-9 _\\:.\-{}()]+$/;
  * - Nunca usa `shell: true`.
  * - Valida estritamente hive, caminho, nome e tipo.
  * - Só é invocado pelo OptimizationEngine após a criação obrigatória de snapshot.
+ * - Verifica existência previamente via `reg query` (código de saída), sem depender de mensagens traduzidas.
  */
 export class WindowsRegistryWriter implements RegistryWriter {
   async write(
@@ -51,7 +54,10 @@ export class WindowsRegistryWriter implements RegistryWriter {
         : ['add', fullPath, '/v', valueName, '/t', valueType, '/d', String(value), '/f'];
       const res = await runBinary('reg', args, { timeoutMs: 8000, encoding: 'oem' });
       if (res.exitCode !== 0) {
-        return { ok: false, error: res.stderr.trim() || `reg.exe retornou código ${res.exitCode}` };
+        return {
+          ok: false,
+          error: sanitizeConsoleOutput(res.stderr) || `reg.exe retornou código ${res.exitCode}`
+        };
       }
       return { ok: true };
     } catch (err) {
@@ -66,13 +72,27 @@ export class WindowsRegistryWriter implements RegistryWriter {
     }
     const fullPath = `${hive}\\${key}`;
     try {
+      // Consulta prévia por código de saída (independente do idioma do Windows)
+      const queryArgs = isDefaultValue
+        ? ['query', fullPath, '/ve']
+        : ['query', fullPath, '/v', valueName];
+      const existing = await runBinary('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
+      if (existing.exitCode !== 0) {
+        return { ok: true };
+      }
+      if (isDefaultValue && !parseRegQueryOutput(existing.stdout, '').exists) {
+        return { ok: true };
+      }
+
       const args = isDefaultValue
         ? ['delete', fullPath, '/ve', '/f']
         : ['delete', fullPath, '/v', valueName, '/f'];
       const res = await runBinary('reg', args, { timeoutMs: 8000, encoding: 'oem' });
-      // exitCode 1 quando o valor já não existe é considerado ok na reversão
-      if (res.exitCode !== 0 && !/unable to find|não pôde localizar|nao foi possivel localizar/i.test(res.stderr)) {
-        return { ok: false, error: res.stderr.trim() || `reg.exe delete retornou código ${res.exitCode}` };
+      if (res.exitCode !== 0) {
+        return {
+          ok: false,
+          error: sanitizeConsoleOutput(res.stderr) || `reg.exe delete retornou código ${res.exitCode}`
+        };
       }
       return { ok: true };
     } catch (err) {
@@ -87,9 +107,18 @@ export class WindowsRegistryWriter implements RegistryWriter {
     }
     const fullPath = `${hive}\\${key}`;
     try {
+      // Consulta prévia por código de saída: se a chave já não existe, a reversão é considerada concluída
+      const existing = await runBinary('reg', ['query', fullPath], { timeoutMs: 5000, encoding: 'oem' });
+      if (existing.exitCode !== 0) {
+        return { ok: true };
+      }
+
       const res = await runBinary('reg', ['delete', fullPath, '/f'], { timeoutMs: 8000, encoding: 'oem' });
-      if (res.exitCode !== 0 && !/unable to find|não pôde localizar|nao foi possivel localizar/i.test(res.stderr)) {
-        return { ok: false, error: res.stderr.trim() || `reg.exe delete key retornou código ${res.exitCode}` };
+      if (res.exitCode !== 0) {
+        return {
+          ok: false,
+          error: sanitizeConsoleOutput(res.stderr) || `reg.exe delete key retornou código ${res.exitCode}`
+        };
       }
       return { ok: true };
     } catch (err) {

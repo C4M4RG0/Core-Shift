@@ -1,3 +1,4 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -79,9 +80,11 @@ export class ProcessManager {
     if (prot.protected) {
       throw new Error(`PROCESS_PROTECTED: ${prot.reason}`);
     }
-    const res = await runBinary('taskkill', ['/PID', String(pid), '/T'], { timeoutMs: 8000 });
+    const res = await runBinary('taskkill', ['/PID', String(pid), '/T'], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
-      throw new Error(res.stderr.trim() || `Não foi possível encerrar o PID ${pid} (código ${res.exitCode}).`);
+      throw new Error(
+        sanitizeConsoleOutput(res.stderr) || `Não foi possível encerrar o PID ${pid} (código ${res.exitCode}).`
+      );
     }
     this.logger?.info('processes', `Processo encerrado pelo usuário: ${processName} (PID ${pid})`);
     return { terminated: true, message: `Processo ${processName} (PID ${pid}) encerrado.` };

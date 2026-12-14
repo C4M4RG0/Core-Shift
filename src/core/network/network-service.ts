@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -52,9 +53,10 @@ export class NetworkService {
     }
     const safeCount = Math.min(Math.max(Math.trunc(count), 1), 10);
     const res = await runBinary('ping', ['-n', String(safeCount), '-w', '2000', cleanTarget], {
-      timeoutMs: safeCount * 3500 + 5000
+      timeoutMs: safeCount * 3500 + 5000,
+      encoding: 'oem'
     });
-    const combined = [res.stdout, res.stderr].filter(Boolean).join('\n').trim();
+    const combined = sanitizeConsoleOutput([res.stdout, res.stderr].filter(Boolean).join('\n'), 4000);
     const parsed = parsePingOutput(combined, cleanTarget, safeCount);
     this.logger?.info(
       'network',
@@ -64,8 +66,8 @@ export class NetworkService {
   }
 
   async flushDns(): Promise<DnsFlushResult> {
-    const res = await runBinary('ipconfig', ['/flushdns'], { timeoutMs: 10000 });
-    const msg = (res.stdout || res.stderr || '').trim();
+    const res = await runBinary('ipconfig', ['/flushdns'], { timeoutMs: 10000, encoding: 'oem' });
+    const msg = sanitizeConsoleOutput(res.stdout || res.stderr || '', 400);
     const ok = res.exitCode === 0;
     this.logger?.info('network', ok ? 'Cache DNS limpo via ipconfig /flushdns' : `Falha ao limpar DNS: ${msg}`);
     return {
@@ -95,10 +97,11 @@ export class NetworkService {
 
 export function parsePingOutput(output: string, target: string, count: number): PingTestResult {
   const samplesMs: number[] = [];
-  // Suporta pt-BR ("tempo=12ms", "tempo<1ms") e en-US ("time=12ms", "time<1ms")
-  const rx = /(?:tempo|time)\s*([=<])\s*(\d+)\s*ms/gi;
-  let m: RegExpExecArray | null;
-  while ((m = rx.exec(output)) !== null) {
+  // Independente de idioma: linhas de resposta do ping.exe contêm "TTL=<n>" e o tempo "[=<]<n>ms"
+  for (const line of output.split(/\r?\n/)) {
+    if (!/\bTTL=\d+\b/i.test(line)) continue;
+    const m = line.match(/([=<])\s*(\d+)\s*ms\b/i);
+    if (!m) continue;
     const op = m[1];
     const val = Number(m[2]);
     if (Number.isFinite(val)) {

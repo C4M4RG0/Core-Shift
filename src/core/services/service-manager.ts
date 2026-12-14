@@ -1,3 +1,4 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -107,7 +108,7 @@ export class ServiceManager {
         args = ['stop', serviceName];
         break;
       case 'restart': {
-        await runBinary('sc', ['stop', serviceName], { timeoutMs: 10000 });
+        await runBinary('sc', ['stop', serviceName], { timeoutMs: 10000, encoding: 'oem' });
         args = ['start', serviceName];
         break;
       }
@@ -122,10 +123,11 @@ export class ServiceManager {
         break;
     }
 
-    const res = await runBinary('sc', args, { timeoutMs: 10000 });
+    const res = await runBinary('sc', args, { timeoutMs: 10000, encoding: 'oem' });
     if (res.exitCode !== 0) {
       throw new Error(
-        res.stdout.trim() || res.stderr.trim() || `sc.exe falhou (código ${res.exitCode}; pode exigir privilégios administrativos).`
+        sanitizeConsoleOutput(res.stdout || res.stderr) ||
+          `sc.exe falhou (código ${res.exitCode}; pode exigir privilégios administrativos).`
       );
     }
 

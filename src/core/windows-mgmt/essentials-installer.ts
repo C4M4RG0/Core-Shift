@@ -271,8 +271,8 @@ export class EssentialsInstallerService {
 
       item.exitCode = res.exitCode;
 
-      // Detecta se a própria ferramenta WinGet ficou indisponível
-      if (res.exitCode === -1 && /não encontrado|not found|ENOENT/i.test(res.stderr)) {
+      // Detecta se a própria ferramenta WinGet ficou indisponível (erro de spawn -1 / ENOENT)
+      if (res.exitCode === -1 && /ENOENT|WinGet/i.test(res.stderr)) {
         wingetBroken = true;
         item.status = 'failed';
         item.progressPct = null;

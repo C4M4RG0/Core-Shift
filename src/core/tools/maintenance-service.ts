@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { HardwareCollector } from '@core/hardware/collector';
 import type { NetworkService } from '@core/network/network-service';
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary, type AllowedBinary, type ExecResult } from '@core/security/exec';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
@@ -44,7 +45,7 @@ export interface MaintenanceExecutor {
 export function createDefaultMaintenanceExecutor(): MaintenanceExecutor {
   return {
     runCommand(binary, args, timeoutMs = 120000) {
-      return runBinary(binary, args, { timeoutMs });
+      return runBinary(binary, args, { timeoutMs, encoding: binary === 'powershell' ? 'utf8' : 'oem' });
     },
     async createRestorePoint(): Promise<RestorePointResult> {
       const res = await runBinary(
@@ -54,24 +55,24 @@ export function createDefaultMaintenanceExecutor(): MaintenanceExecutor {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          "try { Checkpoint-Computer -Description 'CoreShift Manutencao' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; Write-Output 'CREATED' } catch { Write-Error $_.Exception.Message; exit 1 }"
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; try { Checkpoint-Computer -Description 'CoreShift Manutencao' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; Write-Output 'CORESHIFT_RP:CREATED' } catch { $hr = $_.Exception.HResult; $id = $_.FullyQualifiedErrorId; if ($id -match 'Frequency' -or $hr -eq -2147023838) { Write-Output 'CORESHIFT_RP:RECENT_EXISTS'; exit 2 } elseif ($_.Exception -is [System.UnauthorizedAccessException] -or $id -match 'Disabled|AccessDenied') { Write-Output 'CORESHIFT_RP:UNAVAILABLE'; exit 3 } else { Write-Error $_.Exception.Message; exit 1 } }"
         ],
-        { timeoutMs: 60000 }
+        { timeoutMs: 60000, encoding: 'utf8' }
       );
       const text = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-      if (res.exitCode === 0 && /CREATED/i.test(text)) {
+      if (res.exitCode === 0 && /CORESHIFT_RP:CREATED/i.test(text)) {
         return {
           status: 'created',
           message: 'Ponto de restauração criado com sucesso. (Nota: pontos de restauração não recuperam arquivos temporários excluídos.)'
         };
       }
-      if (/1440|24\s*h|already been created|j[aá]\s+foi\s+criado/i.test(text)) {
+      if (res.exitCode === 2 || /CORESHIFT_RP:RECENT_EXISTS/i.test(text)) {
         return {
           status: 'recent-exists',
           message: 'Já existe um ponto de restauração recente criado nas últimas 24 horas pelo Windows.'
         };
       }
-      if (/disabled|desabilitad|desativad|system protection|prote[çc][ãa]o do sistema|access is denied|acesso negado|administrad/i.test(text)) {
+      if (res.exitCode === 3 || /CORESHIFT_RP:UNAVAILABLE/i.test(text)) {
         return {
           status: 'unavailable',
           message:
@@ -80,7 +81,7 @@ export function createDefaultMaintenanceExecutor(): MaintenanceExecutor {
       }
       return {
         status: 'failed',
-        message: `Não foi possível criar o ponto de restauração: ${text.slice(0, 220) || `código ${res.exitCode}`}`
+        message: `Não foi possível criar o ponto de restauração: ${sanitizeConsoleOutput(text, 220) || `código ${res.exitCode}`}`
       };
     }
   };
@@ -93,12 +94,7 @@ export function detectWindowsSystemDrive(): { drive: string; valid: boolean } {
 }
 
 export function sanitizeOutput(raw: string): string {
-  const cleaned = raw
-    .replace(/\0/g, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/[A-Za-z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\[USUARIO]')
-    .trim();
-  return cleaned;
+  return sanitizeConsoleOutput(raw, 12000).replace(/[A-Za-z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\[USUARIO]');
 }
 
 export class SystemMaintenanceService {
@@ -374,8 +370,8 @@ export class SystemMaintenanceService {
           const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
           item.exitCode = res.exitCode;
           item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = res.exitCode === 740 || /740|elevad|administrad|administrator/i.test(out);
-          const needsSource = /0x800f081f|source files could not be found|arquivos de origem n[ãa]o foram encontrados/i.test(out);
+          const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
+          const needsSource = /0x800f081f/i.test(out);
           if (res.exitCode === 0 && !needsAdmin) {
             item.status = 'success';
             item.summary = 'Repositório de componentes reparado com sucesso.';
@@ -394,15 +390,13 @@ export class SystemMaintenanceService {
           const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
           item.exitCode = res.exitCode;
           item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = res.exitCode === 740 || /administrad|administrator|elevad/i.test(out);
-          if (res.exitCode === 0 && !needsAdmin) {
-            if (/reboot|reinici/i.test(out)) {
-              item.status = 'reboot-required';
-              item.summary = 'Reparo concluído; reinicialização necessária para finalizar alterações.';
-            } else {
-              item.status = 'success';
-              item.summary = 'Verificação e reparo de arquivos protegidos concluídos.';
-            }
+          const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
+          if (res.exitCode === 3010) {
+            item.status = 'reboot-required';
+            item.summary = 'Reparo concluído; reinicialização necessária para finalizar alterações.';
+          } else if (res.exitCode === 0 && !needsAdmin) {
+            item.status = 'success';
+            item.summary = 'Verificação e reparo de arquivos protegidos concluídos.';
           } else {
             item.status = 'failed';
             item.error = needsAdmin ? 'Exige execução como Administrador.' : `SFC encerrou com código ${res.exitCode}.`;
@@ -413,17 +407,15 @@ export class SystemMaintenanceService {
           const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
           item.exitCode = res.exitCode;
           item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = /acesso negado|access denied|privil[eé]gios suficientes|sufficient privileges/i.test(out);
+          const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
           if (needsAdmin) {
             item.status = 'failed';
             item.error = 'Exige execução como Administrador para verificar o volume.';
             item.summary = item.error;
           } else if (res.exitCode === 0) {
             item.status = 'success';
-            item.summary = /nenhum problema|no problems|found no problems/i.test(out)
-              ? `Varredura online em ${drive} concluída sem erros.`
-              : `Varredura online em ${drive} concluída. Revise a saída detalhada.`;
-          } else if (/chkdsk\s+\/spotfix|chkdsk\s+\/f|repar/i.test(out)) {
+            item.summary = `Varredura online em ${drive} concluída sem erros críticos.`;
+          } else if (res.exitCode === 1 || res.exitCode === 2 || res.exitCode === 3) {
             item.status = 'inconclusive';
             item.summary = `A varredura em ${drive} encontrou indícios que podem exigir reparação offline (chkdsk ${drive} /f).`;
           } else {
@@ -436,24 +428,19 @@ export class SystemMaintenanceService {
           const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
           item.exitCode = res.exitCode;
           item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = /acesso negado|access denied|privil[eé]gios suficientes|sufficient privileges/i.test(out);
-          const scheduled = /pr[oó]xima vez que o sistema for reiniciado|next time the system restarts|agendad|scheduled/i.test(out);
-          const volumeInUsePrompt = /deseja agendar|would you like to schedule|\(S\/N\)|\(Y\/N\)/i.test(out);
+          const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
 
           if (needsAdmin) {
             item.status = 'failed';
             item.error = 'Exige execução como Administrador.';
             item.summary = item.error;
-          } else if (scheduled) {
-            item.status = 'scheduled-reboot';
-            item.summary = `Reparação do volume ${drive} agendada para a próxima reinicialização do Windows. Reinicie manualmente quando desejar.`;
-          } else if (volumeInUsePrompt) {
-            // Não responde automaticamente a prompts localizados ambíguos — encaminha ao fluxo nativo
+          } else if (res.exitCode === 3) {
+            // Código 3 do chkdsk: volume em uso / não foi possível bloquear sem confirmação interativa
             item.status = 'inconclusive';
             item.summary = `O volume ${drive} está em uso pelo Windows e requer confirmação interativa no prompt nativo (execute "chkdsk ${drive} /f" em um terminal elevado para agendar no próximo boot).`;
           } else if (res.exitCode === 0) {
-            item.status = 'success';
-            item.summary = `Reparação do volume ${drive} concluída com sucesso.`;
+            item.status = 'scheduled-reboot';
+            item.summary = `Reparação do volume ${drive} agendada para a próxima reinicialização do Windows. Reinicie manualmente quando desejar.`;
           } else {
             item.status = 'failed';
             item.error = `chkdsk /f encerrou com código ${res.exitCode}.`;

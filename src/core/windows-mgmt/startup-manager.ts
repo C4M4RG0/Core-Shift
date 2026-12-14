@@ -1,3 +1,4 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -68,7 +69,9 @@ export class StartupManager {
       encoding: 'oem'
     });
     if (res.exitCode !== 0) {
-      throw new Error(res.stderr.trim() || `Falha ao atualizar estado de inicialização (código ${res.exitCode}).`);
+      throw new Error(
+        sanitizeConsoleOutput(res.stderr) || `Falha ao atualizar estado de inicialização (código ${res.exitCode}).`
+      );
     }
     this.logger?.info('startup', `Item de inicialização "${name}" ${enabled ? 'habilitado' : 'desabilitado'}`);
     return { ok: true };

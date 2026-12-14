@@ -113,7 +113,7 @@ export function runBinary(id: AllowedBinary, args: readonly string[], opts: Exec
 
   const decodeBuf = (b: Buffer | string): string => {
     if (typeof b === 'string') return b;
-    return opts.encoding === 'oem' ? decodeOemConsoleBuffer(b, 850) : b.toString('utf8');
+    return opts.encoding === 'oem' ? decodeOemConsoleBuffer(b) : b.toString('utf8');
   };
 
   return new Promise((resolve, reject) => {

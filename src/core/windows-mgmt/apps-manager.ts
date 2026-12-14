@@ -1,3 +1,4 @@
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -259,11 +260,17 @@ export class AppsManager {
     private readonly appxRemover: AppxRemover = (packageFullName) =>
       runBinary(
         'powershell',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `Remove-AppxPackage -Package '${packageFullName}' -ErrorAction Stop`],
-        { timeoutMs: 30000 }
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Remove-AppxPackage -Package '${packageFullName}' -ErrorAction Stop`
+        ],
+        { timeoutMs: 30000, encoding: 'utf8' }
       ),
     private readonly dismExecutor: DismExecutor = (args) =>
-      runBinary('dism', args, { timeoutMs: 120000 })
+      runBinary('dism', args, { timeoutMs: 120000, encoding: 'oem' })
   ) {
     this.iconResolver = new AppIconResolver(extractFileIconPng);
   }
@@ -708,7 +715,7 @@ export class AppsManager {
 
     const res = await this.appxRemover(packageFullName);
     if (res.exitCode !== 0) {
-      throw new Error(res.stderr.trim() || `Falha ao remover pacote (código ${res.exitCode}).`);
+      throw new Error(sanitizeConsoleOutput(res.stderr) || `Falha ao remover pacote (código ${res.exitCode}).`);
     }
     const catalogMatch = matchDebloatCatalogByAppx(name);
     const reinstallGuide = catalogMatch?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null);
@@ -854,8 +861,8 @@ export class AppsManager {
     const res = await this.dismExecutor(args);
     // 0 = sucesso; 3010 = sucesso com reinicialização pendente (ERROR_SUCCESS_REBOOT_REQUIRED)
     if (res.exitCode !== 0 && res.exitCode !== 3010) {
-      const errText = [res.stderr, res.stdout].filter(Boolean).join(' ').trim();
-      if (/740|elevad|administrad|administrator/i.test(errText) || res.exitCode === 740) {
+      const errText = sanitizeConsoleOutput([res.stderr, res.stdout].filter(Boolean).join(' '));
+      if (res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(errText)) {
         throw new Error('Esta operação exige que o CoreShift seja executado como Administrador.');
       }
       throw new Error(errText || `DISM retornou código ${res.exitCode}.`);
