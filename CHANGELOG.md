@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.0.3] - 2026-12-14
+
+### Corrigido
+- **Etapa 1 — Expansão inline de "Ver itens" e "Comparar atual" na própria linha do snapshot** (`src/renderer/pages/HistoryPage.tsx`, `tests/history-inline-etapa1-v203.test.ts`):
+  - Substituídos os dois painéis soltos abaixo da lista de snapshots por uma área expansível única dentro da própria linha do snapshot clicado (com destaque `--bg-elevated`, `aria-expanded`, `aria-controls` e rolagem `scrollIntoView({ block: 'nearest' })` respeitando movimento reduzido).
+  - Unificadas as visões **"Itens"** e **"Comparação com o estado atual"** via `SegmentedControl` dentro da área expandida, garantindo apenas um snapshot aberto por vez e eliminando a renderização simultânea dos dois painéis.
+  - Adicionado tratamento de erro com `try/catch` em `backup.get` e `backup.compare`, estado de carregamento com `aria-busy` e *"Lendo o Registro…"*, botão **"Tentar de novo"** dentro da área expandida e proteção contra cliques repetidos/respostas fora de ordem (`requestSeqRef` + `activeSnapshotRef`).
+  - Após reverter um item ou o lote, a área aberta recarrega tanto os itens quanto a comparação (quando ativa/carregada).
+  - Adicionada suíte `tests/history-inline-etapa1-v203.test.ts` com 17 snapshots (**295 testes em 69 suítes**).
+
 ## [2.0.2] - 2026-12-14
 
 ### Corrigido
