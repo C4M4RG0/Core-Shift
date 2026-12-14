@@ -16,6 +16,7 @@ import {
   ListRow,
   Panel,
   RiskMeter,
+  SegmentedControl,
   StateBadge,
   Toast
 } from '@renderer/components/ui';
@@ -306,27 +307,15 @@ export function OverviewPage() {
 
         <div className="flex items-center gap-2 text-[12.5px]">
           <span className="text-[var(--text-secondary)]">Intervalo</span>
-          <div
-            role="group"
-            aria-label="Intervalo de amostragem"
-            className="flex items-center gap-0.5 rounded-[var(--radius-control)] bg-[var(--bg-base)] border border-[var(--border-subtle)] p-0.5"
-          >
-            {MONITOR_INTERVALS_MS.map((ms) => {
-              const active = settings.monitorIntervalMs === ms;
-              return (
-                <Button
-                  key={ms}
-                  size="sm"
-                  variant={active ? 'secondary' : 'ghost'}
-                  aria-pressed={active}
-                  onClick={() => void updateSettings({ monitorIntervalMs: ms })}
-                  className="tabular-nums h-7 px-2.5"
-                >
-                  {ms < 1000 ? `${ms}ms` : `${ms / 1000}s`}
-                </Button>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            ariaLabel="Intervalo de amostragem"
+            value={String(settings.monitorIntervalMs)}
+            onChange={(val) => void updateSettings({ monitorIntervalMs: Number(val) })}
+            options={MONITOR_INTERVALS_MS.map((ms) => ({
+              value: String(ms),
+              label: ms < 1000 ? `${ms}ms` : `${ms / 1000}s`
+            }))}
+          />
         </div>
       </div>
 

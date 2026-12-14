@@ -360,8 +360,8 @@ export function GamingPage() {
           }
           className="space-y-3"
         >
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+          <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)]">
+            <div className="pr-3">
               <div className="text-[11px] text-[var(--text-muted)]">CPU atual</div>
               <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
                 {latestSample ? formatPercent(latestSample.cpu.usagePct) : '—'}
@@ -372,7 +372,7 @@ export function GamingPage() {
                   : UNAVAILABLE}
               </div>
             </div>
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div className="px-3">
               <div className="text-[11px] text-[var(--text-muted)]">GPU atual</div>
               <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
                 {latestSample?.gpu.usagePct !== null && latestSample?.gpu.usagePct !== undefined
@@ -385,7 +385,7 @@ export function GamingPage() {
                   : UNAVAILABLE}
               </div>
             </div>
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div className="pl-3">
               <div className="text-[11px] text-[var(--text-muted)]">RAM atual</div>
               <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
                 {latestRamPct !== null ? formatPercent(latestRamPct) : '—'}

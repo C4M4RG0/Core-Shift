@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, EyeOff, FileText, RefreshCw } from 'lucide-react';
+import { Check, Copy, Download, EyeOff, RefreshCw } from 'lucide-react';
 import type {
   SupportBundleFile,
   SupportBundleOptions,
   SupportBundlePreview
 } from '@shared/types/support-bundle';
 import { formatBytes } from '@renderer/lib/format';
-import { Button, Checkbox, Panel, Switch, Tabs, Toast } from '@renderer/components/ui';
+import { Button, Checkbox, Panel, SegmentedControl, Switch, Toast } from '@renderer/components/ui';
 
 export function SupportBundleTab() {
   const [options, setOptions] = useState<SupportBundleOptions>({
@@ -124,14 +124,12 @@ export function SupportBundleTab() {
         }
       >
         <div className="space-y-3 text-xs">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-[var(--text-primary)]">Intervalo incluído:</span>
-            <Tabs
-              variant="inline"
-              ariaLabel="Intervalo do pacote de suporte"
-              activeId={String(options.days)}
-              onChange={(id) => setOptions((o) => ({ ...o, days: Number(id) }))}
-              items={[1, 7, 14, 30].map((d) => ({ id: String(d), label: `${d}d` }))}
+          <div className="flex items-end gap-2 flex-wrap">
+            <SegmentedControl
+              label="Intervalo incluído"
+              value={String(options.days)}
+              onChange={(val) => setOptions((o) => ({ ...o, days: Number(val) }))}
+              options={[1, 7, 14, 30].map((d) => ({ value: String(d), label: `${d}d` }))}
             />
           </div>
 
@@ -197,15 +195,13 @@ export function SupportBundleTab() {
       >
         <div className="space-y-3">
           {(preview?.files ?? []).length > 0 && (
-            <Tabs
-              variant="inline"
+            <SegmentedControl
               ariaLabel="Arquivos do pacote de suporte"
-              activeId={currentFile?.name ?? activeFile}
-              onChange={(id) => setActiveFile(id as SupportBundleFile['name'])}
-              items={(preview?.files ?? []).map((f) => ({
-                id: f.name,
-                label: `${f.name} (${formatBytes(f.bytes, 1)})`,
-                icon: <FileText className="w-3.5 h-3.5" />
+              value={currentFile?.name ?? activeFile}
+              onChange={(val) => setActiveFile(val as SupportBundleFile['name'])}
+              options={(preview?.files ?? []).map((f) => ({
+                value: f.name,
+                label: `${f.name} · ${formatBytes(f.bytes, 1)}`
               }))}
             />
           )}

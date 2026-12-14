@@ -249,29 +249,29 @@ export function DeepCleanScanSummaryPanel({ session }: ScanSummaryPanelProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-[var(--border-subtle)]">
+        <div>
           <div className="text-[11px] text-[var(--text-muted)]">Estimativa recuperável</div>
           <div className="text-[14px] font-semibold tabular-nums text-[var(--accent)]">
             {formatBytes(session.totalEstimatedReclaimableBytes)}
           </div>
         </div>
-        <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+        <div>
           <div className="text-[11px] text-[var(--text-muted)]">Tamanho lógico total</div>
-          <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+          <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
             {formatBytes(session.totalLogicalBytes)}
             {divergesSize && <span className="text-[11px] text-[var(--warn)] ml-1">(hard links)</span>}
           </div>
         </div>
-        <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+        <div>
           <div className="text-[11px] text-[var(--text-muted)]">Inacessíveis / Bloqueados</div>
-          <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+          <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
             {session.inaccessibleCount}
           </div>
         </div>
-        <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+        <div>
           <div className="text-[11px] text-[var(--text-muted)]">Reparse points ignorados</div>
-          <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+          <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
             {session.reparseSkippedCount}
           </div>
         </div>

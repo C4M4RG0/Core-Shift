@@ -19,8 +19,8 @@ import {
   List,
   ListRow,
   Panel,
+  SegmentedControl,
   Select,
-  Tabs,
   TextField,
   Toast
 } from '@renderer/components/ui';
@@ -139,30 +139,70 @@ export function UpdatesDriversTab() {
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Atualizações registradas</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
-              {report ? String(report.counts.updatesTotal) : '…'}
-            </div>
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando atualizações registradas"
+              />
+            ) : (
+              <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)]">
+                {String(report.counts.updatesTotal)}
+              </div>
+            )}
             <div className="text-[11px] text-[var(--text-muted)]">Windows Update Agent / HotFixes</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Falhas de instalação</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--danger)]">
-              {report ? String(report.counts.updatesFailed) : '…'}
-            </div>
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando falhas de instalação"
+              />
+            ) : (
+              <div
+                className={`cs-display text-[22px] leading-tight font-semibold ${
+                  report.counts.updatesFailed > 0 ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {String(report.counts.updatesFailed)}
+              </div>
+            )}
             <div className="text-[11px] text-[var(--text-muted)]">ResultCode = Failed</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Drivers inventariados</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--text-primary)]">
-              {report ? String(report.counts.driversTotal) : '…'}
-            </div>
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando drivers inventariados"
+              />
+            ) : (
+              <div className="cs-display text-[22px] leading-tight font-semibold text-[var(--text-primary)]">
+                {String(report.counts.driversTotal)}
+              </div>
+            )}
             <div className="text-[11px] text-[var(--text-muted)]">Win32_PnPSignedDriver</div>
           </div>
           <div className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">Proximidades com falhas</div>
-            <div className="cs-display text-[22px] font-semibold text-[var(--warn)]">
-              {report ? String(report.counts.proximitiesTotal) : '…'}
-            </div>
+            {loading || !report ? (
+              <div
+                className="h-[26px] w-14 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] animate-pulse"
+                aria-busy="true"
+                aria-label="Carregando proximidades com falhas"
+              />
+            ) : (
+              <div
+                className={`cs-display text-[22px] leading-tight font-semibold ${
+                  report.counts.proximitiesTotal > 0 ? 'text-[var(--warn)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {String(report.counts.proximitiesTotal)}
+              </div>
+            )}
             <div className="text-[11px] text-[var(--text-muted)]">Janela de 72h pós-instalação</div>
           </div>
         </div>
@@ -229,14 +269,13 @@ export function UpdatesDriversTab() {
       {/* Alternador Atualizações vs Drivers */}
       <Panel>
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <Tabs
-            variant="inline"
-            ariaLabel="Seção de atualizações ou drivers"
-            activeId={section}
-            onChange={(id) => setSection(id as 'updates' | 'drivers')}
-            items={[
-              { id: 'updates', label: 'Atualizações', count: filteredUpdates.length },
-              { id: 'drivers', label: 'Drivers', count: filteredDrivers.length }
+          <SegmentedControl
+            label="Exibição"
+            value={section}
+            onChange={(val) => setSection(val as 'updates' | 'drivers')}
+            options={[
+              { value: 'updates', label: 'Atualizações', count: !loading && report ? filteredUpdates.length : undefined },
+              { value: 'drivers', label: 'Drivers', count: !loading && report ? filteredDrivers.length : undefined }
             ]}
           />
 
@@ -296,7 +335,7 @@ export function UpdatesDriversTab() {
               icon={<RefreshCw className="w-3.5 h-3.5" />}
               onClick={() => void load()}
             >
-              Atualizar
+              {loading ? 'Atualizando…' : 'Atualizar'}
             </Button>
           </div>
         </div>

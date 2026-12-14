@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [2.0.1] - 2026-12-13
 
 ### Corrigido
+- **Etapa 5 — Varredura global das demais telas (filtros `SegmentedControl`, carregamento neutro, cards aninhados e `mono-num`)** (`src/renderer/pages/{UpdatesDriversTab,SupportBundleTab,OverviewPage,GamingPage,SettingsPage,HardwarePages,BenchmarksPage}.tsx`, `src/renderer/components/deep-clean/DeepCleanSecondaryPanels.tsx`, `src/renderer/components/StorageAnalyzerTab.tsx`):
+  - Substituídos todos os `Tabs variant="inline"` restantes em `UpdatesDriversTab` e `SupportBundleTab` (e o seletor de intervalo em `OverviewPage`) por `SegmentedControl`, eliminando o último uso de `Tabs` dentro de barras de filtro.
+  - Corrigido o resumo de `UpdatesDriversTab` durante o carregamento para usar blocos neutros com `aria-busy` e aplicar cor de risco somente quando `> 0`, além de exibir *"Atualizando…"* no botão de consulta.
+  - Removidos cards aninhados (`bg-[var(--bg-elevated)] border`) dentro de `Panel` em `GamingPage` (telemetria ao vivo), `SettingsPage` (metadados do app), `HardwarePages` (`GpuPage` `InfoTile`), `DeepCleanSecondaryPanels`, `StorageAnalyzerTab` e `BenchmarksPage`, substituindo `mono-num` por `tabular-nums` em tamanhos, contagens e pontuações.
 - **Etapa 4 — Ajustes da tela Diagnóstico (`SegmentedControl`, carregamento neutro e barra de filtros alinhada)** (`src/renderer/components/ui/{SegmentedControl,Button,Select,TextField,index}.tsx`, `src/renderer/layouts/AppShell.tsx`, `src/renderer/pages/DiagnosticsPage.tsx`, `tests/diagnostics-etapa4-v201.test.ts`):
   - Criado componente `SegmentedControl` (`role="radiogroup"`, `role="radio"`, `aria-checked`, navegação por setas/Home/End, altura `32 px`, contadores em texto normal sem parênteses) e adotado nos seletores **Período** e **Exibição** em `DiagnosticsPage`, deixando `Tabs` exclusivamente para seções.
   - Movido o aviso de modo somente leitura para a `description` do `PageHeader` (*"Só leitura: nada é alterado no Windows."*) e reescrito o aviso epistemológico sem rótulo em negrito com dois-pontos.

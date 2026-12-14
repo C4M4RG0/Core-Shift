@@ -493,7 +493,7 @@ export function StoragePage() {
 
 function InfoTile({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+    <div className="min-w-0">
       <div className="text-[11px] text-[var(--text-muted)]">{label}</div>
       <div
         className={`font-medium mt-0.5 selectable break-all ${

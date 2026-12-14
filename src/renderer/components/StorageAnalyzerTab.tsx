@@ -229,28 +229,32 @@ export function StorageAnalyzerTab() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-[var(--border-subtle)]">
+            <div>
               <div className="text-[11px] text-[var(--text-muted)]">Espaço analisado</div>
               <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatBytes(report.totalBytes)}
               </div>
             </div>
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div>
               <div className="text-[11px] text-[var(--text-muted)]">Duplicados (potencial)</div>
-              <div className="text-[14px] font-semibold mono-num text-[var(--warn)]">
+              <div
+                className={`text-[14px] font-semibold tabular-nums ${
+                  report.duplicateWastedBytes > 0 ? 'text-[var(--warn)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
                 {formatBytes(report.duplicateWastedBytes)} ({report.duplicateGroups.length} grupos)
               </div>
             </div>
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div>
               <div className="text-[11px] text-[var(--text-muted)]">Pastas vazias</div>
-              <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+              <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {report.emptyDirs.length}
               </div>
             </div>
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div>
               <div className="text-[11px] text-[var(--text-muted)]">Inacessíveis / Reparse / Hard links</div>
-              <div className="text-[14px] font-semibold mono-num text-[var(--text-primary)]">
+              <div className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {report.inaccessibleCount} / {report.reparseSkippedCount} / {report.hardLinkIgnoredCount}
               </div>
             </div>

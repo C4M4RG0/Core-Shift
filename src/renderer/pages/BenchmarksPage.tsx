@@ -203,28 +203,28 @@ export function BenchmarksPage() {
           </div>
 
           {beforeRun && afterRun && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-[12.5px] mono-num">
-              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-[var(--border-subtle)] text-[12.5px] tabular-nums">
+              <div>
                 <div className="text-[11px] text-[var(--text-muted)]">CPU Single-Thread</div>
-                <div className="text-[14px] font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5 text-[var(--text-primary)]">
                   {deltaPct(beforeRun.cpu?.singleThreadOpsPerSec, afterRun.cpu?.singleThreadOpsPerSec)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div>
                 <div className="text-[11px] text-[var(--text-muted)]">CPU Multi-Thread</div>
-                <div className="text-[14px] font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5 text-[var(--text-primary)]">
                   {deltaPct(beforeRun.cpu?.multiThreadOpsPerSec, afterRun.cpu?.multiThreadOpsPerSec)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div>
                 <div className="text-[11px] text-[var(--text-muted)]">RAM Cópia</div>
-                <div className="text-[14px] font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5 text-[var(--text-primary)]">
                   {deltaPct(beforeRun.memory?.copyMBps, afterRun.memory?.copyMBps)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div>
                 <div className="text-[11px] text-[var(--text-muted)]">Disco Escrita Seq.</div>
-                <div className="text-[14px] font-semibold mt-0.5">
+                <div className="text-[14px] font-semibold mt-0.5 text-[var(--text-primary)]">
                   {deltaPct(beforeRun.storage?.seqWriteMBps, afterRun.storage?.seqWriteMBps)}
                 </div>
               </div>
@@ -240,7 +240,7 @@ export function BenchmarksPage() {
               <ListRow key={r.id} className="flex-wrap gap-3 py-2.5 px-4 text-[12.5px]">
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-[var(--text-primary)]">{r.label}</div>
-                  <div className="text-[11px] text-[var(--text-muted)] mono-num">
+                  <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
                     {formatDateTime(r.createdAt)} • {r.totalDurationMs} ms
                     {r.cpu
                       ? ` • CPU ST ${r.cpu.singleThreadOpsPerSec.toLocaleString('pt-BR')} / MT ${r.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s`

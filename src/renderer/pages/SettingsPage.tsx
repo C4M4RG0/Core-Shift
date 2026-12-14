@@ -268,7 +268,7 @@ export function SettingsPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[12.5px]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 border-t border-[var(--border-subtle)] text-[12.5px]">
           <MetaBox label="Versão" value={appInfo?.version ?? '—'} />
           <MetaBox label="Electron" value={appInfo?.electron ?? '—'} />
           <MetaBox label="Node.js" value={appInfo?.node ?? '—'} />
@@ -281,7 +281,7 @@ export function SettingsPage() {
 
 function MetaBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+    <div>
       <div className="text-[11px] text-[var(--text-muted)]">{label}</div>
       <div className="tabular-nums font-medium mt-0.5 text-[var(--text-primary)]">{value}</div>
     </div>
