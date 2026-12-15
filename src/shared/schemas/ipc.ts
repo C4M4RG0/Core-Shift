@@ -753,3 +753,27 @@ export const duplicatesFileActionArgsSchema = z
     filePath: z.string().min(3).max(1024)
   })
   .strict();
+
+export const duplicatesRemoveArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
+    fileIds: z.array(z.string().min(1).max(64)).min(1).max(5000),
+    mode: z.enum(['quarantine', 'trash']),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const duplicatesRemovalBatchIdArgsSchema = z
+  .object({
+    id: z.string().min(4).max(80).regex(/^dup-rem-[A-Za-z0-9-]+$/)
+  })
+  .strict();
+
+export const duplicatesRemovalRestoreArgsSchema = z
+  .object({
+    batchId: z.string().min(4).max(80).regex(/^dup-rem-[A-Za-z0-9-]+$/),
+    itemId: z.string().min(3).max(80),
+    overwrite: z.boolean().optional(),
+    confirmed: z.literal(true)
+  })
+  .strict();

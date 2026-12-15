@@ -186,6 +186,32 @@ export class DuplicatesService {
     return sess.allowedFilePaths.has(resolve(filePath).toLowerCase());
   }
 
+  getSessionGroups(sessionId: string): DuplicateGroup[] | null {
+    const sess = this.sessions.get(sessionId);
+    return sess ? sess.groups : null;
+  }
+
+  pruneRemovedFilesFromSession(sessionId: string, removedFileIds: ReadonlySet<string>): void {
+    const sess = this.sessions.get(sessionId);
+    if (!sess || removedFileIds.size === 0) return;
+    const nextGroups: DuplicateGroup[] = [];
+    for (const g of sess.groups) {
+      const remaining = g.files.filter((f) => !removedFileIds.has(f.id));
+      if (remaining.length >= 2) {
+        const totalBytes = remaining.reduce((acc, f) => acc + f.sizeBytes, 0);
+        nextGroups.push({
+          ...g,
+          files: remaining,
+          fileCount: remaining.length,
+          totalBytes
+        });
+      }
+    }
+    sess.groups = nextGroups;
+    sess.progress.totalGroups = nextGroups.length;
+    sess.progress.matchedFiles = nextGroups.reduce((acc, g) => acc + g.fileCount, 0);
+  }
+
   cancelScan(sessionId?: string): boolean {
     const id = sessionId ?? this.lastSessionId;
     if (!id) return false;

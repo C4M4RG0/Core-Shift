@@ -30,3 +30,4 @@ export {
   formatRevertedDatePt
 } from './SnapshotValuePrimitives';
 export { DebloatSnapshotListSection } from './DebloatSnapshotListSection';
+export { DuplicateRemovalsHistorySection } from './DuplicateRemovalsHistorySection';

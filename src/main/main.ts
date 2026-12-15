@@ -37,6 +37,7 @@ import { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official
 import { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
 import { DuplicatesService } from '@core/duplicates/duplicates-service';
 import { DuplicateThumbnailService } from '@core/duplicates/thumbnail-service';
+import { DuplicatesRemovalService } from '@core/duplicates/duplicates-removal-service';
 import { GamingService } from '@core/gaming/gaming-service';
 import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
@@ -274,6 +275,13 @@ app.whenReady().then(() => {
       }
     }
   );
+  const duplicatesRemoval = new DuplicatesRemovalService(
+    db,
+    duplicates,
+    quarantineManager,
+    (filePath) => shell.trashItem(filePath),
+    logger
+  );
   const gaming = new GamingService(db, registryReader, registryWriter, logger);
   const network = new NetworkService(logger);
   const tools = new ToolsService(logger);
@@ -430,6 +438,7 @@ app.whenReady().then(() => {
     storageAnalyzer,
     duplicates,
     duplicateThumbnails,
+    duplicatesRemoval,
     gaming,
     network,
     tools,

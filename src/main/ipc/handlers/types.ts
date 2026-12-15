@@ -29,6 +29,7 @@ import type { WindowsOfficialCleanupService } from '@core/deep-clean/windows-off
 import type { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
 import type { DuplicatesService } from '@core/duplicates/duplicates-service';
 import type { DuplicateThumbnailService } from '@core/duplicates/thumbnail-service';
+import type { DuplicatesRemovalService } from '@core/duplicates/duplicates-removal-service';
 import type { GamingService } from '@core/gaming/gaming-service';
 import type { NetworkService } from '@core/network/network-service';
 import type { ToolsService } from '@core/tools/tools-service';
@@ -71,6 +72,7 @@ export interface IpcDeps {
   storageAnalyzer: StorageAnalyzerService;
   duplicates: DuplicatesService;
   duplicateThumbnails: DuplicateThumbnailService;
+  duplicatesRemoval: DuplicatesRemovalService;
   gaming: GamingService;
   network: NetworkService;
   tools: ToolsService;

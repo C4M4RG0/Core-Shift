@@ -258,6 +258,25 @@ export const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_debloat_snapshots_created_at ON debloat_snapshots(created_at DESC);
       `);
     }
+  },
+  {
+    version: 11,
+    name: 'duplicate_removals',
+    up: (db) => {
+      db.exec(`
+        -- Historico de remocoes reversiveis de arquivos duplicados (v2.1.0, Etapa 6) com integridade SHA-256.
+        CREATE TABLE IF NOT EXISTS duplicate_removals (
+          id TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          label TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          freed_bytes INTEGER NOT NULL,
+          payload_json TEXT NOT NULL,
+          sha256 TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_duplicate_removals_created_at ON duplicate_removals(created_at DESC);
+      `);
+    }
   }
 ];
 

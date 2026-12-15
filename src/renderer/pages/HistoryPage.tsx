@@ -7,6 +7,7 @@ import type {
   SnapshotComparisonReport
 } from '@shared/types/backup';
 import type { DebloatSnapshotSummary } from '@shared/types/debloat-backup';
+import type { DuplicateRemovalBatchSummary } from '@shared/types/duplicates';
 import {
   Button,
   Checkbox,
@@ -29,6 +30,7 @@ import {
   buildPreparedPendingRevert,
   createInitialPendingRevert,
   DebloatSnapshotListSection,
+  DuplicateRemovalsHistorySection,
   HistoryOperationsLogsPanels,
   runExplorerRestartSafe,
   SnapshotActionsMenu,
@@ -45,7 +47,7 @@ import {
 import { useAppStore } from '@renderer/stores/useAppStore';
 
 type SnapshotDetailView = 'items' | 'compare';
-type SnapshotOriginFilter = 'all' | 'optimizations' | 'debloat';
+type SnapshotOriginFilter = 'all' | 'optimizations' | 'debloat' | 'duplicates';
 
 const SNAPSHOT_VIEW_OPTIONS: readonly SegmentedOption<SnapshotDetailView>[] = [
   { value: 'items', label: 'Itens' },
@@ -55,7 +57,8 @@ const SNAPSHOT_VIEW_OPTIONS: readonly SegmentedOption<SnapshotDetailView>[] = [
 const SNAPSHOT_ORIGIN_OPTIONS: readonly SegmentedOption<SnapshotOriginFilter>[] = [
   { value: 'all', label: 'Todos' },
   { value: 'optimizations', label: 'Otimizações' },
-  { value: 'debloat', label: 'Debloat' }
+  { value: 'debloat', label: 'Debloat' },
+  { value: 'duplicates', label: 'Duplicados' }
 ];
 
 const SNAPSHOTS_PAGE_SIZE = 10;
@@ -69,6 +72,7 @@ export function HistoryPage() {
   );
   const [snapshots, setSnapshots] = useState<BackupSnapshotSummary[]>([]);
   const [debloatSnapshots, setDebloatSnapshots] = useState<DebloatSnapshotSummary[]>([]);
+  const [duplicateRemovals, setDuplicateRemovals] = useState<DuplicateRemovalBatchSummary[]>([]);
   const [originFilter, setOriginFilter] = useState<SnapshotOriginFilter>('all');
   const [openSnapshotId, setOpenSnapshotId] = useState<string | null>(null);
   const [openView, setOpenView] = useState<SnapshotDetailView>('items');
@@ -113,14 +117,16 @@ export function HistoryPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [snaps, dSnaps, l, o] = await Promise.all([
+      const [snaps, dSnaps, dupRems, l, o] = await Promise.all([
         window.coreshift.backup.list(),
         window.coreshift.debloatSnapshots?.list ? window.coreshift.debloatSnapshots.list() : Promise.resolve([]),
+        window.coreshift.duplicates?.listRemovals ? window.coreshift.duplicates.listRemovals() : Promise.resolve([]),
         window.coreshift.logs.list({ limit: 200, level: level === 'all' ? undefined : level }),
         window.coreshift.logs.operations(50)
       ]);
       setSnapshots(snaps);
       setDebloatSnapshots(dSnaps);
+      setDuplicateRemovals(dupRems);
       setLogs(l);
       setOperations(o);
     } finally {
@@ -360,7 +366,7 @@ export function HistoryPage() {
   return (
     <div className="flex flex-col gap-[var(--space-panel-gap)]">
       <Panel
-        title={`Snapshots de backup e restauração (${snapshots.length + debloatSnapshots.length})`}
+        title={`Snapshots de backup e restauração (${snapshots.length + debloatSnapshots.length + duplicateRemovals.length})`}
         actions={
           <SnapshotPanelHeaderActions
             loading={loading}
@@ -382,7 +388,7 @@ export function HistoryPage() {
               value={originFilter}
               onChange={setOriginFilter}
             />
-            {(snapshots.length > 0 || debloatSnapshots.length > 0) && (
+            {(snapshots.length > 0 || debloatSnapshots.length > 0 || duplicateRemovals.length > 0) && (
               <Checkbox
                 label="Somente com itens ativos"
                 checked={onlyActive}
@@ -393,7 +399,7 @@ export function HistoryPage() {
               />
             )}
           </div>
-          {originFilter !== 'debloat' && snapshots.length > 0 && (
+          {(originFilter === 'all' || originFilter === 'optimizations') && snapshots.length > 0 && (
             <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
               Exibindo {paginated.visibleItems.length} de {paginated.totalFiltered}
             </span>
@@ -416,8 +422,25 @@ export function HistoryPage() {
           </div>
         )}
 
-        {originFilter !== 'debloat' && (snapshots.length === 0 ? (
-          originFilter === 'optimizations' || debloatSnapshots.length === 0 ? (
+        {(originFilter === 'duplicates' || (originFilter === 'all' && duplicateRemovals.length > 0)) && (
+          <div className="space-y-1.5">
+            {originFilter === 'all' && (
+              <div className="text-[12px] font-semibold text-[var(--text-secondary)] px-1">
+                Duplicados ({duplicateRemovals.length})
+              </div>
+            )}
+            <DuplicateRemovalsHistorySection
+              batches={duplicateRemovals}
+              onlyActive={onlyActive}
+              onReloadAll={load}
+              onStatus={setStatusMessage}
+              onError={setErrorMessage}
+            />
+          </div>
+        )}
+
+        {(originFilter === 'all' || originFilter === 'optimizations') && (snapshots.length === 0 ? (
+          originFilter === 'optimizations' || (debloatSnapshots.length === 0 && duplicateRemovals.length === 0) ? (
             <SnapshotEmptyState filteredEmpty={false} />
           ) : null
         ) : paginated.totalFiltered === 0 ? (

@@ -138,3 +138,59 @@ export interface DuplicatePageResult {
   totalPages: number;
   groups: DuplicateGroup[];
 }
+
+export type DuplicateRemovalMode = 'quarantine' | 'trash';
+
+export interface DuplicateRemovalItemRecord {
+  id: string;
+  groupId: string;
+  originalPath: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string | null;
+  mode: DuplicateRemovalMode;
+  quarantineId: string | null;
+  restoredAt: number | null;
+}
+
+export interface DuplicateRemovalBatchPayload {
+  schemaVersion: 1;
+  createdAt: number;
+  label: string;
+  mode: DuplicateRemovalMode;
+  freedBytes: number;
+  items: DuplicateRemovalItemRecord[];
+}
+
+export interface DuplicateRemovalBatchSummary {
+  id: string;
+  createdAt: number;
+  label: string;
+  mode: DuplicateRemovalMode;
+  itemCount: number;
+  restoredCount: number;
+  freedBytes: number;
+  sha256: string;
+  integrityOk: boolean;
+}
+
+export interface DuplicateRemovalBatchRecord extends DuplicateRemovalBatchSummary {
+  payload: DuplicateRemovalBatchPayload;
+}
+
+export interface DuplicateRemovalExecutionResult {
+  batchId: string | null;
+  mode: DuplicateRemovalMode;
+  movedCount: number;
+  freedBytes: number;
+  skippedChanged: Array<{ path: string; reason: string }>;
+  skippedGuardCount: number;
+  errors: Array<{ path: string; error: string }>;
+}
+
+export interface DuplicateRestoreItemResult {
+  restored: boolean;
+  conflict: boolean;
+  message: string;
+  restoredPath: string | null;
+}

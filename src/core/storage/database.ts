@@ -4,6 +4,7 @@ import type { AlertEventRecord, AlertRule } from '@shared/types/alerts';
 import type { LogEntry, LogLevel, OperationRecord } from '@shared/types/app';
 import type { BackupSnapshotPayload } from '@shared/types/backup';
 import type { DebloatSnapshotPayload, DebloatSnapshotTrigger } from '@shared/types/debloat-backup';
+import type { DuplicateRemovalBatchPayload, DuplicateRemovalMode } from '@shared/types/duplicates';
 import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
 import type {
   IgnoredDriverVersionRecord,
@@ -22,6 +23,7 @@ import * as diagRepo from './repositories/diagnostics-repo';
 import * as gdRepo from './repositories/gaming-drivers-repo';
 import * as dcRepo from './repositories/deep-clean-repo';
 import * as debloatSnapRepo from './repositories/debloat-snapshots-repo';
+import * as dupRemRepo from './repositories/duplicate-removals-repo';
 
 export { LATEST_SCHEMA_VERSION };
 
@@ -294,6 +296,28 @@ export class CoreDatabase {
   }
   deleteDebloatSnapshot(id: string): boolean {
     return debloatSnapRepo.deleteDebloatSnapshot(this.db, id);
+  }
+
+  // ---------------- Remoções de Duplicados (schema v11) ----------------
+  insertDuplicateRemovalBatch(
+    id: string,
+    createdAt: number,
+    label: string,
+    mode: DuplicateRemovalMode,
+    freedBytes: number,
+    payload: DuplicateRemovalBatchPayload,
+    sha256: string
+  ): void {
+    dupRemRepo.insertDuplicateRemovalBatch(this.db, id, createdAt, label, mode, freedBytes, payload, sha256);
+  }
+  updateDuplicateRemovalBatchPayload(id: string, payload: DuplicateRemovalBatchPayload, sha256: string): void {
+    dupRemRepo.updateDuplicateRemovalBatchPayload(this.db, id, payload, sha256);
+  }
+  listDuplicateRemovalBatchesRaw(limit = 100): dupRemRepo.RawDuplicateRemovalRow[] {
+    return dupRemRepo.listDuplicateRemovalBatchesRaw(this.db, limit);
+  }
+  getDuplicateRemovalBatchRaw(id: string): dupRemRepo.RawDuplicateRemovalRow | null {
+    return dupRemRepo.getDuplicateRemovalBatchRaw(this.db, id);
   }
 
   close(): void {

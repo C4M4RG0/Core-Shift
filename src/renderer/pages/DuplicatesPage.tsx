@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Columns2, Copy, Eye, Loader2, Sparkles } from 'lucide-react';
+import { Archive, Columns2, Copy, Eye, Loader2, Sparkles, Trash2 } from 'lucide-react';
 import type {
   DuplicateContentMatch,
   DuplicateFileEntry,
   DuplicateFileGroup,
   DuplicateGroup,
   DuplicatePageResult,
+  DuplicateRemovalMode,
   DuplicateScanConfig,
   DuplicateScanProgress,
   DuplicateSortBy
@@ -19,6 +20,7 @@ import { pluralPt } from '@shared/lib/plural-pt';
 import {
   Button,
   Checkbox,
+  ConfirmDialog,
   EmptyState,
   List,
   ListRow,
@@ -129,6 +131,8 @@ export function DuplicatesPage() {
   const [preferredFolder, setPreferredFolder] = useState('');
   const [previewFile, setPreviewFile] = useState<DuplicateFileEntry | null>(null);
   const [compareFiles, setCompareFiles] = useState<DuplicateFileEntry[] | null>(null);
+  const [confirmMode, setConfirmMode] = useState<DuplicateRemovalMode | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -301,15 +305,69 @@ export function DuplicatesPage() {
     }
   };
 
-  const selectedBytes = useMemo(() => {
-    let total = 0;
+  const selectedSummary = useMemo(() => {
+    let totalBytes = 0;
+    const affectedGroups: Array<{
+      id: string;
+      primaryName: string;
+      contentMatch: DuplicateContentMatch;
+      removingCount: number;
+      remainingCount: number;
+      totalCount: number;
+    }> = [];
+    let hasDifferentContent = false;
+
     for (const g of visibleGroups) {
-      for (const f of g.files) {
-        if (selectedIds.has(f.id)) total += f.sizeBytes;
-      }
+      const selInGroup = g.files.filter((f) => selectedIds.has(f.id));
+      if (selInGroup.length === 0) continue;
+      for (const f of selInGroup) totalBytes += f.sizeBytes;
+      if (g.contentMatch === 'different') hasDifferentContent = true;
+      affectedGroups.push({
+        id: g.id,
+        primaryName: g.primaryName,
+        contentMatch: g.contentMatch,
+        removingCount: selInGroup.length,
+        remainingCount: g.files.length - selInGroup.length,
+        totalCount: g.files.length
+      });
     }
-    return total;
+
+    return { totalBytes, affectedGroups, hasDifferentContent };
   }, [visibleGroups, selectedIds]);
+
+  const handleConfirmRemoval = async () => {
+    if (!progress || !confirmMode || selectedIds.size === 0) return;
+    setRemoving(true);
+    setError(null);
+    try {
+      const res = await window.coreshift.duplicates.remove({
+        sessionId: progress.sessionId,
+        fileIds: Array.from(selectedIds),
+        mode: confirmMode,
+        confirmed: true
+      });
+      const destLabel = confirmMode === 'quarantine' ? 'a quarentena do CoreShift' : 'a Lixeira do Windows';
+      const parts: string[] = [
+        `${pluralPt(res.movedCount, 'arquivo movido', 'arquivos movidos')} para ${destLabel} (${formatBytes(res.freedBytes)}).`
+      ];
+      if (res.skippedChanged.length > 0) {
+        parts.push(
+          `${pluralPt(res.skippedChanged.length, 'arquivo pulado por ter sido alterado ou removido', 'arquivos pulados por terem sido alterados ou removidos')}.`
+        );
+      }
+      if (res.errors.length > 0) {
+        parts.push(`${pluralPt(res.errors.length, 'erro', 'erros')} ao mover.`);
+      }
+      setNotice(parts.join(' '));
+      setSelectedIds(new Set());
+      setConfirmMode(null);
+      await fetchPage(progress.sessionId, page);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-[var(--space-panel-gap)]">
@@ -451,8 +509,30 @@ export function DuplicatesPage() {
                 </Button>
               )}
             </div>
-            <div className="text-[12px] tabular-nums text-[var(--text-secondary)]">
-              {pluralPt(selectedIds.size, 'arquivo marcado', 'arquivos marcados')} ({formatBytes(selectedBytes)})
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
+                {pluralPt(selectedIds.size, 'arquivo marcado', 'arquivos marcados')} ({formatBytes(selectedSummary.totalBytes)})
+              </span>
+              {selectedIds.size > 0 && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Archive className="w-3.5 h-3.5" />}
+                    onClick={() => setConfirmMode('quarantine')}
+                  >
+                    Mover para a quarentena
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    onClick={() => setConfirmMode('trash')}
+                  >
+                    Mover para a Lixeira
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -597,6 +677,58 @@ export function DuplicatesPage() {
           )}
         </Panel>
       )}
+
+      <ConfirmDialog
+        open={confirmMode !== null}
+        title={
+          confirmMode === 'quarantine'
+            ? 'Mover duplicados para a quarentena do CoreShift'
+            : 'Mover duplicados para a Lixeira do Windows'
+        }
+        description={
+          confirmMode === 'quarantine'
+            ? 'Os arquivos serão movidos para a quarentena com verificação SHA-256 e podem ser restaurados pelo Histórico e restauração.'
+            : 'Os arquivos serão enviados para a Lixeira do Windows. A restauração posterior deverá ser feita diretamente pela Lixeira.'
+        }
+        confirmLabel={confirmMode === 'quarantine' ? 'Mover para a quarentena' : 'Mover para a Lixeira'}
+        confirmVariant={confirmMode === 'quarantine' ? 'primary' : 'danger'}
+        confirmLoading={removing}
+        onCancel={() => setConfirmMode(null)}
+        onConfirm={() => void handleConfirmRemoval()}
+      >
+        <div className="space-y-3 text-[12.5px]">
+          <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-1">
+            <div>
+              <strong>{pluralPt(selectedIds.size, 'arquivo selecionado', 'arquivos selecionados')}</strong> em{' '}
+              <strong>{pluralPt(selectedSummary.affectedGroups.length, 'grupo', 'grupos')}</strong>
+            </div>
+            <div className="text-[var(--text-secondary)]">
+              Espaço liberado estimado: <strong className="mono-num">{formatBytes(selectedSummary.totalBytes)}</strong>
+            </div>
+          </div>
+
+          {selectedSummary.hasDifferentContent && (
+            <div className="rounded-[var(--radius-control)] border border-[var(--danger)] bg-[var(--risk-experimental-bg)] p-3 text-[12px] text-[var(--risk-experimental)] font-medium">
+              Atenção: há arquivos selecionados pertencentes a grupos marcados como &quot;Conteúdo diferente&quot;.
+              Confirme que você revisou cada arquivo antes de mover.
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+              Arquivos que permanecem em cada grupo
+            </div>
+            <ul className="list-disc pl-5 space-y-0.5 text-[12px] text-[var(--text-secondary)] max-h-40 overflow-y-auto">
+              {selectedSummary.affectedGroups.map((g) => (
+                <li key={g.id}>
+                  <span className="font-medium text-[var(--text-primary)]">{g.primaryName}</span>: removendo{' '}
+                  {g.removingCount}, permanecem <strong>{g.remainingCount}</strong> de {g.totalCount}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

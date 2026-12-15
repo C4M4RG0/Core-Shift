@@ -383,6 +383,18 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     shell.showItemInFolder(filePath);
     return { shown: true };
   });
+  handle(IPC_INVOKE.duplicatesRemove, schemas.duplicatesRemoveArgsSchema, (args) =>
+    deps.duplicatesRemoval.removeSelected(args)
+  );
+  handle(IPC_INVOKE.duplicatesRemovalsList, schemas.emptyArgsSchema, () =>
+    deps.duplicatesRemoval.listBatches(100)
+  );
+  handle(IPC_INVOKE.duplicatesRemovalsGet, schemas.duplicatesRemovalBatchIdArgsSchema, ({ id }) =>
+    deps.duplicatesRemoval.getBatch(id)
+  );
+  handle(IPC_INVOKE.duplicatesRemovalsRestore, schemas.duplicatesRemovalRestoreArgsSchema, ({ batchId, itemId, overwrite }) =>
+    deps.duplicatesRemoval.restoreItem(batchId, itemId, Boolean(overwrite))
+  );
 
   // ==================== Gaming, Rede, Ferramentas, Benchmarks, WinGet e Drivers ====================
   handle(IPC_INVOKE.gamingStatus, schemas.emptyArgsSchema, () => deps.gaming.getStatus());

@@ -91,6 +91,11 @@ import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shar
 import type {
   DuplicatePageRequest,
   DuplicatePageResult,
+  DuplicateRemovalBatchRecord,
+  DuplicateRemovalBatchSummary,
+  DuplicateRemovalExecutionResult,
+  DuplicateRemovalMode,
+  DuplicateRestoreItemResult,
   DuplicateScanConfig,
   DuplicateScanProgress
 } from '@shared/types/duplicates';
@@ -443,6 +448,22 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesOpenFile, { sessionId, filePath })),
     showInFolder: (sessionId: string, filePath: string): Promise<{ shown: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesShowInFolder, { sessionId, filePath })),
+    remove: (args: {
+      sessionId: string;
+      fileIds: string[];
+      mode: DuplicateRemovalMode;
+      confirmed: true;
+    }): Promise<DuplicateRemovalExecutionResult> => unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemove, args)),
+    listRemovals: (): Promise<DuplicateRemovalBatchSummary[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemovalsList)),
+    getRemoval: (id: string): Promise<DuplicateRemovalBatchRecord | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemovalsGet, { id })),
+    restoreRemovalItem: (args: {
+      batchId: string;
+      itemId: string;
+      overwrite?: boolean;
+      confirmed: true;
+    }): Promise<DuplicateRestoreItemResult> => unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemovalsRestore, args)),
     onProgress: (handler: (progress: DuplicateScanProgress) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, progress: DuplicateScanProgress) => handler(progress);
       ipcRenderer.on(IPC_EVENTS.duplicatesProgress, listener);
