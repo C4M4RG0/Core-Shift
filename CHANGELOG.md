@@ -5,6 +5,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [2.1.1] - 2026-12-15
 
+### Segurança
+- **Etapa 3 — Bloqueio de execução ao "Abrir no aplicativo padrão" em Arquivos duplicados** (`src/shared/lib/safe-open-file.ts`, `src/main/ipc/register.ts`, `src/renderer/components/duplicates/DuplicatePreviewAndCompare.tsx`, `tests/safe-open-file-etapa3-v211.test.ts`):
+  - Criada allowlist fechada `SAFE_OPEN_EXTENSIONS` em `src/shared/lib/safe-open-file.ts` cobrindo apenas tipos seguros de visualização (imagens raster, vídeos, áudio, documentos sem macros, textos e compactados) e bloqueando qualquer arquivo executável, instalador, script, atalho, biblioteca ou arquivo de registro/painel de controle (`.exe`, `.msi`, `.bat`, `.cmd`, `.ps1`, `.psm1`, `.vbs`, `.js`, `.lnk`, `.url`, `.scr`, `.com`, `.reg`, `.cpl`, `.msc`, `.dll`, `.sys`, `.jar`, `.hta`, `.wsf`, `.appx`, `.msix`, entre outros), inclusive com maiúsculas (`.EXE`), extensão dupla (`foto.jpg.exe`), pontos/espaços finais e NTFS Alternate Data Streams (`foto.jpg:evil.exe`).
+  - Aplicada validação `assertSafeToOpenInDefaultApp` no processo principal (`handleDuplicatesOpenFile` em `src/main/ipc/register.ts`) antes de `shell.openPath`.
+  - Atualizados `DuplicateFilePreviewPanel` e `DuplicateSideBySideComparePanel` para ocultar o botão **Abrir no aplicativo padrão** / **Abrir** nesses arquivos, mantendo apenas **Mostrar na pasta** com a nota *"Arquivos executáveis não são abertos pelo CoreShift"*.
+  - Auditados os outros 2 usos de `shell.openPath` no projeto (`register.ts:76` pasta de logs do CoreShift e `register.ts:496` pasta de backup de driver gerenciada pelo `DriverBackupManager`), confirmando que abrem apenas pastas do próprio CoreShift.
+  - Adicionada suíte `tests/safe-open-file-etapa3-v211.test.ts` (**334 testes em 80 suítes**).
+
 ### Alterado
 - **Etapa 2 — "Arquivos duplicados" movido para aba dentro de Limpeza** (`src/renderer/components/duplicates/DuplicatesTab.tsx`, `src/renderer/pages/{CleanupPage,DuplicatesPage}.tsx`, `src/renderer/lib/navigation.ts`, `src/renderer/stores/useAppStore.ts`, `src/renderer/App.tsx`, `src/renderer/components/history/DuplicateRemovalsHistorySection.tsx`, `tests/{duplicates-tab-etapa2-v211,navigation-etapa3,integration}.test.ts`):
   - Removido **Arquivos duplicados** como item próprio da barra lateral (o grupo **Limpar e manter** volta a ter 5 itens: *Limpeza*, *Debloat*, *Aplicativos*, *Drivers* e *Ferramentas*) e adicionado como 4ª aba de **Limpeza** (*Limpeza assistida*, *Deep Clean*, *Análise de armazenamento* e *Arquivos duplicados*).

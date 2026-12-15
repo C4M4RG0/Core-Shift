@@ -1,5 +1,6 @@
 import { ExternalLink, FolderOpen, X } from 'lucide-react';
 import type { DuplicateFileEntry } from '@shared/types/duplicates';
+import { EXECUTABLE_OPEN_BLOCKED_NOTE, isSafeToOpenInDefaultApp } from '@shared/lib/safe-open-file';
 import { Button, Panel } from '@renderer/components/ui';
 import { formatBytes, formatDateTime } from '@renderer/lib/format';
 import { DuplicateThumbnail } from './DuplicateThumbnail';
@@ -82,14 +83,16 @@ export function DuplicateFilePreviewPanel({
           </div>
 
           <div className="flex items-center gap-2 pt-2 flex-wrap">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<ExternalLink className="w-3.5 h-3.5" />}
-              onClick={() => onOpenFile(file.path)}
-            >
-              Abrir no aplicativo padrão
-            </Button>
+            {isSafeToOpenInDefaultApp(file.path) && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<ExternalLink className="w-3.5 h-3.5" />}
+                onClick={() => onOpenFile(file.path)}
+              >
+                Abrir no aplicativo padrão
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"
@@ -98,6 +101,11 @@ export function DuplicateFilePreviewPanel({
             >
               Mostrar na pasta
             </Button>
+            {!isSafeToOpenInDefaultApp(file.path) && (
+              <span className="text-[11.5px] text-[var(--text-muted)]">
+                {EXECUTABLE_OPEN_BLOCKED_NOTE}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -189,13 +197,22 @@ export function DuplicateSideBySideComparePanel({
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 pt-1 flex-wrap">
-              <Button size="sm" variant="ghost" onClick={() => onOpenFile(f.path)}>
-                Abrir
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => onShowInFolder(f.path)}>
-                Pasta
-              </Button>
+            <div className="space-y-1 pt-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {isSafeToOpenInDefaultApp(f.path) && (
+                  <Button size="sm" variant="ghost" onClick={() => onOpenFile(f.path)}>
+                    Abrir
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => onShowInFolder(f.path)}>
+                  Mostrar na pasta
+                </Button>
+              </div>
+              {!isSafeToOpenInDefaultApp(f.path) && (
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {EXECUTABLE_OPEN_BLOCKED_NOTE}
+                </div>
+              )}
             </div>
           </div>
         ))}

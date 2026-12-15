@@ -32,7 +32,7 @@ function isDuplicatesSearching(progress: DuplicateScanProgress | null): boolean 
   );
 }
 
-export function CleanupPage({ initialTab }: { initialTab?: CleanupTabId } = {}) {
+export function CleanupPage({ initialTab }: { initialTab?: CleanupTabId }) {
   const storeTab = useAppStore((s) => s.cleanupTab);
   const setStoreTab = useAppStore((s) => s.setCleanupTab);
   const cleanupTab = initialTab ?? storeTab;

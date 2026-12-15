@@ -8,6 +8,7 @@ import {
   formatDeepCleanSummaryPt,
   formatRevertSummaryPt
 } from '@shared/lib/plural-pt';
+import { assertSafeToOpenInDefaultApp } from '@shared/lib/safe-open-file';
 import * as schemas from '@shared/schemas/ipc';
 import type { AppInfo, ProcessResourceUsage } from '@shared/types/app';
 import { OPTIMIZATION_PROFILES } from '@optimizations/profiles';
@@ -31,6 +32,19 @@ import {
 } from './handlers/dialogs';
 
 export type { IpcDeps } from './handlers/types';
+
+export async function handleDuplicatesOpenFile(
+  deps: Pick<IpcDeps, 'duplicates'>,
+  args: { sessionId: string; filePath: string }
+): Promise<{ opened: true }> {
+  if (!deps.duplicates.isPathInSession(args.sessionId, args.filePath)) {
+    throw new Error('Arquivo fora do resultado da busca atual.');
+  }
+  assertSafeToOpenInDefaultApp(args.filePath);
+  const err = await shell.openPath(args.filePath);
+  if (err) throw new Error(err);
+  return { opened: true };
+}
 
 export function registerIpcHandlers(deps: IpcDeps): void {
   const handle = createIpcHandle(deps);
@@ -387,14 +401,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.duplicatesThumbnail, schemas.duplicatesThumbnailArgsSchema, ({ sessionId, filePath, size }) =>
     deps.duplicateThumbnails.getThumbnail(sessionId, filePath, size)
   );
-  handle(IPC_INVOKE.duplicatesOpenFile, schemas.duplicatesFileActionArgsSchema, async ({ sessionId, filePath }) => {
-    if (!deps.duplicates.isPathInSession(sessionId, filePath)) {
-      throw new Error('Arquivo fora do resultado da busca atual.');
-    }
-    const err = await shell.openPath(filePath);
-    if (err) throw new Error(err);
-    return { opened: true };
-  });
+  handle(IPC_INVOKE.duplicatesOpenFile, schemas.duplicatesFileActionArgsSchema, (args) =>
+    handleDuplicatesOpenFile(deps, args)
+  );
   handle(IPC_INVOKE.duplicatesShowInFolder, schemas.duplicatesFileActionArgsSchema, ({ sessionId, filePath }) => {
     if (!deps.duplicates.isPathInSession(sessionId, filePath)) {
       throw new Error('Arquivo fora do resultado da busca atual.');
