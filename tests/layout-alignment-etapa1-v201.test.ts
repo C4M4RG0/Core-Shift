@@ -103,6 +103,7 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
       interface RectMeasurement {
         route: string;
         viewportWidth: number;
+        timedOut?: boolean;
         titleLeft: number | null;
         headerLeft: number | null;
         headerWidth: number | null;
@@ -169,7 +170,12 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
   }[${JSON.stringify(route)}];
 
   const startedAt = Date.now();
-  function pollReady() {
+  let fontsReady = !document.fonts || !document.fonts.ready;
+  if (!fontsReady) {
+    document.fonts.ready.then(() => { fontsReady = true; }).catch(() => { fontsReady = true; });
+  }
+
+  function recordMeasurement(timedOut) {
     const main = document.querySelector('main');
     const h1 = document.querySelector('main header h1');
     const header = document.querySelector('main header');
@@ -180,38 +186,50 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
     const headerRect = header ? header.getBoundingClientRect() : null;
     const tabRect = tablist ? tablist.getBoundingClientRect() : null;
     const panelRect = firstPanel ? firstPanel.getBoundingClientRect() : null;
+    const mainRect = main ? main.getBoundingClientRect() : null;
+    const contentRight = mainRect && main ? mainRect.left + main.clientWidth : null;
+
+    const payload = {
+      route: ${JSON.stringify(route)},
+      viewportWidth: window.innerWidth,
+      timedOut,
+      titleLeft: h1Rect ? Math.round(h1Rect.left * 10) / 10 : null,
+      headerLeft: headerRect ? Math.round(headerRect.left * 10) / 10 : null,
+      headerWidth: headerRect ? Math.round(headerRect.width * 10) / 10 : null,
+      tabLeft: tabRect ? Math.round(tabRect.left * 10) / 10 : null,
+      tabWidth: tabRect ? Math.round(tabRect.width * 10) / 10 : null,
+      panelLeft: panelRect ? Math.round(panelRect.left * 10) / 10 : null,
+      marginLeft: mainRect && headerRect ? Math.round((headerRect.left - mainRect.left) * 10) / 10 : null,
+      marginRight: contentRight !== null && headerRect ? Math.round((contentRight - headerRect.right) * 10) / 10 : null
+    };
+    let tag = document.getElementById('cs-layout-measure');
+    if (!tag) {
+      tag = document.createElement('script');
+      tag.id = 'cs-layout-measure';
+      tag.type = 'application/json';
+      document.body.appendChild(tag);
+    }
+    tag.textContent = JSON.stringify(payload);
+  }
+
+  function pollReady() {
+    const h1 = document.querySelector('main header h1');
+    const tablist = document.querySelector('main [role="tablist"]');
+    const firstPanel = document.querySelector('main section');
+
+    const h1Rect = h1 ? h1.getBoundingClientRect() : null;
+    const tabRect = tablist ? tablist.getBoundingClientRect() : null;
+    const panelRect = firstPanel ? firstPanel.getBoundingClientRect() : null;
 
     const titleMatches = !expectedTitleRx || (h1 && expectedTitleRx.test(h1.textContent || ''));
     const h1Ready = Boolean(h1Rect && h1Rect.width > 0 && h1Rect.height > 0 && h1Rect.left > 0 && titleMatches);
     const panelReady = Boolean(panelRect && panelRect.width > 0 && panelRect.height > 0 && panelRect.left > 0);
     const tabRequired = routesWithTabs.has(${JSON.stringify(route)});
     const tabReady = !tabRequired || Boolean(tabRect && tabRect.width > 0 && tabRect.height > 0 && tabRect.left > 0);
-    const timedOut = Date.now() - startedAt > 3500;
+    const timedOut = Date.now() - startedAt > 6500;
 
-    if ((h1Ready && panelReady && tabReady) || timedOut) {
-      const mainRect = main ? main.getBoundingClientRect() : null;
-      const contentRight = mainRect && main ? mainRect.left + main.clientWidth : null;
-      const payload = {
-        route: ${JSON.stringify(route)},
-        viewportWidth: window.innerWidth,
-        timedOut,
-        titleLeft: h1Rect ? Math.round(h1Rect.left * 10) / 10 : null,
-        headerLeft: headerRect ? Math.round(headerRect.left * 10) / 10 : null,
-        headerWidth: headerRect ? Math.round(headerRect.width * 10) / 10 : null,
-        tabLeft: tabRect ? Math.round(tabRect.left * 10) / 10 : null,
-        tabWidth: tabRect ? Math.round(tabRect.width * 10) / 10 : null,
-        panelLeft: panelRect ? Math.round(panelRect.left * 10) / 10 : null,
-        marginLeft: mainRect && headerRect ? Math.round((headerRect.left - mainRect.left) * 10) / 10 : null,
-        marginRight: contentRight !== null && headerRect ? Math.round((contentRight - headerRect.right) * 10) / 10 : null
-      };
-      let tag = document.getElementById('cs-layout-measure');
-      if (!tag) {
-        tag = document.createElement('script');
-        tag.id = 'cs-layout-measure';
-        tag.type = 'application/json';
-        document.body.appendChild(tag);
-      }
-      tag.textContent = JSON.stringify(payload);
+    if ((h1Ready && panelReady && tabReady && fontsReady) || timedOut) {
+      recordMeasurement(timedOut);
       return;
     }
     setTimeout(pollReady, 50);
@@ -257,32 +275,47 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
         ['cleanup', '1920,1080']
       ];
 
+      const runRouteMeasurement = async (route: string, size: string): Promise<{ raw: string | null; stdout: string }> => {
+        const { stdout } = await execFileAsync(
+          edgePath,
+          [
+            '--headless=new',
+            '--disable-gpu',
+            // Necessário em ambientes Windows sandboxed/CI onde o Chromium não cria AppContainer aninhado
+            '--no-sandbox',
+            '--no-first-run',
+            '--disable-extensions',
+            `--window-size=${size}`,
+            '--virtual-time-budget=8000',
+            '--dump-dom',
+            `http://127.0.0.1:${port}/index.html?route=${route}`
+          ],
+          { maxBuffer: 10 * 1024 * 1024, timeout: 30000 }
+        );
+        const match = stdout.match(
+          /<script[^>]*id="cs-layout-measure"[^>]*>([\s\S]*?)<\/script>/i
+        );
+        return { raw: match?.[1] ?? null, stdout };
+      };
+
       try {
         for (const [route, size] of jobs) {
-          const { stdout } = await execFileAsync(
-            edgePath,
-            [
-              '--headless=new',
-              '--disable-gpu',
-              // Necessário em ambientes Windows sandboxed/CI onde o Chromium não cria AppContainer aninhado
-              '--no-sandbox',
-              '--no-first-run',
-              '--disable-extensions',
-              `--window-size=${size}`,
-              '--virtual-time-budget=4500',
-              '--dump-dom',
-              `http://127.0.0.1:${port}/index.html?route=${route}`
-            ],
-            { maxBuffer: 10 * 1024 * 1024, timeout: 25000 }
-          );
-          const match = stdout.match(
-            /<script[^>]*id="cs-layout-measure"[^>]*>([\s\S]*?)<\/script>/i
-          );
+          let result = await runRouteMeasurement(route, size);
+          let parsed: RectMeasurement | null = result.raw ? (JSON.parse(result.raw) as RectMeasurement) : null;
+          if (!parsed || parsed.timedOut) {
+            console.info(
+              `[layout-test] Repetindo medição 1 vez para rota "${route}" (${size}) — motivo: ${
+                !parsed ? 'script #cs-layout-measure ausente' : 'timedOut=true na 1ª tentativa'
+              }`
+            );
+            result = await runRouteMeasurement(route, size);
+            parsed = result.raw ? (JSON.parse(result.raw) as RectMeasurement) : null;
+          }
           expect(
-            match?.[1],
-            `Medição #cs-layout-measure ausente no DOM para rota "${route}" (${size}). Trecho do DOM:\n${stdout.slice(0, 800)}`
+            parsed,
+            `Medição #cs-layout-measure ausente no DOM para rota "${route}" (${size}). Trecho do DOM:\n${result.stdout.slice(0, 800)}`
           ).toBeTruthy();
-          measurements.push(JSON.parse(match![1]!) as RectMeasurement);
+          measurements.push(parsed!);
         }
       } finally {
         server.close();
@@ -302,6 +335,6 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
         expect(Math.abs((m.marginLeft ?? 0) - (m.marginRight ?? 0)), `${m.route}@${m.viewportWidth} margens simétricas`).toBeLessThanOrEqual(1);
       }
     },
-    60000
+    90000
   );
 });

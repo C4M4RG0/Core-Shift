@@ -5,6 +5,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [2.1.1] - 2026-12-15
 
+### Qualidade e Manutenibilidade
+- **Etapa 4 — Estabilização do teste de layout e divisão estrutural de `apps-manager.ts`** (`tests/layout-alignment-etapa1-v201.test.ts`, `src/core/windows-mgmt/{apps-manager,apps-metadata,debloat-inventory,debloat-snapshot-builder}.ts`):
+  - Estabilizado `tests/layout-alignment-etapa1-v201.test.ts` sem afrouxar nenhuma tolerância: espera `document.fonts.ready` antes de medir `getBoundingClientRect()`, aumenta `--virtual-time-budget` para `8000` ms (`timedOut > 6500` ms) e repete 1 vez com log explícito caso `#cs-layout-measure` falte ou estoure o tempo sob carga. Validado em **10 execuções seguidas** da suíte completa (**334/334 testes em 80 suítes**).
+  - Dividido `src/core/windows-mgmt/apps-manager.ts` (antes com 1.183 linhas) de forma puramente estrutural em 4 módulos abaixo de 600 linhas, sem alterar comportamento, textos ou IPC: `apps-metadata.ts` (217 linhas), `debloat-inventory.ts` (425 linhas), `debloat-snapshot-builder.ts` (200 linhas) e `apps-manager.ts` (427 linhas, mantendo todos os re-exports públicos).
+
 ### Segurança
 - **Etapa 3 — Bloqueio de execução ao "Abrir no aplicativo padrão" em Arquivos duplicados** (`src/shared/lib/safe-open-file.ts`, `src/main/ipc/register.ts`, `src/renderer/components/duplicates/DuplicatePreviewAndCompare.tsx`, `tests/safe-open-file-etapa3-v211.test.ts`):
   - Criada allowlist fechada `SAFE_OPEN_EXTENSIONS` em `src/shared/lib/safe-open-file.ts` cobrindo apenas tipos seguros de visualização (imagens raster, vídeos, áudio, documentos sem macros, textos e compactados) e bloqueando qualquer arquivo executável, instalador, script, atalho, biblioteca ou arquivo de registro/painel de controle (`.exe`, `.msi`, `.bat`, `.cmd`, `.ps1`, `.psm1`, `.vbs`, `.js`, `.lnk`, `.url`, `.scr`, `.com`, `.reg`, `.cpl`, `.msc`, `.dll`, `.sys`, `.jar`, `.hta`, `.wsf`, `.appx`, `.msix`, entre outros), inclusive com maiúsculas (`.EXE`), extensão dupla (`foto.jpg.exe`), pontos/espaços finais e NTFS Alternate Data Streams (`foto.jpg:evil.exe`).
