@@ -1,4 +1,4 @@
-import { app, Notification, protocol, screen, session, shell, type BrowserWindow } from 'electron';
+import { app, nativeImage, Notification, protocol, screen, session, shell, type BrowserWindow } from 'electron';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { APP_ID, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
@@ -36,6 +36,7 @@ import { QuarantineManager } from '@core/deep-clean/quarantine-manager';
 import { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
 import { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
 import { DuplicatesService } from '@core/duplicates/duplicates-service';
+import { DuplicateThumbnailService } from '@core/duplicates/thumbnail-service';
 import { GamingService } from '@core/gaming/gaming-service';
 import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
@@ -254,6 +255,25 @@ app.whenReady().then(() => {
   const windowsOfficialClean = new WindowsOfficialCleanupService(logger);
   const storageAnalyzer = new StorageAnalyzerService(logger);
   const duplicates = new DuplicatesService(logger, join(userData, 'quarantine'));
+  const duplicateThumbnails = new DuplicateThumbnailService(
+    (sessionId, filePath) => duplicates.isPathInSession(sessionId, filePath),
+    async (filePath, size) => {
+      try {
+        const thumb = await nativeImage.createThumbnailFromPath(filePath, { width: size, height: size });
+        const png = thumb.toPNG();
+        if (png.length > 0) return { png, kind: 'image' };
+      } catch {
+        // fallback para ícone do sistema
+      }
+      try {
+        const icon = await app.getFileIcon(filePath, { size: 'normal' });
+        const png = icon.toPNG();
+        return { png: png.length > 0 ? png : null, kind: 'icon' };
+      } catch {
+        return { png: null, kind: 'icon' };
+      }
+    }
+  );
   const gaming = new GamingService(db, registryReader, registryWriter, logger);
   const network = new NetworkService(logger);
   const tools = new ToolsService(logger);
@@ -409,6 +429,7 @@ app.whenReady().then(() => {
     windowsOfficialClean,
     storageAnalyzer,
     duplicates,
+    duplicateThumbnails,
     gaming,
     network,
     tools,

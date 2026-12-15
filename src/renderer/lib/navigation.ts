@@ -4,6 +4,7 @@ import {
   AppWindow,
   BatteryCharging,
   Clock,
+  Copy,
   Cpu,
   Gauge,
   Gamepad2,
@@ -43,6 +44,7 @@ export type RouteId =
   | 'drivers'
   | 'debloat'
   | 'cleanup'
+  | 'duplicates'
   | 'privacy'
   | 'power'
   | 'tools'
@@ -97,6 +99,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'drivers', label: 'Drivers', icon: Usb, available: true },
   { id: 'debloat', label: 'Debloat', icon: PackageX, available: true },
   { id: 'cleanup', label: 'Limpeza', icon: Trash2, available: true },
+  { id: 'duplicates', label: 'Arquivos duplicados', icon: Copy, available: true },
   { id: 'privacy', label: 'Privacidade', icon: Shield, available: true },
   { id: 'power', label: 'Energia', icon: BatteryCharging, available: true },
   { id: 'tools', label: 'Ferramentas', icon: Wrench, available: true },
@@ -129,7 +132,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     id: 'maintain',
     label: 'Limpar e manter',
-    itemIds: ['cleanup', 'debloat', 'apps', 'drivers', 'tools']
+    itemIds: ['cleanup', 'duplicates', 'debloat', 'apps', 'drivers', 'tools']
   }
 ];
 

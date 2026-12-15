@@ -42,6 +42,9 @@ const DriversPage = lazy(() =>
 const CleanupPage = lazy(() =>
   import('@renderer/pages/CleanupPage').then((m) => ({ default: m.CleanupPage }))
 );
+const DuplicatesPage = lazy(() =>
+  import('@renderer/pages/DuplicatesPage').then((m) => ({ default: m.DuplicatesPage }))
+);
 const PowerPage = lazy(() =>
   import('@renderer/pages/PowerPage').then((m) => ({ default: m.PowerPage }))
 );
@@ -155,6 +158,8 @@ export function App() {
         return <AppsPage debloatMode={true} />;
       case 'cleanup':
         return <CleanupPage />;
+      case 'duplicates':
+        return <DuplicatesPage />;
       case 'history':
         return <HistoryPage />;
       case 'diagnostics':

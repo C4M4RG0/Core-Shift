@@ -23,6 +23,8 @@ import {
   type TabItem
 } from '@renderer/components/ui';
 import { formatBytes, formatDurationSec } from '@renderer/lib/format';
+import { pluralPt } from '@shared/lib/plural-pt';
+import { useAppStore } from '@renderer/stores/useAppStore';
 
 const CAT_LABELS: Record<StorageFileCategory, string> = {
   videos: 'Vídeos',
@@ -45,6 +47,7 @@ const AGE_OPTIONS = [
 type SubView = 'dirs' | 'largest' | 'duplicates' | 'archives' | 'empty' | 'distribution';
 
 export function StorageAnalyzerTab() {
+  const openDuplicatesWithRoot = useAppStore((s) => s.openDuplicatesWithRoot);
   const [rootPath, setRootPath] = useState<string>('');
   const [olderThanDays, setOlderThanDays] = useState<number>(0);
   const [includeDuplicates, setIncludeDuplicates] = useState<boolean>(true);
@@ -301,39 +304,29 @@ export function StorageAnalyzerTab() {
               )}
 
               {subView === 'duplicates' && (
-                <div className="max-h-96 overflow-y-auto">
-                  {report.duplicateGroups.length === 0 ? (
-                    <EmptyState
-                      title="Nenhum grupo de duplicados encontrado"
-                      description="Nenhum arquivo idêntico foi detectado na raiz analisada."
-                    />
-                  ) : (
-                    <List ariaLabel="Grupos de arquivos duplicados">
-                      {report.duplicateGroups.map((g) => (
-                        <ListRow key={g.hash} className="flex-col items-stretch gap-1.5">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="font-semibold inline-flex items-center gap-1.5">
-                              <Copy className="w-3.5 h-3.5 text-[var(--warn)]" aria-hidden="true" />
-                              {g.files.length} cópias idênticas • {formatBytes(g.sizeBytes)} cada
-                            </span>
-                            <span className="text-[11px] mono-num text-[var(--warn)]">
-                              Desperdício potencial: {formatBytes(g.wastedBytes)}
-                            </span>
-                          </div>
-                          <div className="text-[11px] mono-num text-[var(--text-muted)]">
-                            SHA-256: {g.hash.slice(0, 24)}…
-                          </div>
-                          <div className="space-y-0.5 text-[11px] mono-num text-[var(--text-secondary)]">
-                            {g.files.map((f) => (
-                              <div key={f.path} className="truncate">
-                                • {f.relativePath}
-                              </div>
-                            ))}
-                          </div>
-                        </ListRow>
-                      ))}
-                    </List>
-                  )}
+                <div className="space-y-3 p-1">
+                  <div className="flex items-center justify-between flex-wrap gap-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-[12.5px]">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                        <Copy className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                        {report.duplicateGroups.length === 0
+                          ? 'Nenhum arquivo idêntico detectado nesta pasta'
+                          : `${pluralPt(report.duplicateGroups.length, 'grupo idêntico encontrado', 'grupos idênticos encontrados')} · ${formatBytes(report.duplicateWastedBytes)} recuperáveis`}
+                      </div>
+                      <div className="text-[12px] text-[var(--text-secondary)]">
+                        Use o módulo dedicado <strong>Arquivos duplicados</strong> para combinar critérios (nome, tipo,
+                        data de captura EXIF), visualizar miniaturas, comparar lado a lado e revisar com segurança.
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Copy className="w-3.5 h-3.5" />}
+                      onClick={() => openDuplicatesWithRoot(report.rootPath)}
+                    >
+                      Abrir em Arquivos duplicados
+                    </Button>
+                  </div>
                 </div>
               )}
 

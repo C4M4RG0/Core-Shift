@@ -67,7 +67,7 @@ describe('Etapa 3 — Navegação por intenção, hub Hardware e estrutura de ja
       {
         id: 'maintain',
         label: 'Limpar e manter',
-        items: ['cleanup', 'debloat', 'apps', 'drivers', 'tools']
+        items: ['cleanup', 'duplicates', 'debloat', 'apps', 'drivers', 'tools']
       }
     ]);
 

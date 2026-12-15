@@ -365,6 +365,24 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.duplicatesPage, schemas.duplicatesPageArgsSchema, (req) =>
     deps.duplicates.getPage(req)
   );
+  handle(IPC_INVOKE.duplicatesThumbnail, schemas.duplicatesThumbnailArgsSchema, ({ sessionId, filePath, size }) =>
+    deps.duplicateThumbnails.getThumbnail(sessionId, filePath, size)
+  );
+  handle(IPC_INVOKE.duplicatesOpenFile, schemas.duplicatesFileActionArgsSchema, async ({ sessionId, filePath }) => {
+    if (!deps.duplicates.isPathInSession(sessionId, filePath)) {
+      throw new Error('Arquivo fora do resultado da busca atual.');
+    }
+    const err = await shell.openPath(filePath);
+    if (err) throw new Error(err);
+    return { opened: true };
+  });
+  handle(IPC_INVOKE.duplicatesShowInFolder, schemas.duplicatesFileActionArgsSchema, ({ sessionId, filePath }) => {
+    if (!deps.duplicates.isPathInSession(sessionId, filePath)) {
+      throw new Error('Arquivo fora do resultado da busca atual.');
+    }
+    shell.showItemInFolder(filePath);
+    return { shown: true };
+  });
 
   // ==================== Gaming, Rede, Ferramentas, Benchmarks, WinGet e Drivers ====================
   handle(IPC_INVOKE.gamingStatus, schemas.emptyArgsSchema, () => deps.gaming.getStatus());

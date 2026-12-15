@@ -738,3 +738,18 @@ export const duplicatesPageArgsSchema = z
     search: z.string().max(200).optional()
   })
   .strict();
+
+export const duplicatesThumbnailArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
+    filePath: z.string().min(3).max(1024),
+    size: z.number().int().min(32).max(384).optional()
+  })
+  .strict();
+
+export const duplicatesFileActionArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
+    filePath: z.string().min(3).max(1024)
+  })
+  .strict();

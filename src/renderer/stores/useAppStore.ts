@@ -18,8 +18,11 @@ interface AppStoreState {
   detecting: boolean;
   simulationPlan: SimulationPlan | null;
   simulating: boolean;
+  pendingDuplicatesRoot: string | null;
 
   setRoute: (route: RouteId) => void;
+  openDuplicatesWithRoot: (root: string) => void;
+  consumePendingDuplicatesRoot: () => string | null;
   bootstrap: () => Promise<void>;
   refreshSystemInfo: () => Promise<void>;
   pushSample: (sample: MonitorSample) => void;
@@ -43,8 +46,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   detecting: false,
   simulationPlan: null,
   simulating: false,
+  pendingDuplicatesRoot: null,
 
   setRoute: (route) => set({ route }),
+  openDuplicatesWithRoot: (root) => set({ pendingDuplicatesRoot: root, route: 'duplicates' }),
+  consumePendingDuplicatesRoot: () => {
+    const cur = get().pendingDuplicatesRoot;
+    if (cur !== null) set({ pendingDuplicatesRoot: null });
+    return cur;
+  },
 
   bootstrap: async () => {
     const api = window.coreshift;

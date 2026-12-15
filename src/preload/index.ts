@@ -437,6 +437,12 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesStatus, sessionId ? { sessionId } : undefined)),
     getPage: (req: DuplicatePageRequest): Promise<DuplicatePageResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesPage, req)),
+    getThumbnail: (sessionId: string, filePath: string, size = 128): Promise<{ dataUrl: string | null; kind: 'image' | 'icon' | 'none' }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesThumbnail, { sessionId, filePath, size })),
+    openFile: (sessionId: string, filePath: string): Promise<{ opened: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesOpenFile, { sessionId, filePath })),
+    showInFolder: (sessionId: string, filePath: string): Promise<{ shown: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesShowInFolder, { sessionId, filePath })),
     onProgress: (handler: (progress: DuplicateScanProgress) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, progress: DuplicateScanProgress) => handler(progress);
       ipcRenderer.on(IPC_EVENTS.duplicatesProgress, listener);

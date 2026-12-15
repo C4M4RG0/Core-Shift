@@ -22,20 +22,20 @@ describe('v0.6.0 — Testes de integração, contratos IPC e verificação de re
     }
   });
 
-  it('mantém todas as 23 rotas válidas com IDs únicos e sidebar agrupada por intenção', () => {
-    expect(NAV_ITEMS).toHaveLength(23);
+  it('mantém todas as 24 rotas válidas com IDs únicos e sidebar agrupada por intenção', () => {
+    expect(NAV_ITEMS).toHaveLength(24);
     const ids = new Set(NAV_ITEMS.map((item) => item.id));
-    expect(ids.size).toBe(23);
+    expect(ids.size).toBe(24);
     expect(NAV_ITEMS.every((item) => item.available === true)).toBe(true);
 
-    // Visão geral + 3 grupos + rodapé (Restauração, Configurações) + 4 abas internas de Hardware cobrem exatamente as 23 rotas
+    // Visão geral + 3 grupos + rodapé (Restauração, Configurações) + 4 abas internas de Hardware cobrem exatamente as 24 rotas
     const coveredIds = [
       'overview',
       ...NAV_GROUPS.flatMap((g) => g.itemIds),
       ...NAV_FOOTER_IDS,
       ...HARDWARE_TAB_IDS
     ];
-    expect(coveredIds).toHaveLength(23);
+    expect(coveredIds).toHaveLength(24);
     expect(new Set(coveredIds)).toEqual(ids);
   });
 
