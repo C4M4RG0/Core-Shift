@@ -33,6 +33,12 @@ import type {
 } from '@shared/types/support-bundle';
 import type { SelfProfileReport } from '@shared/types/self-profile';
 import type {
+  DebloatRestoreQueueState,
+  DebloatSnapshotComparisonReport,
+  DebloatSnapshotRecord,
+  DebloatSnapshotSummary
+} from '@shared/types/debloat-backup';
+import type {
   CleanupCategoryId,
   CleanupExecuteReport,
   CleanupExecutionPlanPreview,
@@ -184,6 +190,28 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.backupExport, { id })),
     importJson: (): Promise<{ imported: boolean; snapshot: BackupSnapshotSummary | null }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.backupImport))
+  },
+  debloatSnapshots: {
+    list: (): Promise<DebloatSnapshotSummary[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatSnapshotsList)),
+    get: (id: string): Promise<DebloatSnapshotRecord | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatSnapshotsGet, { id })),
+    compare: (id: string): Promise<DebloatSnapshotComparisonReport> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatSnapshotsCompare, { id })),
+    restore: (args: {
+      snapshotId: string;
+      itemId?: string;
+      confirmed: true;
+      acceptMsStoreTerms?: boolean;
+    }): Promise<DebloatRestoreQueueState> => unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatSnapshotsRestore, args)),
+    getRestoreQueueState: (): Promise<DebloatRestoreQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatSnapshotsRestoreState)),
+    stopRestoreAfterCurrent: (): Promise<DebloatRestoreQueueState> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.debloatSnapshotsRestoreStop)),
+    onRestoreQueueChanged: (cb: (state: DebloatRestoreQueueState) => void): (() => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, state: DebloatRestoreQueueState) => cb(state);
+      ipcRenderer.on(IPC_EVENTS.debloatRestoreQueueChanged, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.debloatRestoreQueueChanged, listener);
+    }
   },
   logs: {
     list: (opts?: { limit?: number; level?: LogLevel }): Promise<LogEntry[]> =>

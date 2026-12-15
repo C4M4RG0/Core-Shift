@@ -70,3 +70,58 @@ export interface DebloatSnapshotSummary {
 export interface DebloatSnapshotRecord extends DebloatSnapshotSummary {
   payload: DebloatSnapshotPayload;
 }
+
+export type DebloatCompareItemStatus = 'removed' | 'present-again' | 'restored' | 'unknown';
+
+export interface DebloatSnapshotCompareItem {
+  itemId: string;
+  displayName: string;
+  scope: DebloatScope;
+  systemIdentifier: string;
+  restorationClass: DebloatRestorationClass;
+  restorationRecipe: DebloatRestorationRecipe;
+  restoredAt: number | null;
+  currentState: DebloatCompareItemStatus;
+  currentDetail: string;
+}
+
+export interface DebloatSnapshotComparisonReport {
+  snapshotId: string;
+  checkedAt: number;
+  integrityOk: boolean;
+  msstoreTermsAccepted: boolean;
+  items: DebloatSnapshotCompareItem[];
+}
+
+export type DebloatRestoreItemStatus =
+  | 'queued'
+  | 'restoring'
+  | 'restored'
+  | 'restored-reboot-required'
+  | 'already-present'
+  | 'manual-only'
+  | 'failed'
+  | 'not-started';
+
+export interface DebloatRestoreQueueItem {
+  itemId: string;
+  displayName: string;
+  scope: DebloatScope;
+  restorationClass: DebloatRestorationClass;
+  status: DebloatRestoreItemStatus;
+  message: string | null;
+  manualGuide: string | null;
+  rebootRequired: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface DebloatRestoreQueueState {
+  runId: string | null;
+  snapshotId: string | null;
+  running: boolean;
+  stopAfterCurrent: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+  items: DebloatRestoreQueueItem[];
+}

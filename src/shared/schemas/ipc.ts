@@ -668,3 +668,18 @@ export const driversCenterRemoveBackupArgsSchema = z
     confirmOriginal: z.boolean().optional()
   })
   .strict();
+
+export const debloatSnapshotIdArgsSchema = z
+  .object({
+    id: z.string().min(4).max(80).regex(/^debloat-snap-[A-Za-z0-9-]+$/)
+  })
+  .strict();
+
+export const debloatSnapshotRestoreArgsSchema = z
+  .object({
+    snapshotId: z.string().min(4).max(80).regex(/^debloat-snap-[A-Za-z0-9-]+$/),
+    itemId: z.string().min(3).max(260).optional(),
+    confirmed: z.literal(true),
+    acceptMsStoreTerms: z.boolean().optional()
+  })
+  .strict();

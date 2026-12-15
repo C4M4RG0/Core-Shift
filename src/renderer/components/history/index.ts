@@ -29,3 +29,4 @@ export {
   RegistryValueCell,
   formatRevertedDatePt
 } from './SnapshotValuePrimitives';
+export { DebloatSnapshotListSection } from './DebloatSnapshotListSection';

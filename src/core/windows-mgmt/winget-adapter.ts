@@ -50,7 +50,8 @@ export interface WinGetAdapter {
   installPackage(
     wingetId: string,
     source: EssentialPackageSource,
-    onProgress?: (pct: number | null) => void
+    onProgress?: (pct: number | null) => void,
+    options?: { acceptSourceAgreements?: boolean }
   ): Promise<WinGetInstallExecResult>;
   findInInstalledInventory?(patterns: readonly RegExp[]): Promise<WinGetInstallCheck>;
   listUpgrades?(): Promise<WinGetUpgradesListResult>;
@@ -443,7 +444,8 @@ export class SystemWinGetAdapter implements WinGetAdapter {
   async installPackage(
     wingetId: string,
     source: EssentialPackageSource,
-    onProgress?: (pct: number | null) => void
+    onProgress?: (pct: number | null) => void,
+    options?: { acceptSourceAgreements?: boolean }
   ): Promise<WinGetInstallExecResult> {
     if (!cachedWinGetExe) {
       await this.checkAvailability();
@@ -455,6 +457,9 @@ export class SystemWinGetAdapter implements WinGetAdapter {
 
     // Respeita o fluxo oficial do WinGet e do Windows (sem --ignore-security-hash, sem --force, sem shell)
     const args = ['install', '--id', wingetId, '--exact', '--source', source];
+    if (options?.acceptSourceAgreements) {
+      args.push('--accept-source-agreements', '--accept-package-agreements');
+    }
 
     return new Promise((resolve) => {
       const child = spawn(exe, args, {

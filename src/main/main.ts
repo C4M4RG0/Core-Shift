@@ -26,6 +26,10 @@ import { ServiceManager } from '@core/services/service-manager';
 import { StartupManager } from '@core/windows-mgmt/startup-manager';
 import { AppsManager } from '@core/windows-mgmt/apps-manager';
 import { DebloatSnapshotService } from '@core/windows-mgmt/debloat-snapshot-service';
+import {
+  createInventoryPresenceChecker,
+  DebloatRestoreService
+} from '@core/windows-mgmt/debloat-restore-service';
 import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import { DeepCleanSessionController } from '@core/deep-clean/session-controller';
 import { QuarantineManager } from '@core/deep-clean/quarantine-manager';
@@ -253,6 +257,15 @@ app.whenReady().then(() => {
   const tools = new ToolsService(logger);
   const benchmarks = new BenchmarkService(db, logger);
   const wingetLock = new WinGetQueueLock();
+  const debloatRestore = new DebloatRestoreService(
+    debloatSnapshots,
+    createInventoryPresenceChecker(apps),
+    logger,
+    undefined,
+    undefined,
+    undefined,
+    wingetLock
+  );
   const essentials = new EssentialsInstallerService(
     db,
     logger,
@@ -387,6 +400,8 @@ app.whenReady().then(() => {
     services,
     startup,
     apps,
+    debloatSnapshots,
+    debloatRestore,
     cleanup,
     deepClean,
     windowsOfficialClean,

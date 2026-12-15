@@ -23,6 +23,7 @@ export function registerIpcEventSubscriptions(deps: IpcDeps): void {
   };
 
   deps.apps.subscribeDebloatQueue((state) => send(IPC_EVENTS.debloatQueueChanged, state));
+  deps.debloatRestore.subscribeQueue((state) => send(IPC_EVENTS.debloatRestoreQueueChanged, state));
   deps.deepClean.subscribeProgress((session) => send(IPC_EVENTS.deepCleanScanProgress, session));
   deps.storageAnalyzer.subscribeProgress((report) => send(IPC_EVENTS.storageAnalysisProgress, report));
   deps.deepClean.subscribeExecProgress((report) => send(IPC_EVENTS.deepCleanExecProgress, report));

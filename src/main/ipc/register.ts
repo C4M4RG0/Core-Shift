@@ -237,6 +237,45 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     })
   );
 
+  handle(IPC_INVOKE.debloatSnapshotsList, schemas.emptyArgsSchema, () => deps.debloatSnapshots.listSnapshots(100));
+  handle(IPC_INVOKE.debloatSnapshotsGet, schemas.debloatSnapshotIdArgsSchema, ({ id }) =>
+    deps.debloatSnapshots.getSnapshot(id)
+  );
+  handle(IPC_INVOKE.debloatSnapshotsCompare, schemas.debloatSnapshotIdArgsSchema, ({ id }) =>
+    deps.debloatRestore.compareSnapshot(id)
+  );
+  handle(IPC_INVOKE.debloatSnapshotsRestoreState, schemas.emptyArgsSchema, () =>
+    deps.debloatRestore.getQueueState()
+  );
+  handle(IPC_INVOKE.debloatSnapshotsRestoreStop, schemas.emptyArgsSchema, () =>
+    deps.debloatRestore.stopAfterCurrent()
+  );
+  handle(IPC_INVOKE.debloatSnapshotsRestore, schemas.debloatSnapshotRestoreArgsSchema, (args) =>
+    deps.debloatRestore.startRestore(args, (finalState) => {
+      const restored = finalState.items.filter(
+        (i) => i.status === 'restored' || i.status === 'restored-reboot-required'
+      );
+      const failed = finalState.items.filter((i) => i.status === 'failed');
+      const already = finalState.items.filter((i) => i.status === 'already-present');
+      const skipped = finalState.items.filter((i) => i.status === 'not-started');
+      deps.db.recordOperation({
+        id: finalState.runId ?? `debloat-restore-${Date.now()}`,
+        ts: finalState.finishedAt ?? Date.now(),
+        kind: 'revert',
+        optimizationIds: restored.map((i) => `debloat-restore:${i.itemId}`),
+        summary: `Restauração do Debloat: ${formatCountSummaryPt(
+          [
+            { count: restored.length, singular: 'restaurado', plural: 'restaurados' },
+            { count: already.length, singular: 'já presente', plural: 'já presentes' },
+            { count: failed.length, singular: 'falha', plural: 'falhas' },
+            { count: skipped.length, singular: 'não iniciado', plural: 'não iniciados' }
+          ],
+          'nenhum item processado'
+        )}.`
+      });
+    })
+  );
+
   handle(IPC_INVOKE.cleanupScan, schemas.emptyArgsSchema, () => deps.cleanup.scan());
   handle(IPC_INVOKE.cleanupPreparePlan, schemas.cleanupPreparePlanArgsSchema, (a) => deps.cleanup.preparePlan(a));
   handle(IPC_INVOKE.cleanupExecute, schemas.cleanupExecuteArgsSchema, (a) =>

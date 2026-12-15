@@ -21,6 +21,8 @@ import type { ProcessManager } from '@core/processes/process-manager';
 import type { ServiceManager } from '@core/services/service-manager';
 import type { StartupManager } from '@core/windows-mgmt/startup-manager';
 import type { AppsManager } from '@core/windows-mgmt/apps-manager';
+import type { DebloatSnapshotService } from '@core/windows-mgmt/debloat-snapshot-service';
+import type { DebloatRestoreService } from '@core/windows-mgmt/debloat-restore-service';
 import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import type { DeepCleanSessionController } from '@core/deep-clean/session-controller';
 import type { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
@@ -59,6 +61,8 @@ export interface IpcDeps {
   services: ServiceManager;
   startup: StartupManager;
   apps: AppsManager;
+  debloatSnapshots: DebloatSnapshotService;
+  debloatRestore: DebloatRestoreService;
   cleanup: CleanupManager;
   deepClean: DeepCleanSessionController;
   windowsOfficialClean: WindowsOfficialCleanupService;
