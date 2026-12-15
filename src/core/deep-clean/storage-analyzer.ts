@@ -1,8 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { findContentDuplicateGroups } from '@core/duplicates/content-hasher';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   StorageAnalysisReport,
@@ -15,7 +14,6 @@ import type {
 import { defaultEnumeratorFs, type EnumeratorFsAdapter } from './enumerator';
 import { stripExtendedPrefix, toExtendedWindowsPath } from './path-expander';
 
-const PREHASH_CHUNK_BYTES = 4096;
 const MIN_DUPLICATE_BYTES = 1024; // ignora arquivos < 1 KB para duplicados
 const MAX_LARGEST_FILES = 100;
 const MAX_ARCHIVES_LIST = 100;
@@ -94,53 +92,6 @@ const EXT_CATEGORY_MAP: Record<string, StorageFileCategory> = {
 
 export function classifyExtension(ext: string): StorageFileCategory {
   return EXT_CATEGORY_MAP[ext.toLowerCase()] ?? 'other';
-}
-
-async function computePartialHash(filePath: string, sizeBytes: number): Promise<string> {
-  const fh = await open(toExtendedWindowsPath(filePath), 'r');
-  try {
-    const hash = createHash('sha256');
-    const headLen = Math.min(PREHASH_CHUNK_BYTES, sizeBytes);
-    const headBuf = Buffer.alloc(headLen);
-    const { bytesRead } = await fh.read(headBuf, 0, headLen, 0);
-    hash.update(headBuf.subarray(0, bytesRead));
-
-    if (sizeBytes > PREHASH_CHUNK_BYTES * 2) {
-      const tailBuf = Buffer.alloc(PREHASH_CHUNK_BYTES);
-      const tailRes = await fh.read(tailBuf, 0, PREHASH_CHUNK_BYTES, sizeBytes - PREHASH_CHUNK_BYTES);
-      hash.update(tailBuf.subarray(0, tailRes.bytesRead));
-    }
-    return hash.digest('hex');
-  } finally {
-    await fh.close();
-  }
-}
-
-function computeFullHash(filePath: string, signal: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash('sha256');
-    const stream = createReadStream(toExtendedWindowsPath(filePath), { highWaterMark: 128 * 1024 });
-
-    const onAbort = () => {
-      stream.destroy(new Error('ABORTED'));
-    };
-    if (signal.aborted) {
-      stream.destroy(new Error('ABORTED'));
-      reject(new Error('ABORTED'));
-      return;
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('error', (err) => {
-      signal.removeEventListener('abort', onAbort);
-      reject(err);
-    });
-    stream.on('end', () => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(hash.digest('hex'));
-    });
-  });
 }
 
 export interface StorageAnalysisOptions {
@@ -480,57 +431,26 @@ export class StorageAnalyzerService {
         }
       }
 
-      // Estágios 2 e 3 do pipeline de duplicados (pré-hash 4 KB -> hash SHA-256 completo)
+      // Estágios 2 e 3 do pipeline de duplicados reutilizando o motor de src/core/duplicates/content-hasher.ts
       if (includeDuplicates && !signal.aborted) {
         report.phase = 'hashing-duplicates';
         this.emit(report);
 
-        const groups: StorageDuplicateGroup[] = [];
-        for (const [sizeBytes, sameSizeFiles] of bySizeForDup.entries()) {
-          if (signal.aborted || groups.length >= MAX_DUPLICATE_GROUPS) break;
-          if (sameSizeFiles.length < 2) continue;
-
-          // Estágio 2: pré-hash parcial (4 KB início + 4 KB fim)
-          const byPreHash = new Map<string, StorageAnalyzedFile[]>();
-          for (const f of sameSizeFiles) {
-            if (signal.aborted) break;
-            try {
-              const pre = await computePartialHash(f.path, sizeBytes);
-              const list = byPreHash.get(pre);
-              if (list) list.push(f);
-              else byPreHash.set(pre, [f]);
-            } catch {
-              report.inaccessibleCount += 1;
-            }
-          }
-
-          // Estágio 3: hash completo SHA-256 apenas para sobreviventes do pré-hash
-          for (const preSurvivors of byPreHash.values()) {
-            if (signal.aborted || preSurvivors.length < 2) continue;
-            const byFullHash = new Map<string, StorageAnalyzedFile[]>();
-            for (const f of preSurvivors) {
-              if (signal.aborted) break;
-              try {
-                const full = await computeFullHash(f.path, signal);
-                const list = byFullHash.get(full);
-                if (list) list.push(f);
-                else byFullHash.set(full, [f]);
-              } catch {
-                if (!signal.aborted) report.inaccessibleCount += 1;
-              }
-            }
-
-            for (const [hash, dupFiles] of byFullHash.entries()) {
-              if (dupFiles.length < 2) continue;
-              const wastedBytes = sizeBytes * (dupFiles.length - 1);
-              groups.push({ hash, sizeBytes, wastedBytes, files: dupFiles });
-              report.duplicateWastedBytes += wastedBytes;
-            }
-          }
+        const flatCandidates: StorageAnalyzedFile[] = [];
+        for (const sameSizeFiles of bySizeForDup.values()) {
+          if (sameSizeFiles.length >= 2) flatCandidates.push(...sameSizeFiles);
         }
 
-        groups.sort((a, b) => b.wastedBytes - a.wastedBytes);
-        report.duplicateGroups = groups.slice(0, MAX_DUPLICATE_GROUPS);
+        const groups = await findContentDuplicateGroups(flatCandidates, {
+          signal,
+          maxGroups: MAX_DUPLICATE_GROUPS,
+          onInaccessible: () => {
+            report.inaccessibleCount += 1;
+          }
+        });
+
+        report.duplicateWastedBytes = groups.reduce((acc, g) => acc + g.wastedBytes, 0);
+        report.duplicateGroups = groups as StorageDuplicateGroup[];
       }
 
       allLargest.sort((a, b) => b.sizeBytes - a.sizeBytes);

@@ -352,6 +352,20 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     exportStorageAnalysisDialog(deps, analysisId)
   );
 
+  handle(IPC_INVOKE.duplicatesPickFolder, schemas.emptyArgsSchema, () => pickStorageRootDialog(deps));
+  handle(IPC_INVOKE.duplicatesStart, schemas.duplicatesStartArgsSchema, (config) =>
+    deps.duplicates.startScan(config)
+  );
+  handle(IPC_INVOKE.duplicatesCancel, schemas.duplicatesSessionArgsSchema, (args) => ({
+    cancelled: deps.duplicates.cancelScan(args?.sessionId)
+  }));
+  handle(IPC_INVOKE.duplicatesStatus, schemas.duplicatesSessionArgsSchema, (args) =>
+    deps.duplicates.getStatus(args?.sessionId)
+  );
+  handle(IPC_INVOKE.duplicatesPage, schemas.duplicatesPageArgsSchema, (req) =>
+    deps.duplicates.getPage(req)
+  );
+
   // ==================== Gaming, Rede, Ferramentas, Benchmarks, WinGet e Drivers ====================
   handle(IPC_INVOKE.gamingStatus, schemas.emptyArgsSchema, () => deps.gaming.getStatus());
   handle(IPC_INVOKE.gamingSetPowerPlan, schemas.gamingSetPowerPlanArgsSchema, ({ guid }) => deps.gaming.setPowerPlan(guid));

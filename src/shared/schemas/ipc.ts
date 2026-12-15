@@ -683,3 +683,58 @@ export const debloatSnapshotRestoreArgsSchema = z
     acceptMsStoreTerms: z.boolean().optional()
   })
   .strict();
+
+const duplicateFileGroupSchema = z.enum(['images', 'videos', 'audio', 'documents', 'archives']);
+
+export const duplicatesStartArgsSchema = z
+  .object({
+    roots: z.array(z.string().min(2).max(500)).min(1).max(32),
+    excludedDirs: z.array(z.string().min(2).max(500)).max(64).optional(),
+    confirmSystemRoot: z.boolean().optional(),
+    criteria: z
+      .object({
+        nameMode: z.enum(['off', 'exact', 'case-insensitive', 'ignore-copy-suffix']),
+        ignoreExtension: z.boolean(),
+        typeMode: z.enum(['off', 'same-extension']),
+        useExtensionEquivalences: z.boolean(),
+        dateSource: z.enum(['modified', 'created', 'exif-captured']),
+        dateTolerance: z.enum(['ignore', 'exact', 'same-hour', 'same-day', 'within-hours', 'within-days']),
+        dateToleranceValue: z.number().int().min(1).max(3650).optional(),
+        sameSize: z.boolean(),
+        sameContent: z.boolean()
+      })
+      .strict(),
+    filters: z
+      .object({
+        fileGroups: z.array(duplicateFileGroupSchema).max(5).optional(),
+        customExtensions: z.array(z.string().min(1).max(24)).max(50).optional(),
+        minSizeBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+        maxSizeBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+        dateFromMs: z.number().finite().optional(),
+        dateToMs: z.number().finite().optional(),
+        includeHiddenOrSystem: z.boolean()
+      })
+      .strict()
+  })
+  .strict();
+
+export const duplicatesSessionArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/).optional()
+  })
+  .strict()
+  .optional();
+
+export const duplicatesPageArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
+    page: z.number().int().min(1).max(10000),
+    pageSize: z.number().int().min(1).max(100),
+    sortBy: z.enum(['reclaimable', 'count', 'name', 'date']).optional(),
+    sortDir: z.enum(['asc', 'desc']).optional(),
+    contentFilter: z.enum(['all', 'identical', 'different', 'partial']).optional(),
+    extensionGroup: z.enum(['all', 'images', 'videos', 'audio', 'documents', 'archives', 'other']).optional(),
+    folderFilter: z.string().max(300).optional(),
+    search: z.string().max(200).optional()
+  })
+  .strict();

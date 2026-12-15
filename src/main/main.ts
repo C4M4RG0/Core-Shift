@@ -35,6 +35,7 @@ import { DeepCleanSessionController } from '@core/deep-clean/session-controller'
 import { QuarantineManager } from '@core/deep-clean/quarantine-manager';
 import { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
 import { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
+import { DuplicatesService } from '@core/duplicates/duplicates-service';
 import { GamingService } from '@core/gaming/gaming-service';
 import { NetworkService } from '@core/network/network-service';
 import { ToolsService } from '@core/tools/tools-service';
@@ -252,6 +253,7 @@ app.whenReady().then(() => {
   const deepClean = new DeepCleanSessionController(logger, undefined, undefined, undefined, quarantineManager);
   const windowsOfficialClean = new WindowsOfficialCleanupService(logger);
   const storageAnalyzer = new StorageAnalyzerService(logger);
+  const duplicates = new DuplicatesService(logger, join(userData, 'quarantine'));
   const gaming = new GamingService(db, registryReader, registryWriter, logger);
   const network = new NetworkService(logger);
   const tools = new ToolsService(logger);
@@ -406,6 +408,7 @@ app.whenReady().then(() => {
     deepClean,
     windowsOfficialClean,
     storageAnalyzer,
+    duplicates,
     gaming,
     network,
     tools,

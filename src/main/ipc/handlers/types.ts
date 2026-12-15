@@ -27,6 +27,7 @@ import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import type { DeepCleanSessionController } from '@core/deep-clean/session-controller';
 import type { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
 import type { StorageAnalyzerService } from '@core/deep-clean/storage-analyzer';
+import type { DuplicatesService } from '@core/duplicates/duplicates-service';
 import type { GamingService } from '@core/gaming/gaming-service';
 import type { NetworkService } from '@core/network/network-service';
 import type { ToolsService } from '@core/tools/tools-service';
@@ -67,6 +68,7 @@ export interface IpcDeps {
   deepClean: DeepCleanSessionController;
   windowsOfficialClean: WindowsOfficialCleanupService;
   storageAnalyzer: StorageAnalyzerService;
+  duplicates: DuplicatesService;
   gaming: GamingService;
   network: NetworkService;
   tools: ToolsService;

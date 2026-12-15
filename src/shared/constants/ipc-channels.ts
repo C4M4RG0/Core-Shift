@@ -97,6 +97,11 @@ export const IPC_INVOKE = {
   storageAnalysisCancel: 'storage-analysis:cancel',
   storageAnalysisStatus: 'storage-analysis:status',
   storageAnalysisExport: 'storage-analysis:export',
+  duplicatesPickFolder: 'duplicates:pick-folder',
+  duplicatesStart: 'duplicates:start',
+  duplicatesCancel: 'duplicates:cancel',
+  duplicatesStatus: 'duplicates:status',
+  duplicatesPage: 'duplicates:page',
   gamingStatus: 'gaming:status',
   gamingSetPowerPlan: 'gaming:set-power-plan',
   gamingRestorePowerPlan: 'gaming:restore-power-plan',
@@ -160,7 +165,8 @@ export const IPC_EVENTS = {
   debloatRestoreQueueChanged: 'debloat-snapshots:restore-queue-changed',
   deepCleanScanProgress: 'deep-clean:scan-progress',
   deepCleanExecProgress: 'deep-clean:exec-progress',
-  storageAnalysisProgress: 'storage-analysis:progress'
+  storageAnalysisProgress: 'storage-analysis:progress',
+  duplicatesProgress: 'duplicates:progress'
 } as const;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE)[keyof typeof IPC_INVOKE];

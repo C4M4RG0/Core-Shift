@@ -89,6 +89,12 @@ import type {
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 import type {
+  DuplicatePageRequest,
+  DuplicatePageResult,
+  DuplicateScanConfig,
+  DuplicateScanProgress
+} from '@shared/types/duplicates';
+import type {
   DeepCleanEligibleIdsRequest,
   DeepCleanEligibleIdsResult,
   DeepCleanExecutionPlan,
@@ -419,6 +425,22 @@ const api = {
       const listener = (_event: IpcRendererEvent, report: DeepCleanExecutionReport) => handler(report);
       ipcRenderer.on(IPC_EVENTS.deepCleanExecProgress, listener);
       return () => ipcRenderer.removeListener(IPC_EVENTS.deepCleanExecProgress, listener);
+    }
+  },
+  duplicates: {
+    pickFolder: (): Promise<{ path: string | null }> => unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesPickFolder)),
+    start: (config: DuplicateScanConfig): Promise<DuplicateScanProgress> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesStart, config)),
+    cancel: (sessionId?: string): Promise<{ cancelled: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesCancel, sessionId ? { sessionId } : undefined)),
+    status: (sessionId?: string): Promise<DuplicateScanProgress | null> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesStatus, sessionId ? { sessionId } : undefined)),
+    getPage: (req: DuplicatePageRequest): Promise<DuplicatePageResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesPage, req)),
+    onProgress: (handler: (progress: DuplicateScanProgress) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, progress: DuplicateScanProgress) => handler(progress);
+      ipcRenderer.on(IPC_EVENTS.duplicatesProgress, listener);
+      return () => ipcRenderer.removeListener(IPC_EVENTS.duplicatesProgress, listener);
     }
   },
   gaming: {
