@@ -3,6 +3,19 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.1.1] - 2026-12-15
+
+### Corrigido
+- **Etapa 1 — Pasta escolhida no diálogo de "Arquivos duplicados" salva corretamente nas origens e exclusões** (`src/shared/types/dialogs.ts`, `src/shared/lib/duplicate-folders.ts`, `src/main/ipc/handlers/dialogs.ts`, `src/main/ipc/register.ts`, `src/shared/{constants/ipc-channels,schemas/ipc}.ts`, `src/preload/index.ts`, `src/renderer/pages/DuplicatesPage.tsx`, `src/renderer/components/duplicates/DuplicateConfigPanel.tsx`, `tests/duplicates-folder-dialog-etapa1-v211.test.ts`):
+  - Criado diálogo próprio `pickDuplicatesFolderDialog` com título *"Selecionar pasta para procurar arquivos duplicados"*, `properties: ['openDirectory', 'multiSelections']` e retorno `{ selected: boolean; paths: string[] }`.
+  - Unificados os tipos de retorno dos diálogos nativos em `src/shared/types/dialogs.ts` (`PickDuplicatesFolderResult`, `PickStorageRootResult`, `SaveFileDialogResult`, `CheckFoldersResult`), importados no processo principal, preload e renderer com teste de igualdade exata de tipos (`AssertEqual`).
+  - Atualizados `handleAddRoot` e `handleAddExcluded` para ignorar pastas repetidas (case-insensitive e sem barra final) e avisar sem duplicar quando uma pasta está contida dentro de outra ou contém uma origem já adicionada.
+  - Garantida a convivência entre a configuração salva em `localStorage` e a pasta recebida pelo atalho *Abrir em Arquivos duplicados* da Análise de armazenamento; pastas salvas que não existem mais são verificadas via `duplicates:check-folders`, marcadas como **Pasta não encontrada** e ignoradas ao iniciar a busca; botão **Iniciar busca** desabilitado exibe o motivo **Adicione pelo menos uma pasta**.
+  - Adicionada suíte `tests/duplicates-folder-dialog-etapa1-v211.test.ts` (**325 testes em 78 suítes**).
+
+### Registro de incidente (Release v2.1.0)
+- Na revisão da release `v2.1.0`, identificou-se que o `.exe` publicado (`fbf2b0f6…c7f4`) veio do build local em vez do artefato gerado pelo workflow do CI (`e7d2a71f…8607`, run `49619332797`, que consta no `SHA256SUMS.txt` com atestado). A partir da `v2.1.1`, reforça-se o processo de nunca substituir assets de release manualmente: os assets publicados devem vir exclusivamente do workflow de release do GitHub Actions.
+
 ## [2.1.0] - 2026-12-15
 
 ### Adicionado

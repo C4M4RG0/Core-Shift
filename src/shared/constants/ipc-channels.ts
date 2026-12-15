@@ -98,6 +98,7 @@ export const IPC_INVOKE = {
   storageAnalysisStatus: 'storage-analysis:status',
   storageAnalysisExport: 'storage-analysis:export',
   duplicatesPickFolder: 'duplicates:pick-folder',
+  duplicatesCheckFolders: 'duplicates:check-folders',
   duplicatesStart: 'duplicates:start',
   duplicatesCancel: 'duplicates:cancel',
   duplicatesStatus: 'duplicates:status',

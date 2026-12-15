@@ -1,5 +1,6 @@
 import { app, shell } from 'electron';
-import { dirname } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
 import {
   formatApplySummaryPt,
@@ -23,6 +24,7 @@ import {
   exportSupportBundleDialog,
   importBackupDialog,
   importWinapp2Dialog,
+  pickDuplicatesFolderDialog,
   pickStorageRootDialog,
   previewReliabilityExport,
   saveReliabilityExportDialog
@@ -352,7 +354,24 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     exportStorageAnalysisDialog(deps, analysisId)
   );
 
-  handle(IPC_INVOKE.duplicatesPickFolder, schemas.emptyArgsSchema, () => pickStorageRootDialog(deps));
+  handle(IPC_INVOKE.duplicatesPickFolder, schemas.emptyArgsSchema, () => pickDuplicatesFolderDialog(deps));
+  handle(IPC_INVOKE.duplicatesCheckFolders, schemas.duplicatesCheckFoldersArgsSchema, ({ paths }) => {
+    const existing: string[] = [];
+    const missing: string[] = [];
+    for (const raw of paths) {
+      try {
+        const resolved = resolve(raw);
+        if (existsSync(resolved) && statSync(resolved).isDirectory()) {
+          existing.push(raw);
+        } else {
+          missing.push(raw);
+        }
+      } catch {
+        missing.push(raw);
+      }
+    }
+    return { existing, missing };
+  });
   handle(IPC_INVOKE.duplicatesStart, schemas.duplicatesStartArgsSchema, (config) =>
     deps.duplicates.startScan(config)
   );

@@ -16,6 +16,11 @@ import {
   enforceKeepOnePerGroup,
   type DuplicateSelectionRule
 } from '@shared/lib/duplicate-selection';
+import {
+  mergeDuplicateExcluded,
+  mergeDuplicateRoots,
+  normalizeFolderKey
+} from '@shared/lib/duplicate-folders';
 import { pluralPt } from '@shared/lib/plural-pt';
 import {
   Button,
@@ -116,7 +121,14 @@ const AUTO_SELECT_OPTIONS = [
 
 export function DuplicatesPage() {
   const consumePendingDuplicatesRoot = useAppStore((s) => s.consumePendingDuplicatesRoot);
-  const [config, setConfig] = useState<DuplicateScanConfig>(() => loadSavedConfig());
+  const [config, setConfig] = useState<DuplicateScanConfig>(() => {
+    const saved = loadSavedConfig();
+    const incoming = consumePendingDuplicatesRoot();
+    if (!incoming) return saved;
+    const merged = mergeDuplicateRoots(saved.roots, [incoming]);
+    return { ...saved, roots: merged.roots };
+  });
+  const [missingRoots, setMissingRoots] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<DuplicateScanProgress | null>(null);
   const [pageData, setPageData] = useState<DuplicatePageResult | null>(null);
   const [page, setPage] = useState(1);
@@ -139,12 +151,32 @@ export function DuplicatesPage() {
   useEffect(() => {
     const incoming = consumePendingDuplicatesRoot();
     if (incoming) {
-      setConfig((prev) => ({
-        ...prev,
-        roots: prev.roots.includes(incoming) ? prev.roots : [incoming, ...prev.roots]
-      }));
+      setConfig((prev) => {
+        const merged = mergeDuplicateRoots(prev.roots, [incoming]);
+        return { ...prev, roots: merged.roots };
+      });
     }
   }, [consumePendingDuplicatesRoot]);
+
+  useEffect(() => {
+    const api = window.coreshift.duplicates;
+    if (!api?.checkFolders || config.roots.length === 0) {
+      setMissingRoots(new Set());
+      return;
+    }
+    let cancelled = false;
+    void api
+      .checkFolders(config.roots)
+      .then((res) => {
+        if (!cancelled) {
+          setMissingRoots(new Set(res.missing.map(normalizeFolderKey)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [config.roots]);
 
   useEffect(() => {
     try {
@@ -211,10 +243,17 @@ export function DuplicatesPage() {
   );
 
   const handleAddRoot = async () => {
+    setError(null);
+    setNotice(null);
     try {
       const picked = await window.coreshift.duplicates.pickFolder();
-      if (picked.path && !config.roots.includes(picked.path)) {
-        setConfig((prev) => ({ ...prev, roots: [...prev.roots, picked.path!] }));
+      if (!picked.selected || picked.paths.length === 0) return;
+      const merged = mergeDuplicateRoots(config.roots, picked.paths);
+      if (merged.added.length > 0) {
+        setConfig((prev) => ({ ...prev, roots: merged.roots }));
+      }
+      if (merged.warnings.length > 0) {
+        setNotice(merged.warnings.join(' '));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -222,15 +261,17 @@ export function DuplicatesPage() {
   };
 
   const handleAddExcluded = async () => {
+    setError(null);
+    setNotice(null);
     try {
       const picked = await window.coreshift.duplicates.pickFolder();
-      if (picked.path) {
-        setConfig((prev) => ({
-          ...prev,
-          excludedDirs: (prev.excludedDirs ?? []).includes(picked.path!)
-            ? prev.excludedDirs
-            : [...(prev.excludedDirs ?? []), picked.path!]
-        }));
+      if (!picked.selected || picked.paths.length === 0) return;
+      const merged = mergeDuplicateExcluded(config.excludedDirs ?? [], picked.paths);
+      if (merged.added.length > 0) {
+        setConfig((prev) => ({ ...prev, excludedDirs: merged.excluded }));
+      }
+      if (merged.warnings.length > 0) {
+        setNotice(merged.warnings.join(' '));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -240,11 +281,16 @@ export function DuplicatesPage() {
   const handleStart = async () => {
     setError(null);
     setNotice(null);
+    const validRoots = config.roots.filter((r) => !missingRoots.has(normalizeFolderKey(r)));
+    if (validRoots.length === 0) {
+      setError('Adicione pelo menos uma pasta válida antes de iniciar a busca.');
+      return;
+    }
     setSelectedIds(new Set());
     setPreviewFile(null);
     setCompareFiles(null);
     try {
-      const st = await window.coreshift.duplicates.start(config);
+      const st = await window.coreshift.duplicates.start({ ...config, roots: validRoots });
       setProgress(st);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -377,6 +423,7 @@ export function DuplicatesPage() {
       <DuplicateConfigPanel
         config={config}
         running={running}
+        missingRoots={missingRoots}
         onChange={setConfig}
         onAddRoot={() => void handleAddRoot()}
         onRemoveRoot={(r) => setConfig((prev) => ({ ...prev, roots: prev.roots.filter((x) => x !== r) }))}

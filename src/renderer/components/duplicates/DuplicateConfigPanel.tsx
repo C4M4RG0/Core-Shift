@@ -8,6 +8,7 @@ import type {
   DuplicateTypeMode
 } from '@shared/types/duplicates';
 import { buildReadableDuplicateSummary } from '@shared/lib/duplicate-selection';
+import { normalizeFolderKey } from '@shared/lib/duplicate-folders';
 import {
   Button,
   Checkbox,
@@ -56,6 +57,7 @@ const DATE_TOLERANCE_OPTIONS = [
 export function DuplicateConfigPanel({
   config,
   running,
+  missingRoots,
   onChange,
   onAddRoot,
   onRemoveRoot,
@@ -66,6 +68,7 @@ export function DuplicateConfigPanel({
 }: {
   config: DuplicateScanConfig;
   running: boolean;
+  missingRoots?: ReadonlySet<string>;
   onChange: (next: DuplicateScanConfig) => void;
   onAddRoot: () => void;
   onRemoveRoot: (path: string) => void;
@@ -87,8 +90,9 @@ export function DuplicateConfigPanel({
     });
   };
 
-  const summary = buildReadableDuplicateSummary(config);
-  const canStart = config.roots.length > 0 && !running;
+  const validRoots = config.roots.filter((r) => !missingRoots?.has(normalizeFolderKey(r)));
+  const summary = buildReadableDuplicateSummary({ ...config, roots: validRoots });
+  const canStart = validRoots.length > 0 && !running;
 
   return (
     <Panel
@@ -111,25 +115,35 @@ export function DuplicateConfigPanel({
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
-              {config.roots.map((r) => (
-                <span
-                  key={r}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11.5px] mono-num text-[var(--text-primary)]"
-                >
-                  <span className="truncate max-w-[260px]" title={r}>
-                    {r}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Remover pasta ${r}`}
-                    className="h-5 w-5 p-0"
-                    onClick={() => onRemoveRoot(r)}
+              {config.roots.map((r) => {
+                const isMissing = Boolean(missingRoots?.has(normalizeFolderKey(r)));
+                return (
+                  <span
+                    key={r}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] border text-[11.5px] ${
+                      isMissing
+                        ? 'bg-[var(--risk-experimental-bg)] border-[var(--danger)] text-[var(--risk-experimental)]'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                    }`}
                   >
-                    <X className="w-3 h-3" />
-                  </Button>
-                </span>
-              ))}
+                    <span className="truncate max-w-[260px] mono-num" title={r}>
+                      {r}
+                    </span>
+                    {isMissing && (
+                      <span className="text-[11px] font-medium shrink-0">Pasta não encontrada</span>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Remover pasta ${r}`}
+                      className="h-5 w-5 p-0"
+                      onClick={() => onRemoveRoot(r)}
+                    >
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>
@@ -286,15 +300,21 @@ export function DuplicateConfigPanel({
               Cancelar busca
             </Button>
           ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!canStart}
-              icon={<Play className="w-3.5 h-3.5" />}
-              onClick={onStart}
-            >
-              Iniciar busca
-            </Button>
+            <div className="flex items-center gap-2">
+              {!canStart && (
+                <span className="text-[11.5px] text-[var(--text-muted)]">Adicione pelo menos uma pasta</span>
+              )}
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!canStart}
+                title={!canStart ? 'Adicione pelo menos uma pasta' : undefined}
+                icon={<Play className="w-3.5 h-3.5" />}
+                onClick={onStart}
+              >
+                Iniciar busca
+              </Button>
+            </div>
           )}
         </div>
       </div>

@@ -2,6 +2,11 @@ import { app, dialog } from 'electron';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { formatReliabilityExport } from '@core/diagnostics/reliability';
+import type {
+  PickDuplicatesFolderResult,
+  PickStorageRootResult,
+  SaveFileDialogResult
+} from '@shared/types/dialogs';
 import type { ReliabilityExportOptions, ReliabilityQuery } from '@shared/types/reliability';
 import type { SupportBundleOptions } from '@shared/types/support-bundle';
 import type { IpcDeps } from './types';
@@ -132,7 +137,7 @@ export async function importWinapp2Dialog(deps: IpcDeps) {
   return { imported: true, status };
 }
 
-export async function pickStorageRootDialog(deps: IpcDeps) {
+export async function pickStorageRootDialog(deps: IpcDeps): Promise<PickStorageRootResult> {
   const res = await showOpen(deps, {
     title: 'Selecionar pasta ou volume para Análise de Armazenamento — CoreShift',
     properties: ['openDirectory']
@@ -141,7 +146,24 @@ export async function pickStorageRootDialog(deps: IpcDeps) {
   return { selected: true, rootPath: res.filePaths[0] };
 }
 
-export async function exportStorageAnalysisDialog(deps: IpcDeps, analysisId: string) {
+export type OpenDialogFn = (opts: Electron.OpenDialogOptions) => Promise<Electron.OpenDialogReturnValue>;
+
+export async function pickDuplicatesFolderDialog(
+  deps: IpcDeps,
+  openDialogFn?: OpenDialogFn
+): Promise<PickDuplicatesFolderResult> {
+  const opts: Electron.OpenDialogOptions = {
+    title: 'Selecionar pasta para procurar arquivos duplicados',
+    properties: ['openDirectory', 'multiSelections']
+  };
+  const res = openDialogFn ? await openDialogFn(opts) : await showOpen(deps, opts);
+  if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+    return { selected: false, paths: [] };
+  }
+  return { selected: true, paths: res.filePaths };
+}
+
+export async function exportStorageAnalysisDialog(deps: IpcDeps, analysisId: string): Promise<SaveFileDialogResult> {
   const { json } = deps.storageAnalyzer.formatSanitizedExport(analysisId);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const res = await showSave(deps, {

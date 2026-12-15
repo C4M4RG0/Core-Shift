@@ -89,6 +89,12 @@ import type {
 import type { WindowsSettingsUri } from '@shared/constants/app';
 import type { CpuDetails, MemoryDetails, MonitorSample, SystemInfo } from '@shared/types/system';
 import type {
+  CheckFoldersResult,
+  PickDuplicatesFolderResult,
+  PickStorageRootResult,
+  SaveFileDialogResult
+} from '@shared/types/dialogs';
+import type {
   DuplicatePageRequest,
   DuplicatePageResult,
   DuplicateRemovalBatchRecord,
@@ -407,7 +413,7 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExternalImport)),
     toggleExternalCatalog: (enabled: boolean): Promise<ExternalCatalogStatus> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanExternalToggle, { enabled })),
-    pickStorageRoot: (): Promise<{ selected: boolean; rootPath: string | null }> =>
+    pickStorageRoot: (): Promise<PickStorageRootResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisPickRoot)),
     startStorageAnalysis: (opts: {
       rootPath: string;
@@ -419,7 +425,7 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisCancel, { analysisId })),
     getStorageAnalysisStatus: (analysisId: string): Promise<StorageAnalysisReport | null> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisStatus, { analysisId })),
-    exportStorageAnalysis: (analysisId: string): Promise<{ saved: boolean; path: string | null }> =>
+    exportStorageAnalysis: (analysisId: string): Promise<SaveFileDialogResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.storageAnalysisExport, { analysisId })),
     onStorageAnalysisProgress: (handler: (report: StorageAnalysisReport) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, report: StorageAnalysisReport) => handler(report);
@@ -433,7 +439,10 @@ const api = {
     }
   },
   duplicates: {
-    pickFolder: (): Promise<{ path: string | null }> => unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesPickFolder)),
+    pickFolder: (): Promise<PickDuplicatesFolderResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesPickFolder)),
+    checkFolders: (paths: string[]): Promise<CheckFoldersResult> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesCheckFolders, { paths })),
     start: (config: DuplicateScanConfig): Promise<DuplicateScanProgress> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesStart, config)),
     cancel: (sessionId?: string): Promise<{ cancelled: boolean }> =>

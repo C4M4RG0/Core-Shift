@@ -777,3 +777,9 @@ export const duplicatesRemovalRestoreArgsSchema = z
     confirmed: z.literal(true)
   })
   .strict();
+
+export const duplicatesCheckFoldersArgsSchema = z
+  .object({
+    paths: z.array(z.string().min(1).max(1024)).max(64)
+  })
+  .strict();
