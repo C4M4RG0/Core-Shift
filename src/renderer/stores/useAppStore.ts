@@ -3,10 +3,11 @@ import { DEFAULT_SETTINGS } from '@shared/constants/app';
 import type { AppInfo, AppSettings } from '@shared/types/app';
 import type { DetectionResult, OptimizationDescriptor, SimulationPlan } from '@shared/types/optimization';
 import type { MonitorSample, SystemInfo } from '@shared/types/system';
-import type { RouteId } from '@renderer/lib/navigation';
+import type { CleanupTabId, RouteId } from '@renderer/lib/navigation';
 
 interface AppStoreState {
   route: RouteId;
+  cleanupTab: CleanupTabId;
   appInfo: AppInfo | null;
   settings: AppSettings;
   systemInfo: SystemInfo | null;
@@ -21,6 +22,7 @@ interface AppStoreState {
   pendingDuplicatesRoot: string | null;
 
   setRoute: (route: RouteId) => void;
+  setCleanupTab: (tab: CleanupTabId) => void;
   openDuplicatesWithRoot: (root: string) => void;
   consumePendingDuplicatesRoot: () => string | null;
   bootstrap: () => Promise<void>;
@@ -35,6 +37,7 @@ interface AppStoreState {
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
   route: 'overview',
+  cleanupTab: 'assisted',
   appInfo: null,
   settings: { ...DEFAULT_SETTINGS },
   systemInfo: null,
@@ -48,8 +51,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   simulating: false,
   pendingDuplicatesRoot: null,
 
-  setRoute: (route) => set({ route }),
-  openDuplicatesWithRoot: (root) => set({ pendingDuplicatesRoot: root, route: 'duplicates' }),
+  setRoute: (route) => {
+    if (route === 'duplicates') {
+      set({ route: 'cleanup', cleanupTab: 'duplicates' });
+      return;
+    }
+    set({ route });
+  },
+  setCleanupTab: (cleanupTab) => set({ cleanupTab }),
+  openDuplicatesWithRoot: (root) =>
+    set({ pendingDuplicatesRoot: root, route: 'cleanup', cleanupTab: 'duplicates' }),
   consumePendingDuplicatesRoot: () => {
     const cur = get().pendingDuplicatesRoot;
     if (cur !== null) set({ pendingDuplicatesRoot: null });

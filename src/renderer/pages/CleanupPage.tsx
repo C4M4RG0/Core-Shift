@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw, Trash2 } from 'lucide-react';
 import type {
   CleanupCategoryId,
@@ -6,6 +6,7 @@ import type {
   CleanupExecutionPlanPreview,
   CleanupScanReport
 } from '@shared/types/management';
+import type { DuplicateScanProgress } from '@shared/types/duplicates';
 import {
   Button,
   Checkbox,
@@ -19,19 +20,24 @@ import {
 } from '@renderer/components/ui';
 import { pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes } from '@renderer/lib/format';
+import type { CleanupTabId } from '@renderer/lib/navigation';
+import { useAppStore } from '@renderer/stores/useAppStore';
 import { DeepCleanPreviewTab } from '@renderer/components/DeepCleanPreviewTab';
 import { StorageAnalyzerTab } from '@renderer/components/StorageAnalyzerTab';
+import { DuplicatesTab } from '@renderer/components/duplicates/DuplicatesTab';
 
-type CleanupTabId = 'assisted' | 'deep-preview' | 'storage-analysis';
+function isDuplicatesSearching(progress: DuplicateScanProgress | null): boolean {
+  return Boolean(
+    progress && (progress.phase === 'enumerating' || progress.phase === 'grouping' || progress.phase === 'hashing')
+  );
+}
 
-const CLEANUP_TABS: readonly TabItem<CleanupTabId>[] = [
-  { id: 'assisted', label: 'Limpeza assistida' },
-  { id: 'deep-preview', label: 'Deep Clean (Rápida / Profunda / Personalizada)' },
-  { id: 'storage-analysis', label: 'Análise de armazenamento' }
-];
-
-export function CleanupPage() {
-  const [cleanupTab, setCleanupTab] = useState<CleanupTabId>('assisted');
+export function CleanupPage({ initialTab }: { initialTab?: CleanupTabId } = {}) {
+  const storeTab = useAppStore((s) => s.cleanupTab);
+  const setStoreTab = useAppStore((s) => s.setCleanupTab);
+  const cleanupTab = initialTab ?? storeTab;
+  const setCleanupTab = setStoreTab;
+  const [duplicatesSearching, setDuplicatesSearching] = useState(false);
   const [scan, setScan] = useState<CleanupScanReport | null>(null);
   const [selected, setSelected] = useState<Set<CleanupCategoryId>>(new Set());
   const [scanning, setScanning] = useState(false);
@@ -58,6 +64,32 @@ export function CleanupPage() {
   useEffect(() => {
     void runScan();
   }, []);
+
+  useEffect(() => {
+    const api = window.coreshift.duplicates;
+    if (!api) return;
+    void api
+      .status?.()
+      .then((st) => setDuplicatesSearching(isDuplicatesSearching(st)))
+      .catch(() => {});
+    if (!api.onProgress) return;
+    return api.onProgress((st) => {
+      setDuplicatesSearching(isDuplicatesSearching(st));
+    });
+  }, []);
+
+  const cleanupTabs = useMemo<readonly TabItem<CleanupTabId>[]>(
+    () => [
+      { id: 'assisted', label: 'Limpeza assistida' },
+      { id: 'deep-preview', label: 'Deep Clean (Rápida / Profunda / Personalizada)' },
+      { id: 'storage-analysis', label: 'Análise de armazenamento' },
+      {
+        id: 'duplicates',
+        label: duplicatesSearching ? 'Arquivos duplicados (buscando…)' : 'Arquivos duplicados'
+      }
+    ],
+    [duplicatesSearching]
+  );
 
   const toggle = (id: CleanupCategoryId) => {
     setPreparedPlan(null);
@@ -111,7 +143,7 @@ export function CleanupPage() {
     <div className="flex flex-col gap-[var(--space-tabs-to-content)]">
       <Tabs
         ariaLabel="Modos de Limpeza"
-        items={CLEANUP_TABS}
+        items={cleanupTabs}
         activeId={cleanupTab}
         onChange={setCleanupTab}
       />
@@ -120,6 +152,8 @@ export function CleanupPage() {
         <DeepCleanPreviewTab />
       ) : cleanupTab === 'storage-analysis' ? (
         <StorageAnalyzerTab />
+      ) : cleanupTab === 'duplicates' ? (
+        <DuplicatesTab />
       ) : (
         <>
           <Panel

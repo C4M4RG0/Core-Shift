@@ -67,7 +67,7 @@ describe('Etapa 3 — Navegação por intenção, hub Hardware e estrutura de ja
       {
         id: 'maintain',
         label: 'Limpar e manter',
-        items: ['cleanup', 'duplicates', 'debloat', 'apps', 'drivers', 'tools']
+        items: ['cleanup', 'debloat', 'apps', 'drivers', 'tools']
       }
     ]);
 
@@ -92,6 +92,9 @@ describe('Etapa 3 — Navegação por intenção, hub Hardware e estrutura de ja
     expect(isHardwareRoute('overview')).toBe(false);
     expect(findGroupForRoute('optimizations')).toBe('optimize');
     expect(findGroupForRoute('drivers')).toBe('maintain');
+    expect(isValidRouteId('duplicates')).toBe(true);
+    expect(resolveSidebarActiveId('duplicates')).toBe('cleanup');
+    expect(findGroupForRoute('duplicates')).toBe('maintain');
     expect(findGroupForRoute('history')).toBeNull();
     expect(findGroupForRoute('settings')).toBeNull();
   });

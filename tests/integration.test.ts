@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CoreDatabase, LATEST_SCHEMA_VERSION } from '@core/storage/database';
 import { IPC_INVOKE } from '@shared/constants/ipc-channels';
 import {
+  CLEANUP_REDIRECT_IDS,
   HARDWARE_TAB_IDS,
   NAV_FOOTER_IDS,
   NAV_GROUPS,
@@ -28,12 +29,13 @@ describe('v0.6.0 — Testes de integração, contratos IPC e verificação de re
     expect(ids.size).toBe(24);
     expect(NAV_ITEMS.every((item) => item.available === true)).toBe(true);
 
-    // Visão geral + 3 grupos + rodapé (Restauração, Configurações) + 4 abas internas de Hardware cobrem exatamente as 24 rotas
+    // Visão geral + 3 grupos + rodapé (Restauração, Configurações) + 4 abas internas de Hardware + redirecionamentos da Limpeza cobrem exatamente as 24 rotas
     const coveredIds = [
       'overview',
       ...NAV_GROUPS.flatMap((g) => g.itemIds),
       ...NAV_FOOTER_IDS,
-      ...HARDWARE_TAB_IDS
+      ...HARDWARE_TAB_IDS,
+      ...CLEANUP_REDIRECT_IDS
     ];
     expect(coveredIds).toHaveLength(24);
     expect(new Set(coveredIds)).toEqual(ids);

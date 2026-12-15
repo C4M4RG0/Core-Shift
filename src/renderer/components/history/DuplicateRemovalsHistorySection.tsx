@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Copy, Loader2, RotateCcw } from 'lucide-react';
 import type {
   DuplicateRemovalBatchRecord,
   DuplicateRemovalBatchSummary,
@@ -7,6 +7,7 @@ import type {
 } from '@shared/types/duplicates';
 import { Button, ConfirmDialog, List, ListRow } from '@renderer/components/ui';
 import { formatBytes, formatDateTime } from '@renderer/lib/format';
+import { useAppStore } from '@renderer/stores/useAppStore';
 import { pluralPt } from '@shared/lib/plural-pt';
 
 export function DuplicateRemovalsHistorySection({
@@ -87,16 +88,26 @@ export function DuplicateRemovalsHistorySection({
     }
   };
 
+  const openDuplicatesTab = () => useAppStore.getState().setRoute('duplicates');
+
   if (visibleBatches.length === 0) {
     return (
-      <div className="text-[12.5px] text-[var(--text-muted)] px-1 py-2">
-        Nenhuma remoção de arquivos duplicados registrada{onlyActive ? ' com itens pendentes' : ''}.
+      <div className="flex items-center justify-between flex-wrap gap-2 text-[12.5px] text-[var(--text-muted)] px-1 py-2">
+        <span>Nenhuma remoção de arquivos duplicados registrada{onlyActive ? ' com itens pendentes' : ''}.</span>
+        <Button size="sm" variant="secondary" icon={<Copy className="w-3.5 h-3.5" />} onClick={openDuplicatesTab}>
+          Abrir Arquivos duplicados
+        </Button>
       </div>
     );
   }
 
   return (
     <div className="space-y-3">
+      <div className="flex justify-end">
+        <Button size="sm" variant="secondary" icon={<Copy className="w-3.5 h-3.5" />} onClick={openDuplicatesTab}>
+          Abrir Arquivos duplicados
+        </Button>
+      </div>
       <List ariaLabel="Registros de remoção de arquivos duplicados">
         {visibleBatches.map((b) => {
           const isOpen = openId === b.id;

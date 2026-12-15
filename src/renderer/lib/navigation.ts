@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 
 export type HardwareTabId = 'cpu' | 'gpu' | 'memory' | 'storage';
+export type CleanupTabId = 'assisted' | 'deep-preview' | 'storage-analysis' | 'duplicates';
 
 export type RouteId =
   | 'overview'
@@ -66,6 +67,7 @@ export interface NavItem {
 }
 
 export const HARDWARE_TAB_IDS: readonly HardwareTabId[] = ['cpu', 'gpu', 'memory', 'storage'];
+export const CLEANUP_REDIRECT_IDS: readonly RouteId[] = ['duplicates'];
 
 export function isHardwareRoute(route: RouteId): boolean {
   return route === 'hardware' || (HARDWARE_TAB_IDS as readonly string[]).includes(route);
@@ -99,7 +101,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'drivers', label: 'Drivers', icon: Usb, available: true },
   { id: 'debloat', label: 'Debloat', icon: PackageX, available: true },
   { id: 'cleanup', label: 'Limpeza', icon: Trash2, available: true },
-  { id: 'duplicates', label: 'Arquivos duplicados', icon: Copy, available: true },
+  { id: 'duplicates', label: 'Limpeza', icon: Copy, available: true },
   { id: 'privacy', label: 'Privacidade', icon: Shield, available: true },
   { id: 'power', label: 'Energia', icon: BatteryCharging, available: true },
   { id: 'tools', label: 'Ferramentas', icon: Wrench, available: true },
@@ -132,7 +134,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     id: 'maintain',
     label: 'Limpar e manter',
-    itemIds: ['cleanup', 'duplicates', 'debloat', 'apps', 'drivers', 'tools']
+    itemIds: ['cleanup', 'debloat', 'apps', 'drivers', 'tools']
   }
 ];
 
@@ -143,7 +145,9 @@ export const NAV_BY_ID: Readonly<Record<RouteId, NavItem>> = Object.fromEntries(
 ) as Record<RouteId, NavItem>;
 
 export function resolveSidebarActiveId(route: RouteId): RouteId {
-  return isHardwareRoute(route) ? 'hardware' : route;
+  if (isHardwareRoute(route)) return 'hardware';
+  if (route === 'duplicates') return 'cleanup';
+  return route;
 }
 
 export function findGroupForRoute(route: RouteId): NavGroup['id'] | null {

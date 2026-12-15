@@ -5,6 +5,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [2.1.1] - 2026-12-15
 
+### Alterado
+- **Etapa 2 — "Arquivos duplicados" movido para aba dentro de Limpeza** (`src/renderer/components/duplicates/DuplicatesTab.tsx`, `src/renderer/pages/{CleanupPage,DuplicatesPage}.tsx`, `src/renderer/lib/navigation.ts`, `src/renderer/stores/useAppStore.ts`, `src/renderer/App.tsx`, `src/renderer/components/history/DuplicateRemovalsHistorySection.tsx`, `tests/{duplicates-tab-etapa2-v211,navigation-etapa3,integration}.test.ts`):
+  - Removido **Arquivos duplicados** como item próprio da barra lateral (o grupo **Limpar e manter** volta a ter 5 itens: *Limpeza*, *Debloat*, *Aplicativos*, *Drivers* e *Ferramentas*) e adicionado como 4ª aba de **Limpeza** (*Limpeza assistida*, *Deep Clean*, *Análise de armazenamento* e *Arquivos duplicados*).
+  - Mantida compatibilidade total com a rota legada `'duplicates'`: qualquer navegação para `'duplicates'` redireciona para **Limpeza** com a aba **Arquivos duplicados** selecionada; o atalho *Abrir em Arquivos duplicados* na Análise de armazenamento e o novo atalho *Abrir Arquivos duplicados* na seção de histórico de duplicados abrem diretamente essa aba.
+  - Trocar entre as abas da **Limpeza** não cancela uma busca de duplicados em andamento: o rótulo da aba exibe **Arquivos duplicados (buscando…)** enquanto a busca roda em segundo plano e o estado/resultado é restaurado ao voltar para a aba.
+  - Adicionada suíte `tests/duplicates-tab-etapa2-v211.test.ts` (**330 testes em 79 suítes**).
+
 ### Corrigido
 - **Etapa 1 — Pasta escolhida no diálogo de "Arquivos duplicados" salva corretamente nas origens e exclusões** (`src/shared/types/dialogs.ts`, `src/shared/lib/duplicate-folders.ts`, `src/main/ipc/handlers/dialogs.ts`, `src/main/ipc/register.ts`, `src/shared/{constants/ipc-channels,schemas/ipc}.ts`, `src/preload/index.ts`, `src/renderer/pages/DuplicatesPage.tsx`, `src/renderer/components/duplicates/DuplicateConfigPanel.tsx`, `tests/duplicates-folder-dialog-etapa1-v211.test.ts`):
   - Criado diálogo próprio `pickDuplicatesFolderDialog` com título *"Selecionar pasta para procurar arquivos duplicados"*, `properties: ['openDirectory', 'multiSelections']` e retorno `{ selected: boolean; paths: string[] }`.
