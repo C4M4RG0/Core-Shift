@@ -3,6 +3,14 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.1.0] - 2026-12-15
+
+### Corrigido / Refatorado
+- **Etapa 1 — Estabilização definitiva do teste de layout e modularização da `HistoryPage`** (`tests/layout-alignment-etapa1-v201.test.ts`, `src/renderer/pages/HistoryPage.tsx`, `src/renderer/components/history/*`, `src/renderer/components/SnapshotDetailPanels.tsx`):
+  - Eliminada a corrida de rede em `tests/layout-alignment-etapa1-v201.test.ts`: as medidas agora são gravadas no próprio DOM em `<script type="application/json" id="cs-layout-measure">` e lidas diretamente da saída de `--dump-dom` (sem `fetch` POST), com diagnóstico detalhando rota, tamanho de janela e trecho do DOM em caso de ausência. Avaliada a remoção de `--no-sandbox` (mantida com comentário explicativo porque o Edge headless exige a flag no ambiente Windows sandboxed).
+  - Dividida `src/renderer/pages/HistoryPage.tsx` (de 1.072 para 614 linhas) em módulos especializados em `src/renderer/components/history/` (`SnapshotActionsMenu.tsx`, `SnapshotItemsView.tsx`, `SnapshotCompareView.tsx`, `SnapshotValuePrimitives.tsx`, `SnapshotRevertDialogBody.tsx`, `SnapshotRowExtras.tsx`, `SnapshotPanelChrome.tsx`, `HistoryOperationsLogsPanels.tsx`, `snapshot-helpers.ts` e `index.ts`), mantendo cada módulo entre 31 e 120 linhas e sem alterar comportamento, textos, IPC ou testes da v2.0.3.
+  - Suíte completa validada em **10 execuções consecutivas** sem falhas (**304 testes em 72 suítes**).
+
 ## [2.0.3] - 2026-12-14
 
 ### Corrigido

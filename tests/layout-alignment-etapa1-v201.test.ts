@@ -191,21 +191,27 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
     if ((h1Ready && panelReady && tabReady) || timedOut) {
       const mainRect = main ? main.getBoundingClientRect() : null;
       const contentRight = mainRect && main ? mainRect.left + main.clientWidth : null;
-      fetch('/__measure', {
-        method: 'POST',
-        body: JSON.stringify({
-          route: ${JSON.stringify(route)},
-          viewportWidth: window.innerWidth,
-          titleLeft: h1Rect ? Math.round(h1Rect.left * 10) / 10 : null,
-          headerLeft: headerRect ? Math.round(headerRect.left * 10) / 10 : null,
-          headerWidth: headerRect ? Math.round(headerRect.width * 10) / 10 : null,
-          tabLeft: tabRect ? Math.round(tabRect.left * 10) / 10 : null,
-          tabWidth: tabRect ? Math.round(tabRect.width * 10) / 10 : null,
-          panelLeft: panelRect ? Math.round(panelRect.left * 10) / 10 : null,
-          marginLeft: mainRect && headerRect ? Math.round((headerRect.left - mainRect.left) * 10) / 10 : null,
-          marginRight: contentRight !== null && headerRect ? Math.round((contentRight - headerRect.right) * 10) / 10 : null
-        })
-      });
+      const payload = {
+        route: ${JSON.stringify(route)},
+        viewportWidth: window.innerWidth,
+        timedOut,
+        titleLeft: h1Rect ? Math.round(h1Rect.left * 10) / 10 : null,
+        headerLeft: headerRect ? Math.round(headerRect.left * 10) / 10 : null,
+        headerWidth: headerRect ? Math.round(headerRect.width * 10) / 10 : null,
+        tabLeft: tabRect ? Math.round(tabRect.left * 10) / 10 : null,
+        tabWidth: tabRect ? Math.round(tabRect.width * 10) / 10 : null,
+        panelLeft: panelRect ? Math.round(panelRect.left * 10) / 10 : null,
+        marginLeft: mainRect && headerRect ? Math.round((headerRect.left - mainRect.left) * 10) / 10 : null,
+        marginRight: contentRight !== null && headerRect ? Math.round((contentRight - headerRect.right) * 10) / 10 : null
+      };
+      let tag = document.getElementById('cs-layout-measure');
+      if (!tag) {
+        tag = document.createElement('script');
+        tag.id = 'cs-layout-measure';
+        tag.type = 'application/json';
+        document.body.appendChild(tag);
+      }
+      tag.textContent = JSON.stringify(payload);
       return;
     }
     setTimeout(pollReady, 50);
@@ -216,16 +222,6 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
 
       const server = http.createServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        if (url.pathname === '/__measure' && req.method === 'POST') {
-          let body = '';
-          req.on('data', (chunk) => { body += chunk; });
-          req.on('end', () => {
-            measurements.push(JSON.parse(body) as RectMeasurement);
-            res.writeHead(200, { Connection: 'close' });
-            res.end('ok');
-          });
-          return;
-        }
         if (url.pathname === '/' || url.pathname === '/index.html') {
           const route = url.searchParams.get('route') || 'overview';
           const html = fs
@@ -263,11 +259,12 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
 
       try {
         for (const [route, size] of jobs) {
-          await execFileAsync(
+          const { stdout } = await execFileAsync(
             edgePath,
             [
               '--headless=new',
               '--disable-gpu',
+              // Necessário em ambientes Windows sandboxed/CI onde o Chromium não cria AppContainer aninhado
               '--no-sandbox',
               '--no-first-run',
               '--disable-extensions',
@@ -276,8 +273,16 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
               '--dump-dom',
               `http://127.0.0.1:${port}/index.html?route=${route}`
             ],
-            { maxBuffer: 10 * 1024 * 1024 }
+            { maxBuffer: 10 * 1024 * 1024, timeout: 25000 }
           );
+          const match = stdout.match(
+            /<script[^>]*id="cs-layout-measure"[^>]*>([\s\S]*?)<\/script>/i
+          );
+          expect(
+            match?.[1],
+            `Medição #cs-layout-measure ausente no DOM para rota "${route}" (${size}). Trecho do DOM:\n${stdout.slice(0, 800)}`
+          ).toBeTruthy();
+          measurements.push(JSON.parse(match![1]!) as RectMeasurement);
         }
       } finally {
         server.close();
