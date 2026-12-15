@@ -240,6 +240,24 @@ export const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_dc_quarantine_active ON deep_clean_quarantine(restored_at, purged_at, created_at DESC);
       `);
     }
+  },
+  {
+    version: 10,
+    name: 'debloat_snapshots',
+    up: (db) => {
+      db.exec(`
+        -- Snapshots de restauracao do Debloat (v2.1.0, Etapa 2) com integridade SHA-256.
+        CREATE TABLE IF NOT EXISTS debloat_snapshots (
+          id TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          label TEXT NOT NULL,
+          trigger_kind TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          sha256 TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_debloat_snapshots_created_at ON debloat_snapshots(created_at DESC);
+      `);
+    }
   }
 ];
 

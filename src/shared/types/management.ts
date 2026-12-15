@@ -1,3 +1,16 @@
+import type { DebloatRestorationClass, DebloatRestorationRecipe } from './debloat-backup';
+
+export type {
+  DebloatRestorationClass,
+  DebloatRestorationRecipe,
+  DebloatRestorationRecipeKind,
+  DebloatSnapshotItem,
+  DebloatSnapshotPayload,
+  DebloatSnapshotRecord,
+  DebloatSnapshotSummary,
+  DebloatSnapshotTrigger
+} from './debloat-backup';
+
 /**
  * Tipos dos módulos da v0.3.0 — Gerenciamento do Windows:
  * Processos, Serviços, Inicialização, Aplicativos, Debloat e Limpeza assistida.
@@ -71,6 +84,7 @@ export interface InstalledAppEntry {
   systemIdentifier?: string;
   packageFullName: string | null;
   packageFamilyName?: string | null;
+  installLocation?: string | null;
   /** Origem confirmada da instalação (não confundir com tipo do pacote nem oferta WinGet). */
   installOrigin?: string;
   installScope?: 'Usuário' | 'Sistema' | 'Não identificado';
@@ -154,6 +168,16 @@ export interface DebloatInventoryItem {
   /** Referência ao appId do inventário para carregamento de ícone local quando disponível. */
   iconAppId: string | null;
   hasIconCandidate: boolean;
+  /** Caminho de instalação do pacote Appx no disco, quando disponível. */
+  installLocation?: string | null;
+  /** Indica se o pacote Appx também está provisionado ou instalado para outro usuário. */
+  isProvisionedOrOtherUser?: boolean;
+  /** Para recursos opcionais, indica se o payload continua presente no disco. */
+  payloadPresentOnDisk?: boolean | null;
+  /** Classe de restauração calculada antes da remoção (Etapa 2, v2.1.0). */
+  restorationClass: DebloatRestorationClass;
+  /** Receita técnica de restauração associada ao item. */
+  restorationRecipe: DebloatRestorationRecipe;
 }
 
 export interface DebloatInventoryReport {

@@ -25,6 +25,7 @@ import { ProcessManager } from '@core/processes/process-manager';
 import { ServiceManager } from '@core/services/service-manager';
 import { StartupManager } from '@core/windows-mgmt/startup-manager';
 import { AppsManager } from '@core/windows-mgmt/apps-manager';
+import { DebloatSnapshotService } from '@core/windows-mgmt/debloat-snapshot-service';
 import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import { DeepCleanSessionController } from '@core/deep-clean/session-controller';
 import { QuarantineManager } from '@core/deep-clean/quarantine-manager';
@@ -224,15 +225,24 @@ app.whenReady().then(() => {
   const processes = new ProcessManager(logger);
   const services = new ServiceManager(logger);
   const startup = new StartupManager(logger);
-  const apps = new AppsManager(logger, undefined, async (filePath) => {
-    try {
-      const img = await app.getFileIcon(filePath, { size: 'normal' });
-      const png = img.toPNG();
-      return png.length > 0 ? png : null;
-    } catch {
-      return null;
-    }
-  });
+  const debloatSnapshots = new DebloatSnapshotService(db, logger);
+  const apps = new AppsManager(
+    logger,
+    undefined,
+    async (filePath) => {
+      try {
+        const img = await app.getFileIcon(filePath, { size: 'normal' });
+        const png = img.toPNG();
+        return png.length > 0 ? png : null;
+      } catch {
+        return null;
+      }
+    },
+    undefined,
+    undefined,
+    undefined,
+    debloatSnapshots
+  );
   const cleanup = new CleanupManager(logger);
   const quarantineManager = new QuarantineManager(db, join(userData, 'quarantine'), logger);
   const deepClean = new DeepCleanSessionController(logger, undefined, undefined, undefined, quarantineManager);

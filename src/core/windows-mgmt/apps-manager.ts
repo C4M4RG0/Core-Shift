@@ -11,6 +11,7 @@ import type {
   DebloatInventoryReport,
   DebloatQueueState,
   DebloatScope,
+  DebloatSnapshotItem,
   InstalledAppEntry
 } from '@shared/types/management';
 import { AppIconResolver, type AppIconSource, type FileIconExtractor } from './app-icon-resolver';
@@ -19,8 +20,10 @@ import {
   matchDebloatCatalogByAppx,
   matchDebloatCatalogByCapability,
   matchDebloatCatalogByOptionalFeature,
-  matchDebloatCatalogByWin32
+  matchDebloatCatalogByWin32,
+  resolveCatalogMsStoreEntry
 } from './debloat-catalog';
+import { classifyDebloatRestoration, type DebloatSnapshotService } from './debloat-snapshot-service';
 
 /**
  * Componentes essenciais do Windows que NUNCA podem ser removidos pelo Debloat.
@@ -240,6 +243,7 @@ export function isElevatedRemovalAllowed(
 export class AppsManager {
   private readonly iconResolver: AppIconResolver;
   private readonly iconSourcesById = new Map<string, AppIconSource>();
+  private readonly lastInventoryByKey = new Map<string, DebloatInventoryItem>();
   private readonly queueListeners = new Set<(state: DebloatQueueState) => void>();
   private queueState: DebloatQueueState = {
     runId: null,
@@ -270,7 +274,8 @@ export class AppsManager {
         { timeoutMs: 30000, encoding: 'utf8' }
       ),
     private readonly dismExecutor: DismExecutor = (args) =>
-      runBinary('dism', args, { timeoutMs: 120000, encoding: 'oem' })
+      runBinary('dism', args, { timeoutMs: 120000, encoding: 'oem' }),
+    private readonly debloatSnapshots?: DebloatSnapshotService
   ) {
     this.iconResolver = new AppIconResolver(extractFileIconPng);
   }
@@ -362,6 +367,7 @@ export class AppsManager {
           systemIdentifier: a.name,
           packageFullName: a.packageFullName,
           packageFamilyName: a.packageFamilyName ?? null,
+          installLocation: a.installLocation ?? null,
           installOrigin: resolveInstallOrigin(a),
           installScope: a.installScope ?? (isAppx ? 'Usuário' : 'Não identificado'),
           architecture: a.architecture ?? null,
@@ -394,6 +400,7 @@ export class AppsManager {
     const [installed, extended] = await Promise.all([this.list(), this.extendedFetcher()]);
     const items: DebloatInventoryItem[] = [];
     const matchedCatalogIds = new Set<string>();
+    const provisionedNames = new Set((extended.provisioned ?? []).map((p) => p.displayName.toLowerCase()));
 
     // 1. Appx do usuário atual + Win32 relevantes do catálogo (ex.: OneDrive, Office suíte)
     for (const app of installed) {
@@ -408,6 +415,21 @@ export class AppsManager {
 
       const isProtected = app.protected || Boolean(catalogMatch?.protected);
       const protectedReason = app.protectedReason ?? catalogMatch?.protectedReason ?? null;
+      const reinstallGuide = app.reinstallGuide ?? catalogMatch?.reinstallHint ?? null;
+      const isProvisionedOrOtherUser = isAppx
+        ? provisionedNames.has(app.name.toLowerCase()) || app.installScope === 'Sistema'
+        : false;
+      const storeEntry = isAppx ? resolveCatalogMsStoreEntry(catalogMatch, app.name) : null;
+      const restorationRecipe = classifyDebloatRestoration({
+        scope: isAppx ? 'appx-user' : 'win32',
+        systemIdentifier: app.name,
+        installLocation: app.installLocation ?? null,
+        isProvisionedOrOtherUser,
+        msStoreId: storeEntry?.msStoreId,
+        msStoreEvidence: storeEntry?.evidence,
+        deprecatedInModernWin11: catalogMatch?.deprecatedInModernWin11,
+        reinstallGuide
+      });
 
       items.push({
         id: isAppx ? `appx-user:${app.packageFullName ?? app.name}` : `win32:${app.name}`,
@@ -431,7 +453,7 @@ export class AppsManager {
         protectedReason,
         dependenciesNote: catalogMatch?.dependenciesNote ?? null,
         alternativeAction: catalogMatch?.alternativeAction ?? null,
-        reinstallGuide: app.reinstallGuide ?? catalogMatch?.reinstallHint ?? null,
+        reinstallGuide,
         statusDetail: isProtected
           ? protectedReason
           : !isAppx
@@ -439,7 +461,12 @@ export class AppsManager {
             : null,
         presetTags: catalogMatch?.presetTags ? [...catalogMatch.presetTags] : [],
         iconAppId: app.id,
-        hasIconCandidate: Boolean(app.hasIconCandidate)
+        hasIconCandidate: Boolean(app.hasIconCandidate),
+        installLocation: app.installLocation ?? null,
+        isProvisionedOrOtherUser,
+        payloadPresentOnDisk: null,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe
       });
     }
 
@@ -450,6 +477,16 @@ export class AppsManager {
       const prot = evaluateAppProtection(prov.displayName, 'store-appx');
       const isProtected = prot.protected || Boolean(catalogMatch?.protected);
       const protectedReason = prot.reason ?? catalogMatch?.protectedReason ?? null;
+      const reinstallGuide = catalogMatch?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null);
+      const storeEntry = resolveCatalogMsStoreEntry(catalogMatch, prov.displayName);
+      const restorationRecipe = classifyDebloatRestoration({
+        scope: 'appx-provisioned',
+        systemIdentifier: prov.displayName,
+        msStoreId: storeEntry?.msStoreId,
+        msStoreEvidence: storeEntry?.evidence,
+        deprecatedInModernWin11: catalogMatch?.deprecatedInModernWin11,
+        reinstallGuide
+      });
 
       items.push({
         id: `appx-provisioned:${prov.packageName}`,
@@ -477,13 +514,18 @@ export class AppsManager {
         protectedReason,
         dependenciesNote: catalogMatch?.dependenciesNote ?? null,
         alternativeAction: catalogMatch?.alternativeAction ?? null,
-        reinstallGuide: catalogMatch?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null),
+        reinstallGuide,
         statusDetail: isProtected
           ? protectedReason
-          : 'Provisionado para novos perfis de usuário (somente inventário na Etapa 2A; operação com elevação prevista para Etapa 3B).',
+          : 'Provisionado para novos perfis de usuário (remoção individual com privilégio de Administrador).',
         presetTags: catalogMatch?.presetTags ? [...catalogMatch.presetTags] : [],
         iconAppId: null,
-        hasIconCandidate: false
+        hasIconCandidate: false,
+        installLocation: null,
+        isProvisionedOrOtherUser: true,
+        payloadPresentOnDisk: null,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe
       });
     }
 
@@ -492,6 +534,14 @@ export class AppsManager {
       const catalogMatch = matchDebloatCatalogByOptionalFeature(feat.featureName);
       if (catalogMatch) matchedCatalogIds.add(catalogMatch.id);
       const isEnabled = /enabled/i.test(feat.state);
+      const payloadPresentOnDisk = !/payloadremoved/i.test(feat.state);
+      const reinstallGuide = catalogMatch?.reinstallHint ?? 'Ativar ou desativar recursos do Windows.';
+      const restorationRecipe = classifyDebloatRestoration({
+        scope: 'optional-feature',
+        systemIdentifier: feat.featureName,
+        payloadPresentOnDisk,
+        reinstallGuide
+      });
 
       items.push({
         id: `optional-feature:${feat.featureName}`,
@@ -519,13 +569,18 @@ export class AppsManager {
         protectedReason: catalogMatch?.protectedReason ?? null,
         dependenciesNote: catalogMatch?.dependenciesNote ?? null,
         alternativeAction: catalogMatch?.alternativeAction ?? null,
-        reinstallGuide: catalogMatch?.reinstallHint ?? 'Ativar ou desativar recursos do Windows.',
+        reinstallGuide,
         statusDetail: isEnabled
-          ? 'Recurso opcional habilitado (somente inventário na Etapa 2A).'
+          ? 'Recurso opcional habilitado no Windows.'
           : `Estado atual no Windows: ${feat.state}.`,
         presetTags: [],
         iconAppId: null,
-        hasIconCandidate: false
+        hasIconCandidate: false,
+        installLocation: null,
+        isProvisionedOrOtherUser: false,
+        payloadPresentOnDisk,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe
       });
     }
 
@@ -534,6 +589,12 @@ export class AppsManager {
       const catalogMatch = matchDebloatCatalogByCapability(cap.name);
       if (catalogMatch) matchedCatalogIds.add(catalogMatch.id);
       const isInstalled = /installed/i.test(cap.state);
+      const reinstallGuide = catalogMatch?.reinstallHint ?? 'Recursos Opcionais do Windows.';
+      const restorationRecipe = classifyDebloatRestoration({
+        scope: 'capability',
+        systemIdentifier: cap.name,
+        reinstallGuide
+      });
 
       items.push({
         id: `capability:${cap.name}`,
@@ -561,13 +622,18 @@ export class AppsManager {
         protectedReason: catalogMatch?.protectedReason ?? null,
         dependenciesNote: catalogMatch?.dependenciesNote ?? null,
         alternativeAction: catalogMatch?.alternativeAction ?? null,
-        reinstallGuide: catalogMatch?.reinstallHint ?? 'Recursos Opcionais do Windows.',
+        reinstallGuide,
         statusDetail: isInstalled
-          ? 'Capability instalada (somente inventário na Etapa 2A).'
+          ? 'Capability instalada no Windows.'
           : `Estado atual no Windows: ${cap.state}.`,
         presetTags: [],
         iconAppId: null,
-        hasIconCandidate: false
+        hasIconCandidate: false,
+        installLocation: null,
+        isProvisionedOrOtherUser: false,
+        payloadPresentOnDisk: null,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe
       });
     }
 
@@ -619,6 +685,16 @@ export class AppsManager {
         entry.capabilityPrefixes?.[0] ??
         entry.id;
 
+      const storeEntry = resolveCatalogMsStoreEntry(entry, primaryId);
+      const restorationRecipe = classifyDebloatRestoration({
+        scope: primaryScope,
+        systemIdentifier: primaryId,
+        msStoreId: storeEntry?.msStoreId,
+        msStoreEvidence: storeEntry?.evidence,
+        deprecatedInModernWin11: entry.deprecatedInModernWin11,
+        reinstallGuide: entry.reinstallHint ?? null
+      });
+
       items.push({
         id: `catalog:${entry.id}`,
         catalogId: entry.id,
@@ -657,11 +733,26 @@ export class AppsManager {
                 : 'Não instalado no usuário atual.',
         presetTags: entry.presetTags ? [...entry.presetTags] : [],
         iconAppId: null,
-        hasIconCandidate: false
+        hasIconCandidate: false,
+        installLocation: null,
+        isProvisionedOrOtherUser: false,
+        payloadPresentOnDisk: primaryScope === 'optional-feature' ? true : null,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe
       });
     }
 
     items.sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
+
+    this.lastInventoryByKey.clear();
+    for (const item of items) {
+      const primaryKey = `${item.scope}:${(item.packageFullName ?? item.systemIdentifier).toLowerCase()}`;
+      this.lastInventoryByKey.set(primaryKey, item);
+      const secondaryKey = `${item.scope}:${item.systemIdentifier.toLowerCase()}`;
+      if (!this.lastInventoryByKey.has(secondaryKey)) {
+        this.lastInventoryByKey.set(secondaryKey, item);
+      }
+    }
 
     const byScope: Record<DebloatScope, number> = {
       'appx-user': 0,
@@ -700,17 +791,208 @@ export class AppsManager {
     };
   }
 
+  private buildSnapshotItemForAppxUser(
+    name: string,
+    packageFullName: string,
+    displayName?: string
+  ): DebloatSnapshotItem {
+    const cached =
+      this.lastInventoryByKey.get(`appx-user:${packageFullName.toLowerCase()}`) ??
+      this.lastInventoryByKey.get(`appx-user:${name.toLowerCase()}`);
+    const catalogMatch = matchDebloatCatalogByAppx(name);
+    const reinstallGuide =
+      cached?.reinstallGuide ?? catalogMatch?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null);
+    const installLocation = cached?.installLocation ?? null;
+    const isProvisionedOrOtherUser = Boolean(cached?.isProvisionedOrOtherUser);
+    const storeEntry = resolveCatalogMsStoreEntry(catalogMatch, name);
+    const restorationRecipe =
+      cached?.restorationRecipe ??
+      classifyDebloatRestoration({
+        scope: 'appx-user',
+        systemIdentifier: name,
+        installLocation,
+        isProvisionedOrOtherUser,
+        msStoreId: storeEntry?.msStoreId,
+        msStoreEvidence: storeEntry?.evidence,
+        deprecatedInModernWin11: catalogMatch?.deprecatedInModernWin11,
+        reinstallGuide
+      });
+
+    return {
+      id: `appx-user:${packageFullName}`,
+      scope: 'appx-user',
+      systemIdentifier: name,
+      targetId: packageFullName,
+      displayName: displayName ?? cached?.displayName ?? catalogMatch?.label ?? name,
+      publisher: cached?.publisher ?? null,
+      version: cached?.version ?? null,
+      stateBefore: 'Installed',
+      packageFullName,
+      packageFamilyName: cached?.packageFamilyName ?? null,
+      installLocation,
+      isProvisionedOrOtherUser,
+      featureState: null,
+      payloadPresentOnDisk: null,
+      capabilityState: null,
+      restorationClass: restorationRecipe.restorationClass,
+      restorationRecipe,
+      restoredAt: null,
+      restoreNote: null
+    };
+  }
+
+  private buildSnapshotItemForElevated(
+    scope: DebloatElevatedScope,
+    name: string,
+    targetId: string
+  ): DebloatSnapshotItem {
+    const cached =
+      this.lastInventoryByKey.get(`${scope}:${targetId.toLowerCase()}`) ??
+      this.lastInventoryByKey.get(`${scope}:${name.toLowerCase()}`);
+
+    if (scope === 'appx-provisioned') {
+      const cat = matchDebloatCatalogByAppx(name);
+      const reinstallGuide = cached?.reinstallGuide ?? cat?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null);
+      const storeEntry = resolveCatalogMsStoreEntry(cat, name);
+      const restorationRecipe =
+        cached?.restorationRecipe ??
+        classifyDebloatRestoration({
+          scope: 'appx-provisioned',
+          systemIdentifier: name,
+          msStoreId: storeEntry?.msStoreId,
+          msStoreEvidence: storeEntry?.evidence,
+          deprecatedInModernWin11: cat?.deprecatedInModernWin11,
+          reinstallGuide
+        });
+
+      return {
+        id: `appx-provisioned:${targetId}`,
+        scope: 'appx-provisioned',
+        systemIdentifier: name,
+        targetId,
+        displayName: cached?.displayName ?? cat?.label ?? name,
+        publisher: cached?.publisher ?? null,
+        version: cached?.version ?? null,
+        stateBefore: 'Provisioned',
+        packageFullName: targetId,
+        packageFamilyName: cached?.packageFamilyName ?? null,
+        installLocation: null,
+        isProvisionedOrOtherUser: true,
+        featureState: null,
+        payloadPresentOnDisk: null,
+        capabilityState: null,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe,
+        restoredAt: null,
+        restoreNote: null
+      };
+    }
+
+    if (scope === 'optional-feature') {
+      const cat = matchDebloatCatalogByOptionalFeature(targetId);
+      const reinstallGuide =
+        cached?.reinstallGuide ?? cat?.reinstallHint ?? `Reativável via DISM /Online /Enable-Feature /FeatureName:${targetId}`;
+      const payloadPresentOnDisk = cached?.payloadPresentOnDisk ?? true;
+      const restorationRecipe =
+        cached?.restorationRecipe ??
+        classifyDebloatRestoration({
+          scope: 'optional-feature',
+          systemIdentifier: targetId,
+          payloadPresentOnDisk,
+          reinstallGuide
+        });
+
+      return {
+        id: `optional-feature:${targetId}`,
+        scope: 'optional-feature',
+        systemIdentifier: targetId,
+        targetId,
+        displayName: cached?.displayName ?? cat?.label ?? targetId,
+        publisher: cached?.publisher ?? 'Microsoft Windows',
+        version: cached?.version ?? null,
+        stateBefore: 'Enabled',
+        packageFullName: null,
+        packageFamilyName: null,
+        installLocation: null,
+        isProvisionedOrOtherUser: false,
+        featureState: 'Enabled',
+        payloadPresentOnDisk,
+        capabilityState: null,
+        restorationClass: restorationRecipe.restorationClass,
+        restorationRecipe,
+        restoredAt: null,
+        restoreNote: null
+      };
+    }
+
+    const cat = matchDebloatCatalogByCapability(targetId);
+    const reinstallGuide = cached?.reinstallGuide ?? cat?.reinstallHint ?? `Reinstalável via Recursos Opcionais (${targetId}).`;
+    const restorationRecipe =
+      cached?.restorationRecipe ??
+      classifyDebloatRestoration({
+        scope: 'capability',
+        systemIdentifier: targetId,
+        reinstallGuide
+      });
+
+    return {
+      id: `capability:${targetId}`,
+      scope: 'capability',
+      systemIdentifier: targetId,
+      targetId,
+      displayName: cached?.displayName ?? cat?.label ?? targetId,
+      publisher: cached?.publisher ?? 'Microsoft Windows',
+      version: cached?.version ?? null,
+      stateBefore: 'Installed',
+      packageFullName: null,
+      packageFamilyName: null,
+      installLocation: null,
+      isProvisionedOrOtherUser: false,
+      featureState: null,
+      payloadPresentOnDisk: null,
+      capabilityState: 'Installed',
+      restorationClass: restorationRecipe.restorationClass,
+      restorationRecipe,
+      restoredAt: null,
+      restoreNote: null
+    };
+  }
+
+  private recordPreRemovalSnapshot(
+    label: string,
+    trigger: 'single' | 'batch' | 'elevated',
+    items: DebloatSnapshotItem[]
+  ): void {
+    if (!this.debloatSnapshots || items.length === 0) return;
+    try {
+      this.debloatSnapshots.createSnapshot(label, trigger, items);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      this.logger?.error('debloat', `Falha ao gravar snapshot de restauração antes da remoção: ${detail}`);
+      throw new Error(`Remoção bloqueada: não foi possível gravar o snapshot de restauração (${detail}).`);
+    }
+  }
+
   /**
    * Remove exclusivamente um pacote Microsoft Store (Appx) do usuário atual
    * após checagem dupla contra a lista de proteção usando o identificador imutável.
    */
-  async removeAppx(name: string, packageFullName: string): Promise<{ removed: boolean; reinstallGuide: string | null }> {
+  async removeAppx(
+    name: string,
+    packageFullName: string,
+    options?: { skipSnapshot?: boolean }
+  ): Promise<{ removed: boolean; reinstallGuide: string | null }> {
     const prot = evaluateAppProtection(name, 'store-appx');
     if (prot.protected) {
       throw new Error(`APP_PROTECTED: ${prot.reason}`);
     }
     if (!/^[A-Za-z0-9._\-+~]{5,200}$/.test(packageFullName)) {
       throw new Error('Identificador PackageFullName inválido.');
+    }
+
+    if (!options?.skipSnapshot) {
+      const snapItem = this.buildSnapshotItemForAppxUser(name, packageFullName);
+      this.recordPreRemovalSnapshot(`Debloat: ${snapItem.displayName}`, 'single', [snapItem]);
     }
 
     const res = await this.appxRemover(packageFullName);
@@ -725,8 +1007,8 @@ export class AppsManager {
 
   /**
    * Executa remoção sequencial seletiva de pacotes Appx do usuário atual (Etapa 2B).
-   * Revalida proteção imediatamente antes de cada item, suporta parar após o item atual
-   * e devolve relatório completo por item com orientação de reinstalação.
+   * Revalida proteção imediatamente antes de cada item, grava snapshot obrigatório antes de iniciar,
+   * suporta parar após o item atual e devolve relatório completo por item com orientação de reinstalação.
    */
   startDebloatBatch(
     targets: readonly DebloatBatchTarget[],
@@ -747,6 +1029,22 @@ export class AppsManager {
 
     if (uniqueTargets.length === 0) {
       throw new Error('Selecione ao menos um pacote elegível para remoção.');
+    }
+
+    const eligibleSnapshotItems: DebloatSnapshotItem[] = [];
+    for (const t of uniqueTargets) {
+      const prot = evaluateAppProtection(t.name, 'store-appx');
+      const cat = matchDebloatCatalogByAppx(t.name);
+      if (prot.protected || cat?.protected) continue;
+      eligibleSnapshotItems.push(this.buildSnapshotItemForAppxUser(t.name, t.packageFullName, t.displayName));
+    }
+
+    if (eligibleSnapshotItems.length > 0) {
+      const batchLabel =
+        eligibleSnapshotItems.length === 1
+          ? `Debloat: ${eligibleSnapshotItems[0]!.displayName}`
+          : `Debloat em lote (${eligibleSnapshotItems.length} itens)`;
+      this.recordPreRemovalSnapshot(batchLabel, 'batch', eligibleSnapshotItems);
     }
 
     const runId = `debloat-${Date.now()}`;
@@ -803,7 +1101,7 @@ export class AppsManager {
         this.emitQueueState();
 
         try {
-          const res = await this.removeAppx(item.name, item.packageFullName);
+          const res = await this.removeAppx(item.name, item.packageFullName, { skipSnapshot: true });
           item.status = 'removed';
           item.reinstallGuide = res.reinstallGuide ?? item.reinstallGuide;
           item.message = 'Removido do usuário atual com sucesso.';
@@ -841,6 +1139,9 @@ export class AppsManager {
     if (!check.allowed) {
       throw new Error(`APP_PROTECTED: ${check.reason ?? 'Operação não permitida para este componente.'}`);
     }
+
+    const snapItem = this.buildSnapshotItemForElevated(scope, name, targetId);
+    this.recordPreRemovalSnapshot(`Debloat (Admin): ${snapItem.displayName}`, 'elevated', [snapItem]);
 
     let args: string[];
     let reinstallGuide: string | null = null;

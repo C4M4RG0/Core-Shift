@@ -19,10 +19,13 @@ import type {
   DebloatInventoryReport,
   DebloatItemStatus,
   DebloatQueueState,
+  DebloatRestorationClass,
   DebloatScope
 } from '@shared/types/management';
+import { pluralPt } from '@shared/lib/plural-pt';
 import {
   Button,
+  ChangeNote,
   Checkbox,
   EmptyState,
   List,
@@ -70,6 +73,15 @@ const QUEUE_STATUS_META: Record<DebloatBatchItemStatus, { label: string; textCla
   failed: { label: 'Falhou', textClass: 'text-[var(--danger)]' },
   'not-started': { label: 'Não iniciado', textClass: 'text-[var(--text-muted)]' }
 };
+
+const RESTORATION_CLASS_LABELS: Record<DebloatRestorationClass, string> = {
+  local: 'Restauração local (sem internet)',
+  internet: 'Reinstalação pela internet',
+  manual: 'Sem restauração automática'
+};
+
+const INTERNET_RESTORE_WARNING =
+  'A restauração pela internet depende de conexão ativa e de o item continuar disponível para o build atual do Windows.';
 
 export function DebloatInventoryView() {
   const [report, setReport] = useState<DebloatInventoryReport | null>(null);
@@ -150,6 +162,14 @@ export function DebloatInventoryView() {
     return items.filter((i) => i.removableNow && selectedIds.has(i.id));
   }, [report, selectedIds]);
 
+  const batchRestorationCounts = useMemo(() => {
+    const counts: Record<DebloatRestorationClass, number> = { local: 0, internet: 0, manual: 0 };
+    for (const item of selectedItems) {
+      counts[item.restorationClass] += 1;
+    }
+    return counts;
+  }, [selectedItems]);
+
   const promotionalCandidates = useMemo(() => {
     const items = report?.items ?? [];
     return items.filter(
@@ -180,7 +200,7 @@ export function DebloatInventoryView() {
     setSelectedIds(new Set(promotionalCandidates.map((i) => i.id)));
     setReviewingBatch(false);
     setMessage(
-      `Preset "Apps promocionais" selecionou ${promotionalCandidates.length} aplicativo(s) do usuário atual para revisão. Nenhuma remoção foi iniciada.`
+      `Preset "Apps promocionais" selecionou ${pluralPt(promotionalCandidates.length, 'aplicativo', 'aplicativos')} do usuário atual para revisão. Nenhuma remoção foi iniciada.`
     );
   };
 
@@ -382,8 +402,8 @@ export function DebloatInventoryView() {
 
       {reviewingBatch && selectedItems.length > 0 && (
         <Panel
-          title={`Prévia de remoção seletiva (${selectedItems.length} pacote(s) do usuário atual)`}
-          description="Efeito: remove cada pacote Appx/MSIX apenas do usuário atual (sem elevação e sem reinício). Remoções de software não são revertidas por snapshot de Registro; confira o método oficial de reinstalação abaixo."
+          title={`Prévia de remoção seletiva (${pluralPt(selectedItems.length, 'pacote', 'pacotes')} do usuário atual)`}
+          description="Um snapshot de restauração com verificação SHA-256 é gravado automaticamente antes de iniciar a remoção. Confira abaixo a classe de restauração de cada item."
           actions={
             <div className="flex items-center gap-2">
               <Button
@@ -403,6 +423,24 @@ export function DebloatInventoryView() {
           className="border-[var(--warn)]"
           padded={false}
         >
+          <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] space-y-1.5 text-[11.5px]">
+            <div className="flex items-center gap-3 flex-wrap mono-num">
+              <span className="font-medium text-[var(--risk-safe)]">
+                Restauração local: {batchRestorationCounts.local}
+              </span>
+              <span className="text-[var(--text-muted)]">•</span>
+              <span className="font-medium text-[var(--warn)]">
+                Reinstalação pela internet: {batchRestorationCounts.internet}
+              </span>
+              <span className="text-[var(--text-muted)]">•</span>
+              <span className="font-medium text-[var(--risk-experimental)]">
+                Sem restauração automática: {batchRestorationCounts.manual}
+              </span>
+            </div>
+            {batchRestorationCounts.internet > 0 && (
+              <div className="text-[11px] text-[var(--warn)]">{INTERNET_RESTORE_WARNING}</div>
+            )}
+          </div>
           <div className="max-h-72 overflow-y-auto">
             <List ariaLabel="Pacotes selecionados para remoção" className="border-0">
               {selectedItems.map((item) => (
@@ -411,6 +449,7 @@ export function DebloatInventoryView() {
                     <span className="font-semibold text-[var(--text-primary)]">{item.displayName}</span>
                     <span className="text-[11px] mono-num text-[var(--text-muted)]">{item.systemIdentifier}</span>
                   </div>
+                  <ChangeNote restorationClass={item.restorationClass} />
                   {item.packageFullName && (
                     <div className="text-[11px] mono-num text-[var(--text-muted)] break-all">
                       Identidade exata: {item.packageFullName}
@@ -420,7 +459,8 @@ export function DebloatInventoryView() {
                     <div className="text-[11px] text-[var(--warn)]">Atenção: {item.dependenciesNote}</div>
                   )}
                   <div className="text-[11px] text-[var(--text-secondary)]">
-                    Reinstalação: {item.reinstallGuide ?? 'Consulte a Microsoft Store ou o fornecedor oficial.'}
+                    {item.restorationRecipe.summary}
+                    {item.restorationClass === 'manual' && item.reinstallGuide ? ` ${item.reinstallGuide}` : ''}
                   </div>
                 </ListRow>
               ))}
@@ -537,6 +577,7 @@ export function DebloatInventoryView() {
           <div className="font-semibold text-[var(--warn)]">
             Confirmar remoção do pacote (usuário atual): {confirmItem.displayName}
           </div>
+          <ChangeNote restorationClass={confirmItem.restorationClass} />
           <div className="text-[11px] text-[var(--text-secondary)] space-y-0.5 mono-num break-all">
             <div>Pacote alvo: {confirmItem.systemIdentifier}</div>
             {confirmItem.packageFullName && <div>Identidade exata: {confirmItem.packageFullName}</div>}
@@ -544,8 +585,14 @@ export function DebloatInventoryView() {
           {confirmItem.dependenciesNote && (
             <div className="text-[var(--warn)]">Atenção: {confirmItem.dependenciesNote}</div>
           )}
-          {confirmItem.reinstallGuide && (
-            <div className="text-[var(--text-secondary)]">Reinstalação: {confirmItem.reinstallGuide}</div>
+          <div className="text-[var(--text-secondary)]">
+            Um snapshot de restauração é gravado antes da remoção. {confirmItem.restorationRecipe.summary}
+          </div>
+          {confirmItem.restorationClass === 'internet' && (
+            <div className="text-[11.5px] text-[var(--warn)]">{INTERNET_RESTORE_WARNING}</div>
+          )}
+          {confirmItem.restorationClass === 'manual' && confirmItem.reinstallGuide && (
+            <div className="text-[var(--text-secondary)]">Guia manual: {confirmItem.reinstallGuide}</div>
           )}
           <div className="flex items-center gap-2">
             <Button size="sm" variant="danger" onClick={() => void handleRemoveSingle()}>
@@ -563,6 +610,7 @@ export function DebloatInventoryView() {
           <div className="font-semibold text-[var(--danger)]">
             Confirmar operação elevada (Administrador — DISM): {confirmElevated.displayName}
           </div>
+          <ChangeNote restorationClass={confirmElevated.restorationClass} />
           <div className="text-[11px] text-[var(--text-secondary)] space-y-0.5 mono-num break-all">
             <div>Escopo: {SCOPE_LABELS[confirmElevated.scope]}</div>
             <div>Alvo exato: {confirmElevated.packageFullName ?? confirmElevated.systemIdentifier}</div>
@@ -571,9 +619,15 @@ export function DebloatInventoryView() {
             <div className="text-[var(--warn)]">Atenção: {confirmElevated.dependenciesNote}</div>
           )}
           <div className="text-[var(--text-secondary)]">
-            Esta ação individual usa DISM com privilégios de Administrador e pode exigir reinicialização do Windows.
-            {confirmElevated.reinstallGuide ? ` Restauração: ${confirmElevated.reinstallGuide}` : ''}
+            Um snapshot de restauração é gravado antes da execução via DISM (pode exigir reinicialização).{' '}
+            {confirmElevated.restorationRecipe.summary}
           </div>
+          {confirmElevated.restorationClass === 'internet' && (
+            <div className="text-[11.5px] text-[var(--warn)]">{INTERNET_RESTORE_WARNING}</div>
+          )}
+          {confirmElevated.restorationClass === 'manual' && confirmElevated.reinstallGuide && (
+            <div className="text-[var(--text-secondary)]">Guia manual: {confirmElevated.reinstallGuide}</div>
+          )}
           <div className="flex items-center gap-2">
             <Button
               size="sm"
@@ -642,6 +696,9 @@ export function DebloatInventoryView() {
                   highlighted={isSelected}
                   muted={item.status === 'absent' || item.status === 'deprecated'}
                   badges={badges}
+                  changeNote={
+                    !item.protected ? <ChangeNote restorationClass={item.restorationClass} /> : undefined
+                  }
                   leading={
                     item.removableNow ? (
                       <Checkbox
@@ -655,6 +712,14 @@ export function DebloatInventoryView() {
                   }
                   details={[
                     { label: 'Escopo', value: SCOPE_LABELS[item.scope] },
+                    { label: 'Classe de restauração', value: RESTORATION_CLASS_LABELS[item.restorationClass] },
+                    { label: 'Como restaura', value: item.restorationRecipe.summary },
+                    {
+                      label: 'Comando de restauração',
+                      value: item.restorationRecipe.commandPreview,
+                      mono: true,
+                      copyable: true
+                    },
                     { label: 'Publicador', value: item.publisher ?? 'Não identificado' },
                     { label: 'Certificado do publicador', value: item.publisherCertificate, mono: true, copyable: true },
                     { label: 'Identidade completa', value: item.packageFullName, mono: true, copyable: true },

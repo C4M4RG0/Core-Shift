@@ -32,6 +32,12 @@ export interface DebloatCatalogEntry {
   dependenciesNote?: string;
   alternativeAction?: string;
   reinstallHint?: string;
+  /** ID oficial de produto na Microsoft Store (12 caracteres), confirmado em fonte oficial. */
+  msStoreId?: string;
+  /** Mapeamento opcional por nome de pacote Appx (case-insensitive) quando a entrada agrupa múltiplos apps. */
+  msStoreIdsByAppx?: Readonly<Record<string, { msStoreId: string; evidence: string }>>;
+  /** Evidência da fonte oficial usada para confirmar `msStoreId` (ex.: URL apps.microsoft.com/detail). */
+  msStoreEvidence?: string;
   presetTags?: readonly string[];
 }
 
@@ -63,6 +69,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.WindowsCalculator'],
+    msStoreId: '9WZDNCRFHVN5',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfhvn5',
     reinstallHint: 'Microsoft Store (Windows Calculator).'
   },
   {
@@ -71,6 +79,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.WindowsCamera'],
+    msStoreId: '9WZDNCRFJBBG',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfjbbg',
     reinstallHint: 'Microsoft Store (Windows Camera).'
   },
   {
@@ -79,6 +89,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Clipchamp.Clipchamp'],
+    msStoreId: '9P1J8S7CCWWT',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9p1j8s7ccwwt',
     reinstallHint: 'Microsoft Store (Microsoft Clipchamp).',
     presetTags: ['promotional']
   },
@@ -88,6 +100,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.WindowsAlarms'],
+    msStoreId: '9WZDNCRFJ3PR',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfj3pr',
     reinstallHint: 'Microsoft Store (Windows Clock).'
   },
   {
@@ -96,6 +110,12 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.Copilot', 'Microsoft.Windows.Ai.Copilot.Provider'],
+    msStoreIdsByAppx: {
+      'microsoft.copilot': {
+        msStoreId: '9NHT9RB2F4HD',
+        evidence: 'https://apps.microsoft.com/detail/9nht9rb2f4hd'
+      }
+    },
     alternativeAction: 'Em builds onde aparece apenas como botão na barra, oculte pelas Configurações da barra de tarefas.',
     reinstallHint: 'Microsoft Store (Microsoft Copilot).'
   },
@@ -115,6 +135,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.Windows.DevHome'],
+    msStoreId: '9N8MHTPHNGVV',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9n8mhtphngvv',
     reinstallHint: 'Microsoft Store (Dev Home).'
   },
   {
@@ -123,6 +145,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['MicrosoftCorporationII.MicrosoftFamily'],
+    msStoreId: '9PDJDJS743XF',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9pdjdjs743xf',
     dependenciesNote: 'Evite remover se utilizar controle parental da conta Microsoft.',
     reinstallHint: 'Microsoft Store.'
   },
@@ -132,6 +156,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.WindowsFeedbackHub'],
+    msStoreId: '9NBLGGH4R32N',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9nblggh4r32n',
     reinstallHint: 'Microsoft Store (Feedback Hub).',
     presetTags: ['promotional']
   },
@@ -141,6 +167,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'moderate',
     appxNames: ['Microsoft.GetHelp'],
+    msStoreId: '9PKDZBMV1H3T',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9pkdzbmv1h3t',
     dependenciesNote: 'No Windows 11 (23H2+), os solucionadores de problemas do sistema foram migrados para o Obter Ajuda.',
     alternativeAction: 'Considere manter instalado ou apenas desafixar do Menu Iniciar.',
     reinstallHint: 'Microsoft Store (Get Help).'
@@ -172,6 +200,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.BingNews'],
+    msStoreId: '9WZDNCRFHVFW',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfhvfw',
     reinstallHint: 'Microsoft Store.',
     presetTags: ['promotional']
   },
@@ -182,6 +212,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     risk: 'moderate',
     appxNames: ['Microsoft.WindowsNotepad'],
     capabilityPrefixes: ['Microsoft.Windows.Notepad'],
+    msStoreId: '9MSMLRH6LZF3',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/windows-notepad/9MSMLRH6LZF3',
     dependenciesNote: 'Editor de texto padrão do Windows (.txt). No Win11 é pacote Appx; no Win10 pode existir como Capability.',
     reinstallHint: 'Microsoft Store (Win11) ou Recursos Opcionais (Win10).'
   },
@@ -201,6 +233,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.OutlookForWindows'],
+    msStoreId: '9NRX63209R7B',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9nrx63209r7b',
     dependenciesNote: 'Distinto do Outlook clássico do Microsoft 365 (Win32).',
     reinstallHint: 'Microsoft Store (Outlook for Windows).'
   },
@@ -211,6 +245,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     risk: 'safe',
     appxNames: ['Microsoft.Paint'],
     capabilityPrefixes: ['Microsoft.Windows.MSPaint'],
+    msStoreId: '9PCFS5B6T72H',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/paint/9PCFS5B6T72H',
     dependenciesNote: 'No Windows 11 é pacote Appx; no Windows 10 pode ser Capability.',
     reinstallHint: 'Microsoft Store (Win11) ou Recursos Opcionais (Win10).'
   },
@@ -239,6 +275,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.PowerAutomateDesktop'],
+    msStoreId: '9NFTCH6J7FHV',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9nftch6j7fhv',
     reinstallHint: 'Microsoft Store (Power Automate).'
   },
   {
@@ -248,6 +286,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     risk: 'safe',
     appxNames: ['MicrosoftCorporationII.QuickAssist'],
     capabilityPrefixes: ['App.Support.QuickAssist'],
+    msStoreId: '9P7BP5VNWKX5',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9p7bp5vnwkx5',
     reinstallHint: 'Microsoft Store (Win11) ou Recursos Opcionais (Win10).'
   },
   {
@@ -266,6 +306,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'moderate',
     appxNames: ['Microsoft.ScreenSketch'],
+    msStoreId: '9MZ95KL8MR0L',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/snipping-tool/9MZ95KL8MR0L',
     dependenciesNote: 'O atalho Win+Shift+S para captura de tela depende deste aplicativo.',
     reinstallHint: 'Microsoft Store (Snipping Tool).'
   },
@@ -284,6 +326,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'moderate',
     appxNames: ['Microsoft.MicrosoftStickyNotes'],
+    msStoreId: '9NBLGGH4QGHW',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9nblggh4qghw',
     requiresIndividualAction: true,
     dependenciesNote: 'Pode conter anotações locais não sincronizadas.',
     reinstallHint: 'Microsoft Store (Microsoft Sticky Notes).'
@@ -312,6 +356,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.Todos'],
+    msStoreId: '9NBLGGH5R558',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9nblggh5r558',
     reinstallHint: 'Microsoft Store (Microsoft To Do).'
   },
   {
@@ -320,6 +366,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.WindowsSoundRecorder'],
+    msStoreId: '9WZDNCRFHWKN',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/windows-sound-recorder/9WZDNCRFHWKN',
     reinstallHint: 'Microsoft Store (Sound Recorder).'
   },
   {
@@ -338,6 +386,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.BingWeather'],
+    msStoreId: '9WZDNCRFJ3Q2',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfj3q2',
     reinstallHint: 'Microsoft Store.',
     presetTags: ['promotional']
   },
@@ -356,6 +406,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'apps-utilities',
     risk: 'safe',
     appxNames: ['Microsoft.YourPhone'],
+    msStoreId: '9NMPJ99VJBWV',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9nmpj99vjbwv',
     alternativeAction: 'Se marcado como não removível pelo Windows no build atual, desative em Configurações > Bluetooth e dispositivos > Vincular ao Celular.',
     reinstallHint: 'Microsoft Store (Phone Link).'
   },
@@ -375,6 +427,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'games-media',
     risk: 'safe',
     appxNames: ['Microsoft.MicrosoftSolitaireCollection'],
+    msStoreId: '9WZDNCRFHWD2',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfhwd2',
     reinstallHint: 'Microsoft Store.',
     presetTags: ['promotional']
   },
@@ -391,6 +445,16 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
       'Microsoft.XboxGameOverlay',
       'Microsoft.XboxSpeechToTextOverlay'
     ],
+    msStoreIdsByAppx: {
+      'microsoft.gamingapp': {
+        msStoreId: '9MV0B5HZVK9Z',
+        evidence: 'https://apps.microsoft.com/detail/9mv0b5hzvk9z'
+      },
+      'microsoft.xboxgamingoverlay': {
+        msStoreId: '9NZKPSTSNW4P',
+        evidence: 'https://apps.microsoft.com/detail/9nzkpstsnw4p'
+      }
+    },
     dependenciesNote: 'Remover apps Xbox pode afetar recursos de convites, Game Bar e inicialização de títulos do Xbox Game Pass.',
     reinstallHint: 'Microsoft Store (Xbox / Game Bar).'
   },
@@ -400,6 +464,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'games-media',
     risk: 'high',
     appxNames: ['Microsoft.XboxIdentityProvider'],
+    msStoreId: '9WZDNCRD1HKW',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrd1hkw',
     requiresIndividualAction: true,
     dependenciesNote: 'Dependência de autenticação para jogos da Microsoft Store e Xbox Game Pass. Não recomendado remover se você joga no PC.',
     alternativeAction: 'Mantenha instalado para evitar falhas de login em jogos da Store/Game Pass.',
@@ -411,6 +477,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'games-media',
     risk: 'safe',
     appxNames: ['Microsoft.ZuneVideo'],
+    msStoreId: '9WZDNCRFJ3P2',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfj3p2',
     reinstallHint: 'Microsoft Store (Movies & TV).'
   },
   {
@@ -419,6 +487,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'games-media',
     risk: 'safe',
     appxNames: ['Microsoft.ZuneMusic'],
+    msStoreId: '9WZDNCRFJ3PT',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfj3pt',
     reinstallHint: 'Microsoft Store (Media Player).'
   },
   {
@@ -459,6 +529,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'productivity-sync',
     risk: 'safe',
     appxNames: ['Microsoft.MicrosoftOfficeHub'],
+    msStoreId: '9WZDNCRD29V9',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrd29v9',
     requiresIndividualAction: true,
     dependenciesNote: 'Apenas o aplicativo de atalho/hub da Store; não remove a suíte Microsoft 365/Office Win32.',
     reinstallHint: 'Microsoft Store (Microsoft 365 Copilot / Hub).'
@@ -587,6 +659,8 @@ export const DEBLOAT_CATALOG: readonly DebloatCatalogEntry[] = [
     category: 'optional-features',
     risk: 'safe',
     appxNames: ['Microsoft.RemoteDesktop'],
+    msStoreId: '9WZDNCRFJ3PS',
+    msStoreEvidence: 'https://apps.microsoft.com/detail/9wzdncrfj3ps',
     dependenciesNote: 'Apenas o aplicativo da Store; preserva o cliente nativo mstsc.exe do Windows.',
     reinstallHint: 'Microsoft Store.'
   },
@@ -699,6 +773,24 @@ export function matchDebloatCatalogByCapability(capabilityName: string): Debloat
     if (entry.capabilityPrefixes?.some((p) => lower.startsWith(p.toLowerCase()))) {
       return entry;
     }
+  }
+  return null;
+}
+
+export function resolveCatalogMsStoreEntry(
+  entry: DebloatCatalogEntry | null,
+  packageName?: string | null
+): { msStoreId: string; evidence: string } | null {
+  if (!entry || entry.deprecatedInModernWin11) return null;
+  const key = packageName?.trim().toLowerCase();
+  if (key && entry.msStoreIdsByAppx?.[key]) {
+    const found = entry.msStoreIdsByAppx[key];
+    if (found?.msStoreId && found.evidence) {
+      return { msStoreId: found.msStoreId, evidence: found.evidence };
+    }
+  }
+  if (entry.msStoreId && entry.msStoreEvidence) {
+    return { msStoreId: entry.msStoreId, evidence: entry.msStoreEvidence };
   }
   return null;
 }

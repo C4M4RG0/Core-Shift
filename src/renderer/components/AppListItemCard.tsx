@@ -29,6 +29,7 @@ export interface AppListItemCardProps {
   codeId?: string | null;
   versionLabel: string;
   badges?: AppCardBadge[];
+  changeNote?: ReactNode;
   details?: AppCardDetailRow[];
   leading?: ReactNode;
   actions?: ReactNode;
@@ -75,6 +76,7 @@ export function AppListItemCard({
   codeId,
   versionLabel,
   badges = [],
+  changeNote,
   details = [],
   leading,
   actions,
@@ -255,6 +257,8 @@ export function AppListItemCard({
                   <span className="mono-num">{versionLabel}</span>
                 </span>
               </div>
+
+              {changeNote && <div className="pt-0.5">{changeNote}</div>}
 
               {visibleDetails.length > 0 && (
                 <div className="pt-0.5">

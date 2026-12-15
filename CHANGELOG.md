@@ -5,6 +5,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [2.1.0] - 2026-12-15
 
+### Adicionado
+- **Etapa 2 — Registro de restauração (snapshot SHA-256) e classe de restauração antes de cada remoção do Debloat** (`src/shared/types/{debloat-backup,management}.ts`, `src/core/storage/{migrations,database}.ts`, `src/core/storage/repositories/debloat-snapshots-repo.ts`, `src/core/windows-mgmt/{debloat-catalog,debloat-snapshot-service,apps-manager}.ts`, `src/main/main.ts`, `src/renderer/components/{ui/ChangeNote,AppListItemCard,DebloatInventoryView}.tsx`, `tests/debloat-snapshot-etapa2-v210.test.ts`):
+  - Adicionada migração SQLite **v10** (`debloat_snapshots`) sem alterar migrações anteriores (v1–v9), armazenando snapshots de remoção do Debloat protegidos por SHA-256 (mesmo padrão dos snapshots de otimização) com escopo, identificador técnico, versão/publicador, estado anterior, `PackageFullName`, `PackageFamilyName`, `InstallLocation`, flag de pacote provisionado/outro usuário, estado e presença de payload no disco para recursos opcionais, estado de capacidades e receita completa de restauração.
+  - Implementado classificador `classifyDebloatRestoration` nas três classes oficiais (**Restauração local (sem internet)**, **Reinstalação pela internet** e **Sem restauração automática**), exibido antes da remoção no `ChangeNote` de cada linha, no detalhe expansível, nas confirmações individual/elevada e no resumo da prévia em lote (incluindo aviso explícito sobre dependência de internet e disponibilidade no build atual do Windows para itens de internet).
+  - Enriquecido `debloat-catalog.ts` com 28 IDs oficiais de produto da Microsoft Store verificados em `apps.microsoft.com/detail` com evidência registrada; itens sem confirmação ou descontinuados permanecem explicitamente em **Sem restauração automática**.
+  - Integrado snapshot obrigatório antes de cada remoção (individual, em lote e elevada) no `AppsManager`: se a gravação do snapshot falhar, a remoção é bloqueada imediatamente sem chamar `Remove-AppxPackage` nem `DISM`.
+  - Adicionada suíte `tests/debloat-snapshot-etapa2-v210.test.ts` (**308 testes em 73 suítes**).
+
 ### Corrigido / Refatorado
 - **Etapa 1 — Estabilização definitiva do teste de layout e modularização da `HistoryPage`** (`tests/layout-alignment-etapa1-v201.test.ts`, `src/renderer/pages/HistoryPage.tsx`, `src/renderer/components/history/*`, `src/renderer/components/SnapshotDetailPanels.tsx`):
   - Eliminada a corrida de rede em `tests/layout-alignment-etapa1-v201.test.ts`: as medidas agora são gravadas no próprio DOM em `<script type="application/json" id="cs-layout-measure">` e lidas diretamente da saída de `--dump-dom` (sem `fetch` POST), com diagnóstico detalhando rota, tamanho de janela e trecho do DOM em caso de ausência. Avaliada a remoção de `--no-sandbox` (mantida com comentário explicativo porque o Edge headless exige a flag no ambiente Windows sandboxed).

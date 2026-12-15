@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import type { AlertEventRecord, AlertRule } from '@shared/types/alerts';
 import type { LogEntry, LogLevel, OperationRecord } from '@shared/types/app';
 import type { BackupSnapshotPayload } from '@shared/types/backup';
+import type { DebloatSnapshotPayload, DebloatSnapshotTrigger } from '@shared/types/debloat-backup';
 import type { BatteryTrendPoint } from '@shared/types/battery-sleep';
 import type {
   IgnoredDriverVersionRecord,
@@ -20,6 +21,7 @@ import {
 import * as diagRepo from './repositories/diagnostics-repo';
 import * as gdRepo from './repositories/gaming-drivers-repo';
 import * as dcRepo from './repositories/deep-clean-repo';
+import * as debloatSnapRepo from './repositories/debloat-snapshots-repo';
 
 export { LATEST_SCHEMA_VERSION };
 
@@ -268,6 +270,30 @@ export class CoreDatabase {
   }
   markQuarantinePurged(id: string, ts = Date.now()): void {
     dcRepo.markQuarantinePurged(this.db, id, ts);
+  }
+
+  // ---------------- Snapshots de Restauração do Debloat (schema v10) ----------------
+  insertDebloatSnapshot(
+    id: string,
+    createdAt: number,
+    label: string,
+    trigger: DebloatSnapshotTrigger,
+    payload: DebloatSnapshotPayload,
+    sha256: string
+  ): void {
+    debloatSnapRepo.insertDebloatSnapshot(this.db, id, createdAt, label, trigger, payload, sha256);
+  }
+  updateDebloatSnapshotPayload(id: string, payload: DebloatSnapshotPayload, sha256: string): void {
+    debloatSnapRepo.updateDebloatSnapshotPayload(this.db, id, payload, sha256);
+  }
+  listDebloatSnapshotsRaw(limit = 100): debloatSnapRepo.RawDebloatSnapshotRow[] {
+    return debloatSnapRepo.listDebloatSnapshotsRaw(this.db, limit);
+  }
+  getDebloatSnapshotRaw(id: string): debloatSnapRepo.RawDebloatSnapshotRow | null {
+    return debloatSnapRepo.getDebloatSnapshotRaw(this.db, id);
+  }
+  deleteDebloatSnapshot(id: string): boolean {
+    return debloatSnapRepo.deleteDebloatSnapshot(this.db, id);
   }
 
   close(): void {

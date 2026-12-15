@@ -1,7 +1,10 @@
+import type { DebloatRestorationClass } from '@shared/types/debloat-backup';
 import type { RestartRequirement } from '@shared/types/optimization';
 
 export interface ChangeNoteProps {
-  reversible: boolean;
+  reversible?: boolean;
+  /** Classe de restauração do Debloat (exibida no lugar de Reversível/Não reversível quando informada). */
+  restorationClass?: DebloatRestorationClass;
   restart?: RestartRequirement;
   /** Campo opcional: quando true, exibe "Reduz a proteção" em vermelho. */
   reducesProtection?: boolean;
@@ -14,26 +17,35 @@ const RESTART_LABELS: Record<Exclude<RestartRequirement, 'none'>, string> = {
   reboot: 'Exige reinício'
 };
 
+const RESTORATION_CLASS_META: Record<DebloatRestorationClass, { text: string; tone: 'safe' | 'moderate' | 'danger' }> = {
+  local: { text: 'Restauração local (sem internet)', tone: 'safe' },
+  internet: { text: 'Reinstalação pela internet', tone: 'moderate' },
+  manual: { text: 'Sem restauração automática', tone: 'danger' }
+};
+
 export function ChangeNote({
-  reversible,
+  reversible = true,
+  restorationClass,
   restart = 'none',
   reducesProtection = false,
   className = ''
 }: ChangeNoteProps) {
-  const items: Array<{ text: string; danger: boolean }> = [];
+  const items: Array<{ text: string; tone: 'neutral' | 'safe' | 'moderate' | 'danger' }> = [];
 
-  if (reversible) {
-    items.push({ text: 'Reversível', danger: false });
+  if (restorationClass) {
+    items.push(RESTORATION_CLASS_META[restorationClass]);
+  } else if (reversible) {
+    items.push({ text: 'Reversível', tone: 'neutral' });
   } else {
-    items.push({ text: 'Não reversível', danger: true });
+    items.push({ text: 'Não reversível', tone: 'danger' });
   }
 
   if (restart !== 'none') {
-    items.push({ text: RESTART_LABELS[restart], danger: false });
+    items.push({ text: RESTART_LABELS[restart], tone: 'neutral' });
   }
 
   if (reducesProtection) {
-    items.push({ text: 'Reduz a proteção', danger: true });
+    items.push({ text: 'Reduz a proteção', tone: 'danger' });
   }
 
   return (
@@ -47,9 +59,13 @@ export function ChangeNote({
           )}
           <span
             className={
-              item.danger
+              item.tone === 'danger'
                 ? 'font-medium text-[var(--risk-experimental)]'
-                : 'text-[var(--text-muted)]'
+                : item.tone === 'moderate'
+                  ? 'font-medium text-[var(--warn)]'
+                  : item.tone === 'safe'
+                    ? 'font-medium text-[var(--risk-safe)]'
+                    : 'text-[var(--text-muted)]'
             }
           >
             {item.text}
