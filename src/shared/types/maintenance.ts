@@ -112,6 +112,10 @@ export interface MaintenanceOpResult {
   error: string | null;
   /** Aviso exibido quando a operação concluiu mas falhou ao gravar o resultado final no histórico. */
   historyWarning?: string | null;
+  /** True quando chkdsk /f encerrou sem comprovar agendamento no BootExecute. */
+  scheduleUnconfirmed?: boolean;
+  /** Comando sugerido para o usuário copiar e executar manualmente em um terminal elevado (o app nunca executa). */
+  manualCommand?: string | null;
   /** Preenchido apenas para clean-temp (separando estimativa da remoção efetiva). */
   cleanupMetrics?: {
     estimatedBytes: number;

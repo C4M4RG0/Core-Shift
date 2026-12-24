@@ -1,6 +1,7 @@
 import { access, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
+import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, type AllowedBinary, type ExecResult } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -106,7 +107,7 @@ export class WindowsOfficialCleanupService {
     }
 
     const output = sanitizeConsoleOutput([res.stdout, res.stderr].filter(Boolean).join('\n'), 6000);
-    const requiresAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(output);
+    const requiresAdmin = isElevationRequiredError(res.exitCode, output);
     const rebootRequired = res.exitCode === 3010;
     const ok = (res.exitCode === 0 || rebootRequired) && !requiresAdmin;
 

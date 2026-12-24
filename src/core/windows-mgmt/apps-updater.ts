@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isUacDeniedOrCanceledError } from '@core/security/elevation-error';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -322,9 +323,7 @@ export class AppsUpdaterService {
             'O WinGet retornou código 0, mas a nova consulta não confirmou alteração de versão. Verifique o aplicativo manualmente.';
         }
       } else {
-        const uacDenied = /1223|740|cancelad|canceled|cancelled|eleva|access is denied|acesso negado/i.test(
-          `${res.stderr} ${res.stdout}`
-        );
+        const uacDenied = isUacDeniedOrCanceledError(res.exitCode, `${res.stderr} ${res.stdout}`);
         item.status = 'failed';
         const snippet = `${res.stderr || res.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
         item.message = uacDenied

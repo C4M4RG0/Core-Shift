@@ -258,16 +258,29 @@ export function SystemMaintenanceTab({
     }
   };
 
+  const confirmedDrive = env?.systemDriveValid && env.systemDrive ? env.systemDrive : null;
+  const driveLabel = confirmedDrive ?? 'unidade não confirmada';
+
+  const handleCopyManualCommand = async (cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedMsg(`Comando copiado: ${cmd}`);
+      setTimeout(() => setCopiedMsg(null), 3000);
+    } catch {
+      setError('Não foi possível copiar o comando para a área de transferência.');
+    }
+  };
+
   const handleCopyConfig = async () => {
     const opsList = OPERATION_CARDS.filter((c) => selectedOps.has(c.id));
     const lines = [
       'CoreShift — Configuração de Manutenção do Sistema',
-      `Unidade do Windows: ${env?.systemDrive ?? 'C:'}${env?.systemDriveFileSystem ? ` (${env.systemDriveFileSystem})` : ''}`,
+      `Unidade do Windows: ${driveLabel}${confirmedDrive && env?.systemDriveFileSystem ? ` (${env.systemDriveFileSystem})` : ''}`,
       `Privilégios atuais: ${env?.userIsAdmin ? 'Administrador' : 'Usuário padrão'}`,
       `Ponto de restauração antes de iniciar: ${createRestorePoint ? 'Sim' : 'Não'}`,
       `Operações selecionadas (${opsList.length} de 6):`,
       ...(opsList.length > 0
-        ? opsList.map((o) => `  - ${o.title} [${o.command.replace('<unidade>', env?.systemDrive ?? 'C:')}]`)
+        ? opsList.map((o) => `  - ${o.title} [${o.command.replace('<unidade>', driveLabel)}]`)
         : ['  (nenhuma operação selecionada)']),
       ...(selectedOps.has('clean-temp')
         ? [`Escopos de limpeza selecionados: ${Array.from(tempScopes).join(', ') || 'nenhum'}`]
@@ -338,7 +351,7 @@ export function SystemMaintenanceTab({
   const canConfirmReview =
     Boolean(reviewOps && reviewOps.length > 0) &&
     (!reviewNeedsTempConfirm || (confirmTempCleanup && tempScopes.size > 0 && Boolean(tempPlan) && !preparingTempPlan)) &&
-    (!reviewNeedsChkdskConfirm || confirmChkdskFix);
+    (!reviewNeedsChkdskConfirm || (confirmChkdskFix && Boolean(confirmedDrive)));
 
   const restorePointPaused =
     queue &&
@@ -510,10 +523,14 @@ export function SystemMaintenanceTab({
           </List>
 
           {reviewNeedsChkdskConfirm && (
-            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)]">
+            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)] space-y-2">
+              <div className="text-[11px] text-[var(--warn)]">
+                Aviso: no volume do Windows em uso, o CoreShift não responde automaticamente a perguntas interativas nem altera o registro de inicialização, portanto o aplicativo pode não conseguir agendar o reparo.
+              </div>
               <Checkbox
-                label={`Confirmação específica (chkdsk ${env?.systemDrive ?? 'C:'} /f): entendo que a reparação do volume do Windows pode ser agendada para o próximo boot e que qualquer reinicialização será feita manualmente por mim.`}
+                label={`Confirmação específica (chkdsk ${driveLabel} /f): entendo que a reparação do volume do Windows pode não ser agendada automaticamente e que qualquer reinicialização será feita manualmente por mim.`}
                 checked={confirmChkdskFix}
+                disabled={!confirmedDrive}
                 onChange={(e) => setConfirmChkdskFix(e.target.checked)}
               />
             </div>
@@ -582,7 +599,8 @@ export function SystemMaintenanceTab({
         <List ariaLabel="Operações de manutenção do sistema" className="border-0">
           {OPERATION_CARDS.map((op) => {
             const checked = selectedOps.has(op.id);
-            const displayCommand = op.command.replace('<unidade>', env?.systemDrive ?? 'C:');
+            const chkdskFixBlocked = op.id === 'chkdsk-fix' && Boolean(env && !env.systemDriveValid);
+            const displayCommand = op.command.replace('<unidade>', driveLabel);
             return (
               <ListRow key={op.id} selected={checked} className="flex-col items-stretch gap-2.5 py-3.5 px-4 text-[12.5px]">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -590,12 +608,17 @@ export function SystemMaintenanceTab({
                     <Checkbox
                       label={op.title}
                       description={displayCommand}
-                      checked={checked}
-                      disabled={isRunning}
+                      checked={checked && !chkdskFixBlocked}
+                      disabled={isRunning || chkdskFixBlocked}
                       onChange={() => toggleOp(op.id)}
                     />
                     <p className="pl-6 text-[var(--text-secondary)]">{op.description}</p>
                     <p className="pl-6 text-[11px] text-[var(--text-muted)]">{op.effects}</p>
+                    {chkdskFixBlocked && (
+                      <p className="pl-6 text-[11px] text-[var(--warn)]">
+                        Desabilitado: unidade não confirmada. Confirme o volume do Windows antes de usar chkdsk /f.
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
@@ -609,7 +632,7 @@ export function SystemMaintenanceTab({
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={isBusy}
+                      disabled={isBusy || chkdskFixBlocked}
                       icon={<Play className="w-3 h-3" />}
                       onClick={() => openReviewFor([op.id])}
                     >
@@ -779,6 +802,28 @@ export function SystemMaintenanceTab({
                       >
                         Executar SFC individualmente
                       </Button>
+                    </div>
+                  )}
+
+                  {item.id === 'chkdsk-fix' && item.scheduleUnconfirmed && item.manualCommand && (
+                    <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--warn)] space-y-2 text-[11px]">
+                      <div className="font-semibold text-[var(--warn)]">Agendamento não confirmado</div>
+                      <p className="text-[var(--text-secondary)]">
+                        Para agendar a reparação do volume do Windows para a próxima reinicialização, copie o comando abaixo e execute-o manualmente em um terminal como Administrador (o CoreShift não executa este comando nem altera BootExecute):
+                      </p>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <code className="px-2 py-1 rounded-[var(--radius-control)] bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-[var(--text-primary)] mono-num">
+                          {item.manualCommand}
+                        </code>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<ClipboardCopy className="w-3 h-3" />}
+                          onClick={() => void handleCopyManualCommand(item.manualCommand!)}
+                        >
+                          Copiar comando
+                        </Button>
+                      </div>
                     </div>
                   )}
 

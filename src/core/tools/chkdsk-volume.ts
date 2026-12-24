@@ -203,6 +203,10 @@ export interface ChkdskInterpretation {
   error: string | null;
   /** True apenas quando /scan termina com código 0 (nenhum erro encontrado). */
   scanClean: boolean;
+  /** True quando chkdsk /f encerra sem comprovação de agendamento em BootExecute. */
+  scheduleUnconfirmed?: boolean;
+  /** Comando manual sugerido para cópia pelo usuário em terminal como Administrador. */
+  manualCommand?: string | null;
 }
 
 /**
@@ -223,12 +227,15 @@ export function interpretChkdskResult(params: {
   }
 
   if (mode === 'fix') {
+    const manualCommand = `chkdsk ${drive} /f`;
     if (bootScheduleProven) {
       return {
         status: 'scheduled-reboot',
         summary: `Reparação do volume ${drive} agendada para a próxima reinicialização (confirmado em BootExecute). Reinicie manualmente quando desejar.`,
         error: null,
-        scanClean: false
+        scanClean: false,
+        scheduleUnconfirmed: false,
+        manualCommand: null
       };
     }
     if (exitCode === 0) {
@@ -236,7 +243,9 @@ export function interpretChkdskResult(params: {
         status: 'success',
         summary: `Nenhum erro encontrado no volume ${drive} (código 0). Agendamento não confirmado.`,
         error: null,
-        scanClean: true
+        scanClean: true,
+        scheduleUnconfirmed: true,
+        manualCommand
       };
     }
     if (exitCode === 1) {
@@ -244,7 +253,9 @@ export function interpretChkdskResult(params: {
         status: 'success',
         summary: `Erros encontrados e corrigidos no volume ${drive} (código 1).`,
         error: null,
-        scanClean: false
+        scanClean: false,
+        scheduleUnconfirmed: false,
+        manualCommand: null
       };
     }
     if (exitCode === 2) {
@@ -252,7 +263,9 @@ export function interpretChkdskResult(params: {
         status: 'success',
         summary: `Limpeza de disco concluída no volume ${drive} com /f (código 2).`,
         error: null,
-        scanClean: false
+        scanClean: false,
+        scheduleUnconfirmed: false,
+        manualCommand: null
       };
     }
     if (exitCode === 3) {
@@ -260,11 +273,20 @@ export function interpretChkdskResult(params: {
         status: 'inconclusive',
         summary: `Não foi possível verificar ou corrigir o volume ${drive} (código 3). Agendamento não confirmado.`,
         error: null,
-        scanClean: false
+        scanClean: false,
+        scheduleUnconfirmed: true,
+        manualCommand
       };
     }
-    const errMsg = `chkdsk /f encerrou com código ${exitCode}.`;
-    return { status: 'failed', summary: errMsg, error: errMsg, scanClean: false };
+    const errMsg = `chkdsk /f encerrou com código ${exitCode}. Agendamento não confirmado.`;
+    return {
+      status: 'failed',
+      summary: errMsg,
+      error: errMsg,
+      scanClean: false,
+      scheduleUnconfirmed: true,
+      manualCommand
+    };
   }
 
   // mode === 'scan'

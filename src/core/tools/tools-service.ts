@@ -1,5 +1,6 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
-import { runBinary, spawnDetachedBinary } from '@core/security/exec';
+import { isElevationRequiredError } from '@core/security/elevation-error';
+import { runBinary, spawnDetachedBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   IntegrityCheckKind,
@@ -7,11 +8,20 @@ import type {
   TrimStatusReport
 } from '@shared/types/v050';
 
+export type ToolsBinaryRunner = (
+  binary: AllowedBinary,
+  args: readonly string[],
+  options?: ExecOptions
+) => Promise<ExecResult>;
+
 export class ToolsService {
-  constructor(private readonly logger?: AppLogger) {}
+  constructor(
+    private readonly logger?: AppLogger,
+    private readonly runner: ToolsBinaryRunner = runBinary
+  ) {}
 
   async checkTrim(): Promise<TrimStatusReport> {
-    const res = await runBinary('fsutil', ['behavior', 'query', 'DisableDeleteNotify'], {
+    const res = await this.runner('fsutil', ['behavior', 'query', 'DisableDeleteNotify'], {
       timeoutMs: 10000,
       encoding: 'oem'
     });
@@ -39,10 +49,10 @@ export class ToolsService {
       args = ['/Online', '/Cleanup-Image', '/ScanHealth'];
     }
 
-    const res = await runBinary(binary, args, { timeoutMs: 120000, encoding: 'oem' });
+    const res = await this.runner(binary, args, { timeoutMs: 120000, encoding: 'oem' });
     const durationMs = Date.now() - started;
     const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
-    const requiresAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(output);
+    const requiresAdmin = isElevationRequiredError(res.exitCode, output);
     const ok = res.exitCode === 0 && !requiresAdmin;
 
     let summary: string;

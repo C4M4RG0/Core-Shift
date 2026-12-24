@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-24  
-> **Versão atual**: `2.1.3` (Etapa 1 concluída sobre `v2.1.2` commit `9df3049`: resolvedor real `drive-volume-info.ps1` ligado em `main.ts`, validação fail-closed de TEMP e verificação de `realpath` contra junções para discos externos)  
+> **Versão atual**: `2.1.3` (Etapas 1–2 concluídas sobre `v2.1.2` commit `9df3049`: proteção fail-closed de TEMP ligada no app; helper compartilhado de erro de elevação sem falso positivo em `.740`, tratamento honesto de `chkdsk /f` sem agendamento confirmado e remoção do fallback `C:`)  
 > **Schema SQLite**: versão `12` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`, `debloat_snapshots`, `duplicate_removals`, `maintenance_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.

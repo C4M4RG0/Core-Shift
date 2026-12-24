@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { HardwareCollector } from '@core/hardware/collector';
 import type { NetworkService } from '@core/network/network-service';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
+import { isElevationRequiredError } from '@core/security/elevation-error';
 import {
   ExecError,
   runBinary,
@@ -662,7 +663,7 @@ export class SystemMaintenanceService {
             item.exitCode = res.exitCode;
             item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
             item.outputExcerpt = out.slice(-4000);
-            const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
+            const needsAdmin = isElevationRequiredError(res.exitCode, out);
             const needsSource = /0x800f081f/i.test(out);
             if (res.exitCode === 0 && !needsAdmin) {
               dismSucceeded = true;
@@ -683,7 +684,7 @@ export class SystemMaintenanceService {
             item.exitCode = res.exitCode;
             item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
             item.outputExcerpt = out.slice(-4000);
-            const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
+            const needsAdmin = isElevationRequiredError(res.exitCode, out);
             if (res.exitCode === 3010) {
               item.status = 'reboot-required';
               item.summary = 'Reparo concluído; reinicialização necessária para finalizar alterações.';
@@ -760,6 +761,8 @@ export class SystemMaintenanceService {
               item.status = parsed.status;
               item.summary = parsed.summary;
               item.error = parsed.error;
+              item.scheduleUnconfirmed = parsed.scheduleUnconfirmed ?? false;
+              item.manualCommand = parsed.manualCommand ?? null;
             }
         } else if (item.id === 'flush-dns') {
           const dnsRes = await this.network.flushDns();

@@ -1,4 +1,5 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
+import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
@@ -407,7 +408,7 @@ export class AppsManager {
     // 0 = sucesso; 3010 = sucesso com reinicialização pendente (ERROR_SUCCESS_REBOOT_REQUIRED)
     if (res.exitCode !== 0 && res.exitCode !== 3010) {
       const errText = sanitizeConsoleOutput([res.stderr, res.stdout].filter(Boolean).join(' '));
-      if (res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(errText)) {
+      if (isElevationRequiredError(res.exitCode, errText)) {
         throw new Error('Esta operação exige que o CoreShift seja executado como Administrador.');
       }
       throw new Error(errText || `DISM retornou código ${res.exitCode}.`);
