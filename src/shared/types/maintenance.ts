@@ -76,6 +76,14 @@ export interface RestorePointResult {
   message: string;
 }
 
+export type MaintenanceTerminationReason =
+  | 'completed'
+  | 'native-exit-code'
+  | 'timeout'
+  | 'requested-termination'
+  | 'output-limit-exceeded'
+  | 'spawn-error';
+
 export interface MaintenanceOpResult {
   id: MaintenanceOpId;
   title: string;
@@ -84,6 +92,12 @@ export interface MaintenanceOpResult {
   startedAt: number | null;
   finishedAt: number | null;
   durationMs: number | null;
+  /** Tempo decorrido atualizado em fluxo enquanto a operação está em execução. */
+  elapsedMs?: number | null;
+  /** True quando a operação longa passou do tempo esperado e segue em execução ("Demorando mais que o normal"). */
+  slowRunning?: boolean;
+  /** Motivo técnico separado de encerramento do processo. */
+  terminationReason?: MaintenanceTerminationReason | null;
   exitCode: number | null;
   summary: string | null;
   outputExcerpt: string | null;

@@ -666,12 +666,37 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
                         </span>
                       )}
                     </div>
-                    <span className={`font-medium ${statusTokenToClass(meta.color)}`}>{meta.label}</span>
+                    <span
+                      className={`font-medium ${
+                        item.status === 'running' && item.slowRunning
+                          ? 'text-[var(--warn)]'
+                          : statusTokenToClass(meta.color)
+                      }`}
+                    >
+                      {item.status === 'running' && item.slowRunning ? 'Demorando mais que o normal' : meta.label}
+                    </span>
                   </div>
 
                   {item.status === 'running' && (
-                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                      <div className="h-full w-1/3 bg-[var(--accent)] animate-pulse rounded-full" />
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] tabular-nums">
+                        <span>
+                          Tempo decorrido: {formatDurationSec(item.elapsedMs ?? 0, 0)}
+                        </span>
+                        <span>
+                          Progresso: {item.progressPct !== null ? `${item.progressPct}%` : 'Não disponível'}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                        {item.progressPct !== null ? (
+                          <div
+                            className="h-full bg-[var(--accent)] rounded-full transition-all"
+                            style={{ width: `${Math.min(100, Math.max(0, item.progressPct))}%` }}
+                          />
+                        ) : (
+                          <div className="h-full w-1/3 bg-[var(--accent)] animate-pulse rounded-full" />
+                        )}
+                      </div>
                     </div>
                   )}
 

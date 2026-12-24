@@ -473,7 +473,11 @@ app.whenReady().then(() => {
     theme: initialSettings.theme,
     startMinimized,
     shouldCloseToTray: () => settings.get().closeToTray,
-    isQuitting: () => isQuitting
+    isQuitting: () => isQuitting,
+    isMaintenanceRunning: () => maintenance.getQueueState().running,
+    onCloseCancelled: () => {
+      isQuitting = false;
+    }
   });
 
   const syncWindowVisibility = (visible: boolean) => {

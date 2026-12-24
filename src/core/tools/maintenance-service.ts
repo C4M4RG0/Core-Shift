@@ -2,7 +2,16 @@ import crypto from 'node:crypto';
 import type { HardwareCollector } from '@core/hardware/collector';
 import type { NetworkService } from '@core/network/network-service';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
-import { runBinary, type AllowedBinary, type ExecResult } from '@core/security/exec';
+import {
+  ExecError,
+  runBinary,
+  runLongBinary,
+  type AllowedBinary,
+  type ExecResult,
+  type LongAllowedBinary,
+  type LongExecProgress,
+  type LongExecResult
+} from '@core/security/exec';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
@@ -37,8 +46,19 @@ const CANONICAL_ORDER: readonly MaintenanceOpId[] = [
   'clean-temp'
 ];
 
+export interface MaintenanceLongCommandHooks {
+  onProgress?: (progress: LongExecProgress) => void;
+  onSlow?: (elapsedMs: number) => void;
+}
+
 export interface MaintenanceExecutor {
   runCommand(binary: AllowedBinary, args: readonly string[], timeoutMs?: number): Promise<ExecResult>;
+  /** Execução longa em fluxo (DISM, SFC, CHKDSK) sem encerramento automático por timeout. */
+  runLongCommand?(
+    binary: LongAllowedBinary,
+    args: readonly string[],
+    hooks?: MaintenanceLongCommandHooks
+  ): Promise<LongExecResult>;
   createRestorePoint(): Promise<RestorePointResult>;
 }
 
@@ -46,6 +66,15 @@ export function createDefaultMaintenanceExecutor(): MaintenanceExecutor {
   return {
     runCommand(binary, args, timeoutMs = 120000) {
       return runBinary(binary, args, { timeoutMs, encoding: binary === 'powershell' ? 'utf8' : 'oem' });
+    },
+    runLongCommand(binary, args, hooks) {
+      return runLongBinary(binary, args, {
+        encoding: 'oem',
+        expectedDurationMs: 120_000,
+        maxOutputBytes: 64 * 1024,
+        onProgress: hooks?.onProgress,
+        onSlow: hooks?.onSlow
+      });
     },
     async createRestorePoint(): Promise<RestorePointResult> {
       const res = await runBinary(
@@ -382,15 +411,51 @@ export class SystemMaintenanceService {
 
         item.startedAt = Date.now();
         item.status = 'running';
+        item.elapsedMs = 0;
+        item.slowRunning = false;
+        item.terminationReason = null;
         item.summary = 'Executando...';
         this.emitChange();
 
+        const runLong = async (
+          binary: LongAllowedBinary,
+          args: readonly string[],
+          fallbackTimeoutMs = 120000
+        ): Promise<ExecResult> => {
+          if (this.executor.runLongCommand) {
+            return this.executor.runLongCommand(binary, args, {
+              onProgress: (p) => {
+                item.elapsedMs = p.elapsedMs;
+                item.progressPct = p.progressPct;
+                item.slowRunning = p.slowRunning;
+                if (p.outputExcerpt) {
+                  item.outputExcerpt = sanitizeOutput(p.outputExcerpt).slice(-4000);
+                }
+                if (p.slowRunning) {
+                  item.summary =
+                    'Demorando mais que o normal — aguardando conclusão do Windows (o CoreShift não encerra reparos à força).';
+                }
+                this.emitChange();
+              },
+              onSlow: (elapsed) => {
+                item.elapsedMs = elapsed;
+                item.slowRunning = true;
+                item.summary =
+                  'Demorando mais que o normal — aguardando conclusão do Windows (o CoreShift não encerra reparos à força).';
+                this.emitChange();
+              }
+            });
+          }
+          return this.executor.runCommand(binary, args, fallbackTimeoutMs);
+        };
+
         try {
           if (item.id === 'dism-restore') {
-            const res = await this.executor.runCommand('dism', ['/Online', '/Cleanup-Image', '/RestoreHealth'], 120000);
+            const res = await runLong('dism', ['/Online', '/Cleanup-Image', '/RestoreHealth']);
             const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
             item.exitCode = res.exitCode;
-            item.outputExcerpt = out.slice(0, 4000);
+            item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
+            item.outputExcerpt = out.slice(-4000);
             const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
             const needsSource = /0x800f081f/i.test(out);
             if (res.exitCode === 0 && !needsAdmin) {
@@ -406,49 +471,52 @@ export class SystemMaintenanceService {
                   : `DISM encerrou com código ${res.exitCode}.`;
               item.summary = item.error;
             }
-        } else if (item.id === 'sfc-scan') {
-          const res = await this.executor.runCommand('sfc', ['/scannow'], 120000);
-          const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-          item.exitCode = res.exitCode;
-          item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
-          if (res.exitCode === 3010) {
-            item.status = 'reboot-required';
-            item.summary = 'Reparo concluído; reinicialização necessária para finalizar alterações.';
-          } else if (res.exitCode === 0 && !needsAdmin) {
-            item.status = 'success';
-            item.summary = 'Verificação e reparo de arquivos protegidos concluídos.';
-          } else {
-            item.status = 'failed';
-            item.error = needsAdmin ? 'Exige execução como Administrador.' : `SFC encerrou com código ${res.exitCode}.`;
-            item.summary = item.error;
-          }
-        } else if (item.id === 'chkdsk-scan') {
-          const res = await this.executor.runCommand('chkdsk', [drive, '/scan'], 120000);
-          const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-          item.exitCode = res.exitCode;
-          item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
-          if (needsAdmin) {
-            item.status = 'failed';
-            item.error = 'Exige execução como Administrador para verificar o volume.';
-            item.summary = item.error;
-          } else if (res.exitCode === 0) {
-            item.status = 'success';
-            item.summary = `Varredura online em ${drive} concluída sem erros críticos.`;
-          } else if (res.exitCode === 1 || res.exitCode === 2 || res.exitCode === 3) {
-            item.status = 'inconclusive';
-            item.summary = `A varredura em ${drive} encontrou indícios que podem exigir reparação offline (chkdsk ${drive} /f).`;
-          } else {
-            item.status = 'failed';
-            item.error = `chkdsk /scan retornou código ${res.exitCode}.`;
-            item.summary = item.error;
-          }
-        } else if (item.id === 'chkdsk-fix') {
-          const res = await this.executor.runCommand('chkdsk', [drive, '/f'], 60000);
-          const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-          item.exitCode = res.exitCode;
-          item.outputExcerpt = out.slice(0, 4000);
+          } else if (item.id === 'sfc-scan') {
+            const res = await runLong('sfc', ['/scannow']);
+            const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
+            item.exitCode = res.exitCode;
+            item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
+            item.outputExcerpt = out.slice(-4000);
+            const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
+            if (res.exitCode === 3010) {
+              item.status = 'reboot-required';
+              item.summary = 'Reparo concluído; reinicialização necessária para finalizar alterações.';
+            } else if (res.exitCode === 0 && !needsAdmin) {
+              item.status = 'success';
+              item.summary = 'Verificação e reparo de arquivos protegidos concluídos.';
+            } else {
+              item.status = 'failed';
+              item.error = needsAdmin ? 'Exige execução como Administrador.' : `SFC encerrou com código ${res.exitCode}.`;
+              item.summary = item.error;
+            }
+          } else if (item.id === 'chkdsk-scan') {
+            const res = await runLong('chkdsk', [drive, '/scan']);
+            const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
+            item.exitCode = res.exitCode;
+            item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
+            item.outputExcerpt = out.slice(-4000);
+            const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
+            if (needsAdmin) {
+              item.status = 'failed';
+              item.error = 'Exige execução como Administrador para verificar o volume.';
+              item.summary = item.error;
+            } else if (res.exitCode === 0) {
+              item.status = 'success';
+              item.summary = `Varredura online em ${drive} concluída sem erros críticos.`;
+            } else if (res.exitCode === 1 || res.exitCode === 2 || res.exitCode === 3) {
+              item.status = 'inconclusive';
+              item.summary = `A varredura em ${drive} encontrou indícios que podem exigir reparação offline (chkdsk ${drive} /f).`;
+            } else {
+              item.status = 'failed';
+              item.error = `chkdsk /scan retornou código ${res.exitCode}.`;
+              item.summary = item.error;
+            }
+          } else if (item.id === 'chkdsk-fix') {
+            const res = await runLong('chkdsk', [drive, '/f'], 60000);
+            const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
+            item.exitCode = res.exitCode;
+            item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
+            item.outputExcerpt = out.slice(-4000);
           const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
 
           if (needsAdmin) {
@@ -504,7 +572,15 @@ export class SystemMaintenanceService {
         }
       } catch (err) {
         item.status = 'failed';
-        item.error = err instanceof Error ? err.message : String(err);
+        if (err instanceof ExecError) {
+          item.terminationReason = err.details?.terminationReason ?? null;
+          item.error =
+            err.details?.terminationReason === 'requested-termination'
+              ? 'O processo foi encerrado antes da conclusão; o serviço do Windows pode continuar executando o reparo em segundo plano.'
+              : err.message;
+        } else {
+          item.error = err instanceof Error ? err.message : String(err);
+        }
         item.summary = item.error;
       }
 

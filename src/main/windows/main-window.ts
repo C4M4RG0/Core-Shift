@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { APP_HOST, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
 import type { ThemeMode } from '@shared/types/app';
 import { isTrustedOrigin } from '@main/security/policy';
+import { confirmCloseDuringMaintenance } from './close-guard';
 
 export const WINDOW_BG_DARK = '#1E1F21';
 export const WINDOW_BG_LIGHT = '#F3F3F2';
@@ -28,6 +29,8 @@ export interface CreateMainWindowOptions {
   startMinimized: boolean;
   shouldCloseToTray: () => boolean;
   isQuitting: () => boolean;
+  isMaintenanceRunning?: () => boolean;
+  onCloseCancelled?: () => void;
 }
 
 export function createMainWindow(opts: CreateMainWindowOptions): BrowserWindow {
@@ -77,6 +80,11 @@ export function createMainWindow(opts: CreateMainWindowOptions): BrowserWindow {
     if (!opts.isQuitting() && opts.shouldCloseToTray()) {
       event.preventDefault();
       win.hide();
+      return;
+    }
+    if (opts.isMaintenanceRunning && !confirmCloseDuringMaintenance(win, opts.isMaintenanceRunning)) {
+      event.preventDefault();
+      opts.onCloseCancelled?.();
     }
   });
 
