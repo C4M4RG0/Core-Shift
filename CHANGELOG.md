@@ -5,6 +5,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [2.1.2] - 2026-12-23
 
+### Segurança e Dependências
+- **Etapa 7 — Atualização do Electron (45.6.1 → 45.8.2) e dependências do PR #2** (`package.json`, `package-lock.json`):
+  - Atualizadas as dependências de desenvolvimento acompanhando o PR #2 do Dependabot: `electron` (`^45.6.1` → `^45.8.2`), `typescript` (`^7.0.2` → `^7.1.2`), `vite` (`^8.4.1` → `^8.4.4`, resolvido em `8.4.6`), `lucide-react` (`^1.87.0` → `^1.94.0`), `@types/node` (`^26.6.11` → `^26.6.12`) e `@types/react` (`^19.3.3` → `^19.3.4`).
+  - Correções de segurança/estabilidade incluídas no Electron `45.6.1 → 45.8.2`: atualizações do Chromium (`156.0.8078.149` → `156.0.8078.157` → `156.0.8078.159`), Node.js `v24.24.0` e backports de ANGLE, Chromium, Dawn, ICU, PDFium, Skia, V8 e WebRTC.
+  - Confirmado que `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` e a CSP permanecem inalterados; validado com `npm ci`, `npm run typecheck`, `npm run build` e 3 execuções seguidas da suíte completa (**368 testes em 86 suítes**). `npm audit`: 7 moderados antes e 7 moderados depois (0 em produção via `npm audit --omit=dev`).
+
 ### Corrigido
 - **Etapa 6 — Quarentena: streaming > 2 GiB, segurança entre discos, paginação > 300 itens e textos reais** (`src/core/deep-clean/quarantine-manager.ts`, `src/core/storage/{database,repositories/deep-clean-repo}.ts`, `src/shared/types/deep-clean.ts`, `src/renderer/components/{deep-clean/DeepCleanPlanReviewPanel,deep-clean/DeepCleanSecondaryPanels,duplicates/DuplicatesTab,history/DuplicateRemovalsHistorySection}.tsx`, `tests/quarantine-etapa6-v212.test.ts`):
   - Substituído `readFile` por SHA-256 em fluxo (`computeFullHash`) em `quarantineFile` e `restoreItem`, suportando arquivos acima de 2 GiB com memória constante (sem `ERR_FS_FILE_TOO_LARGE`).
