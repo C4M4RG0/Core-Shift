@@ -22,6 +22,7 @@ import type {
   MaintenanceOpId,
   MaintenanceOpResult,
   MaintenanceQueueState,
+  MaintenanceRunHistoryRecord,
   MaintenanceRunRequest,
   RestorePointResult,
   TempScopeId,
@@ -841,20 +842,36 @@ export class SystemMaintenanceService {
     }
   }
 
+  /**
+   * Lista somente leitura do histórico de execuções da Manutenção do sistema (`maintenance_runs`),
+   * sanitizando qualquer identificador completo de volume ou caminho com nome de usuário.
+   */
+  listHistory(limit = 100): MaintenanceRunHistoryRecord[] {
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+    return this.db.listMaintenanceRuns(safeLimit).map((r) => ({
+      id: r.id,
+      runId: r.runId,
+      opId: r.opId,
+      title: sanitizeOutput(r.title),
+      command: sanitizeOutput(r.command),
+      targetDrive: normalizeDriveLetter(r.targetDrive),
+      volumeIdShort: shortenVolumeId(r.volumeIdShort),
+      isAdmin: Boolean(r.isAdmin),
+      status: r.status,
+      exitCode: r.exitCode,
+      terminationReason: r.terminationReason,
+      durationMs: r.durationMs,
+      summary: r.summary ? sanitizeOutput(r.summary) : null,
+      error: r.error ? sanitizeOutput(r.error) : null,
+      startedAt: r.startedAt,
+      finishedAt: r.finishedAt
+    }));
+  }
+
   private recordHistory(item: MaintenanceOpResult): void {
-    const ts = Date.now();
+    // A tabela dedicada `maintenance_runs` (exibida em Histórico → Manutenção do sistema)
+    // é o registro principal das execuções de manutenção, evitando duplicação no histórico geral.
     this.logger?.info('maintenance', `${item.title}: ${item.status} (${item.durationMs ?? 0}ms)`);
-    try {
-      this.db.recordOperation({
-        id: `op-maint-${ts}-${crypto.randomBytes(3).toString('hex')}`,
-        ts,
-        kind: 'apply',
-        optimizationIds: [item.id],
-        summary: `Manutenção (${item.title}): ${item.status}${item.summary ? ` — ${item.summary}` : ''}`
-      });
-    } catch {
-      // ignore
-    }
   }
 
   private emitChange(): void {

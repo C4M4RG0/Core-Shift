@@ -479,6 +479,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.maintenanceStart, schemas.maintenanceStartArgsSchema, (r) => deps.maintenance.startMaintenance(r));
   handle(IPC_INVOKE.maintenanceStopAfterCurrent, schemas.emptyArgsSchema, () => deps.maintenance.requestStopAfterCurrent());
   handle(IPC_INVOKE.maintenanceExportLog, schemas.emptyArgsSchema, () => exportMaintenanceLogDialog(deps));
+  handle(IPC_INVOKE.maintenanceHistory, schemas.maintenanceHistoryArgsSchema, (a) =>
+    deps.maintenance.listHistory(a?.limit ?? 100)
+  );
 
   handle(IPC_INVOKE.driversCenterScan, schemas.driversCenterScanArgsSchema, (a) => deps.driversCenter.scan(a));
   handle(IPC_INVOKE.driversCenterCancelDiscovery, schemas.emptyArgsSchema, () => deps.driversCenter.cancelDiscovery());

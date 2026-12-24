@@ -608,6 +608,13 @@ export const maintenanceStartArgsSchema = z
   })
   .strict();
 
+export const maintenanceHistoryArgsSchema = z
+  .object({
+    limit: z.number().int().min(1).max(200).optional()
+  })
+  .strict()
+  .optional();
+
 const driverIdSchema = z.string().min(2).max(128).regex(/^[A-Za-z0-9_.:-]+$/);
 
 export const driversCenterScanArgsSchema = z

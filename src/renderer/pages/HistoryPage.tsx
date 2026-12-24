@@ -8,6 +8,7 @@ import type {
 } from '@shared/types/backup';
 import type { DebloatSnapshotSummary } from '@shared/types/debloat-backup';
 import type { DuplicateRemovalBatchSummary } from '@shared/types/duplicates';
+import type { MaintenanceRunHistoryRecord } from '@shared/types/maintenance';
 import {
   Button,
   Checkbox,
@@ -32,6 +33,7 @@ import {
   DebloatSnapshotListSection,
   DuplicateRemovalsHistorySection,
   HistoryOperationsLogsPanels,
+  MaintenanceHistorySection,
   runExplorerRestartSafe,
   SnapshotActionsMenu,
   SnapshotCompareView,
@@ -73,6 +75,7 @@ export function HistoryPage() {
   const [snapshots, setSnapshots] = useState<BackupSnapshotSummary[]>([]);
   const [debloatSnapshots, setDebloatSnapshots] = useState<DebloatSnapshotSummary[]>([]);
   const [duplicateRemovals, setDuplicateRemovals] = useState<DuplicateRemovalBatchSummary[]>([]);
+  const [maintenanceRuns, setMaintenanceRuns] = useState<MaintenanceRunHistoryRecord[]>([]);
   const [originFilter, setOriginFilter] = useState<SnapshotOriginFilter>('all');
   const [openSnapshotId, setOpenSnapshotId] = useState<string | null>(null);
   const [openView, setOpenView] = useState<SnapshotDetailView>('items');
@@ -117,16 +120,18 @@ export function HistoryPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [snaps, dSnaps, dupRems, l, o] = await Promise.all([
+      const [snaps, dSnaps, dupRems, mRuns, l, o] = await Promise.all([
         window.coreshift.backup.list(),
         window.coreshift.debloatSnapshots?.list ? window.coreshift.debloatSnapshots.list() : Promise.resolve([]),
         window.coreshift.duplicates?.listRemovals ? window.coreshift.duplicates.listRemovals() : Promise.resolve([]),
+        window.coreshift.maintenance?.history ? window.coreshift.maintenance.history(100) : Promise.resolve([]),
         window.coreshift.logs.list({ limit: 200, level: level === 'all' ? undefined : level }),
         window.coreshift.logs.operations(50)
       ]);
       setSnapshots(snaps);
       setDebloatSnapshots(dSnaps);
       setDuplicateRemovals(dupRems);
+      setMaintenanceRuns(mRuns);
       setLogs(l);
       setOperations(o);
     } finally {
@@ -633,6 +638,8 @@ export function HistoryPage() {
           </div>
         ))}
       </Panel>
+
+      <MaintenanceHistorySection runs={maintenanceRuns} />
 
       <HistoryOperationsLogsPanels
         operations={operations}

@@ -25,6 +25,7 @@ import type {
 } from '@shared/types/maintenance';
 import { Button, Checkbox, List, ListRow, Panel, Toast } from '@renderer/components/ui';
 import { formatBytes, formatDurationSec } from '@renderer/lib/format';
+import { useAppStore } from '@renderer/stores/useAppStore';
 
 function statusTokenToClass(color: string): string {
   if (color.includes('--ok')) return 'text-[var(--ok)]';
@@ -138,7 +139,10 @@ export function SystemMaintenanceTab({
   initialQueue?: MaintenanceQueueState;
   initialReviewOps?: MaintenanceOpId[];
 }) {
+  const setRoute = useAppStore((s) => s.setRoute);
   const [env, setEnv] = useState<MaintenanceEnvironmentInfo | null>(null);
+  const [unknownRunsCount, setUnknownRunsCount] = useState(0);
+  const [unknownBannerDismissed, setUnknownBannerDismissed] = useState(false);
   const [loadingEnv, setLoadingEnv] = useState(false);
   const [selectedOps, setSelectedOps] = useState<Set<MaintenanceOpId>>(new Set());
   const [tempScopes, setTempScopes] = useState<Set<TempScopeId>>(new Set(['user-temp']));
@@ -175,6 +179,16 @@ export function SystemMaintenanceTab({
       .queueState()
       .then((s) => setQueue(s))
       .catch(() => {});
+    // Consulta somente leitura do histórico para avisar sobre execuções interrompidas (nunca repete automaticamente)
+    if (window.coreshift.maintenance?.history) {
+      void window.coreshift.maintenance
+        .history(50)
+        .then((runs) => {
+          const unknownCount = runs.filter((r) => r.status === 'unknown-result').length;
+          setUnknownRunsCount(unknownCount);
+        })
+        .catch(() => {});
+    }
 
     const unsub = window.coreshift.maintenance.onQueueChanged((nextState) => {
       setQueue(nextState);
@@ -418,6 +432,32 @@ export function SystemMaintenanceTab({
       {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
       {copiedMsg && <Toast tone="safe" message={copiedMsg} onDismiss={() => setCopiedMsg(null)} />}
       {exportMsg && <Toast tone="safe" message={exportMsg} onDismiss={() => setExportMsg(null)} />}
+
+      {unknownRunsCount > 0 && !unknownBannerDismissed && (
+        <Panel className="border-[var(--warn)] space-y-2 text-[12.5px]">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 font-semibold text-[var(--warn)]">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {unknownRunsCount === 1
+                  ? '1 operação de manutenção anterior ficou com Resultado desconhecido'
+                  : `${unknownRunsCount} operações de manutenção anteriores ficaram com Resultado desconhecido`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setRoute('history')}>
+                Abrir Histórico
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setUnknownBannerDismissed(true)}>
+                Dispensar
+              </Button>
+            </div>
+          </div>
+          <p className="text-[11.5px] text-[var(--text-secondary)]">
+            O CoreShift foi encerrado antes da conclusão dessa execução. Por segurança, nenhuma operação é repetida automaticamente — consulte os detalhes no Histórico antes de decidir se deseja executar novamente.
+          </p>
+        </Panel>
+      )}
 
       {isCreatingRestorePoint && (
         <Panel className="border-[var(--accent-border)] text-[12.5px]">

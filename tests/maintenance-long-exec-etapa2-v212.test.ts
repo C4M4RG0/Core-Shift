@@ -246,7 +246,10 @@ describe('v2.1.2 Etapa 2 — Execução longa sem SIGKILL em 2 min, motivos sepa
     expect(confirmCloseDuringMaintenance(null, () => true, showBox)).toBe(false);
     expect(showBox).toHaveBeenCalledTimes(1);
     const optsArg = showBox.mock.calls[0]?.[0] as { message?: string; detail?: string };
-    expect(optsArg.detail).toMatch(/continuar.*segundo plano|não interrompe/i);
+    expect(optsArg.detail).not.toMatch(/não interrompe/i);
+    expect(optsArg.detail).toMatch(/pode interromper/i);
+    expect(optsArg.detail).toMatch(/segundo plano/i);
+    expect(optsArg.detail).toMatch(/resultado.*não será registrado/i);
 
     // Em andamento + usuário escolhe "Fechar mesmo assim" (botão 1)
     showBox.mockReturnValueOnce(1);

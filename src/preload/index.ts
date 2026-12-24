@@ -64,6 +64,7 @@ import type { AppUpgradeQueueState, AppUpgradesScanReport } from '@shared/types/
 import type {
   MaintenanceEnvironmentInfo,
   MaintenanceQueueState,
+  MaintenanceRunHistoryRecord,
   MaintenanceRunRequest,
   TempScopeId
 } from '@shared/types/maintenance';
@@ -577,6 +578,13 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceStopAfterCurrent)),
     exportLog: (): Promise<{ saved: boolean; path: string | null }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceExportLog)),
+    history: (limit?: number): Promise<MaintenanceRunHistoryRecord[]> =>
+      unwrap(
+        ipcRenderer.invoke(
+          IPC_INVOKE.maintenanceHistory,
+          limit !== undefined ? { limit } : undefined
+        )
+      ),
     onQueueChanged: (handler: (state: MaintenanceQueueState) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, state: MaintenanceQueueState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.maintenanceQueueChanged, listener);

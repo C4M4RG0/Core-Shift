@@ -31,3 +31,8 @@ export {
 } from './SnapshotValuePrimitives';
 export { DebloatSnapshotListSection } from './DebloatSnapshotListSection';
 export { DuplicateRemovalsHistorySection } from './DuplicateRemovalsHistorySection';
+export {
+  MaintenanceHistorySection,
+  groupMaintenanceRuns,
+  type MaintenanceHistorySectionProps
+} from './MaintenanceHistorySection';
