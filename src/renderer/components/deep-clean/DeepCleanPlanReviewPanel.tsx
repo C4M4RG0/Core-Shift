@@ -164,7 +164,7 @@ export function DeepCleanPlanReviewPanel({
             }}
           />
           <span>
-            <strong>Mover para Quarentena</strong> (recuperável por 14 dias; espaço ocupado até expurgar)
+            <strong>Mover para Quarentena</strong> (mantido até você esvaziar manualmente; itens com mais de 14 dias ficam destacados; espaço ocupado até expurgar)
           </span>
         </label>
 

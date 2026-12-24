@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, rename, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { copyFile, lstat, mkdir, readFile, rename, statfs, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { computeFullHash } from '@core/duplicates/content-hasher';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -21,6 +22,8 @@ export interface QuarantineFsOps {
   lstat: typeof lstat;
 }
 
+export type QuarantineFreeSpaceFn = (dirPath: string) => Promise<number | null>;
+
 const defaultQuarantineFs: QuarantineFsOps = {
   mkdir,
   rename,
@@ -30,23 +33,74 @@ const defaultQuarantineFs: QuarantineFsOps = {
   lstat
 };
 
+async function defaultGetFreeSpace(dirPath: string): Promise<number | null> {
+  try {
+    const info = await statfs(dirPath);
+    return Number(info.bavail) * Number(info.bsize);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Gerenciador de Quarentena do Deep Clean (Etapa 3).
+ * Gerenciador de Quarentena do Deep Clean e Duplicados.
  *
- * - Move arquivos para diretório dedicado sob retenção (padrão 14 dias) com registro SQLite v9 + SHA-256.
- * - Calcula espaço ainda ocupado pela quarentena separadamente do espaço liberado.
- * - Ao restaurar, NUNCA sobrescreve arquivo existente por padrão (reporta conflito explícito).
+ * - Usa SHA-256 em fluxo (`computeFullHash`) nos dois sentidos, suportando arquivos > 2 GiB.
+ * - Em movimentos entre discos (`EXDEV`), verifica espaço livre e valida o SHA-256 da cópia
+ *   antes de apagar a origem; em falha de banco, devolve o arquivo ao local original.
+ * - Calcula totais reais via `COUNT`/`SUM` no SQLite e pagina a listagem.
+ * - Ao restaurar, NUNCA sobrescreve arquivo existente por padrão e, mesmo com `overwrite`,
+ *   só substitui após a cópia restaurada ter seu SHA-256 conferido.
  */
 export class QuarantineManager {
   constructor(
     private readonly db: CoreDatabase,
     private readonly quarantineRoot: string,
     private readonly logger?: AppLogger,
-    private readonly fsOps: QuarantineFsOps = defaultQuarantineFs
+    private readonly fsOps: QuarantineFsOps = defaultQuarantineFs,
+    private readonly getFreeSpace: QuarantineFreeSpaceFn = defaultGetFreeSpace
   ) {}
 
   getRootDir(): string {
     return this.quarantineRoot;
+  }
+
+  private async moveFileVerified(
+    srcPath: string,
+    destPath: string,
+    expectedSha256: string,
+    requiredBytes: number,
+    destLabel: string
+  ): Promise<void> {
+    try {
+      await this.fsOps.rename(srcPath, destPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== 'EXDEV') throw err;
+
+      // Movimento entre volumes: verifica espaço livre ANTES de copiar
+      const freeBytes = await this.getFreeSpace(path.dirname(destPath));
+      if (freeBytes !== null && freeBytes < requiredBytes) {
+        throw new Error(
+          `Espaço livre insuficiente em ${destLabel} (${freeBytes} bytes livres; necessários ${requiredBytes} bytes). Arquivo original preservado.`
+        );
+      }
+
+      try {
+        await this.fsOps.copyFile(srcPath, destPath);
+        const copiedHash = await computeFullHash(destPath);
+        if (copiedHash !== expectedSha256) {
+          throw new Error(
+            'Falha na verificação de integridade SHA-256 da cópia entre volumes (cópia corrompida). Arquivo original preservado.'
+          );
+        }
+        await this.fsOps.unlink(srcPath);
+      } catch (copyErr) {
+        // Remove apenas a cópia parcial/corrompida preservando a origem intacta
+        await this.fsOps.unlink(destPath).catch(() => {});
+        throw copyErr;
+      }
+    }
   }
 
   async quarantineFile(params: {
@@ -64,30 +118,12 @@ export class QuarantineManager {
       throw new Error('Destino de quarentena inválido.');
     }
 
-    // Calcula SHA-256 antes de mover
-    const rawBuf = await this.fsOps.readFile(toExtendedWindowsPath(params.originalPath));
-    const sha256 = createHash('sha256').update(rawBuf).digest('hex');
+    const srcExt = toExtendedWindowsPath(params.originalPath);
+    // Calcula SHA-256 em fluxo (sem carregar o arquivo inteiro em memória; suporta > 2 GiB)
+    const sha256 = await computeFullHash(srcExt);
 
     await this.fsOps.mkdir(planDir, { recursive: true });
-
-    // Tenta rename atômico (mesmo volume); fallback para copyFile + unlink (volumes diferentes)
-    try {
-      await this.fsOps.rename(toExtendedWindowsPath(params.originalPath), destPath);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EXDEV') {
-        try {
-          await this.fsOps.copyFile(toExtendedWindowsPath(params.originalPath), destPath);
-          await this.fsOps.unlink(toExtendedWindowsPath(params.originalPath));
-        } catch (copyErr) {
-          // Garante limpeza de arquivo parcial na quarentena preservando o original
-          await this.fsOps.unlink(destPath).catch(() => {});
-          throw copyErr;
-        }
-      } else {
-        throw err;
-      }
-    }
+    await this.moveFileVerified(srcExt, destPath, sha256, params.sizeBytes, 'volume da quarentena');
 
     const now = Date.now();
     const expiresAt = now + (params.retentionDays ?? DEFAULT_RETENTION_DAYS) * 24 * 3600 * 1000;
@@ -106,16 +142,38 @@ export class QuarantineManager {
       purgedAt: null
     };
 
-    this.db.insertQuarantineItem(item);
+    try {
+      this.db.insertQuarantineItem(item);
+    } catch (dbErr) {
+      // Falha no banco: devolve o arquivo ao local original para nunca deixar órfão na quarentena
+      try {
+        await this.moveFileVerified(destPath, srcExt, sha256, params.sizeBytes, 'volume original');
+      } catch (rollbackErr) {
+        this.logger?.error(
+          'deep-clean',
+          `Falha ao devolver arquivo ${params.originalPath} após erro de banco: ${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}`
+        );
+      }
+      throw dbErr;
+    }
+
     return item;
   }
 
-  listSummary(): DeepCleanQuarantineSummary {
-    const items = this.db.listActiveQuarantineItems(300);
-    const occupiedBytes = items.reduce((acc, i) => acc + i.sizeBytes, 0);
+  listSummary(page = 1, pageSize = 50): DeepCleanQuarantineSummary {
+    const safePageSize = Math.min(Math.max(Math.trunc(pageSize), 1), 200);
+    const totals = this.db.getActiveQuarantineTotals();
+    const totalPages = Math.max(1, Math.ceil(totals.activeCount / safePageSize));
+    const safePage = Math.min(Math.max(Math.trunc(page), 1), totalPages);
+    const offset = (safePage - 1) * safePageSize;
+    const items = this.db.listActiveQuarantineItems(safePageSize, offset);
+
     return {
-      activeCount: items.length,
-      occupiedBytes,
+      activeCount: totals.activeCount,
+      occupiedBytes: totals.occupiedBytes,
+      page: safePage,
+      pageSize: safePageSize,
+      totalPages,
       items
     };
   }
@@ -123,6 +181,7 @@ export class QuarantineManager {
   /**
    * Restaura um item da quarentena ao local original.
    * Por padrão (`overwrite = false`), trata conflito sem sobrescrever arquivos existentes.
+   * Mesmo com `overwrite = true`, nunca destrói o arquivo existente antes de a cópia restaurada estar verificada.
    */
   async restoreItem(id: string, overwrite = false): Promise<DeepCleanRestoreResult> {
     const item = this.db.getQuarantineItem(id);
@@ -144,10 +203,10 @@ export class QuarantineManager {
       };
     }
 
-    // Verifica integridade do arquivo na quarentena
-    let qBuf: Buffer;
+    // Verifica integridade em fluxo do arquivo na quarentena (suporta > 2 GiB)
+    let actualHash: string;
     try {
-      qBuf = await this.fsOps.readFile(item.quarantinePath);
+      actualHash = await computeFullHash(item.quarantinePath);
     } catch {
       return {
         restored: false,
@@ -157,7 +216,6 @@ export class QuarantineManager {
       };
     }
 
-    const actualHash = createHash('sha256').update(qBuf).digest('hex');
     if (actualHash !== item.sha256) {
       return {
         restored: false,
@@ -186,17 +244,35 @@ export class QuarantineManager {
       };
     }
 
-    await this.fsOps.mkdir(toExtendedWindowsPath(path.dirname(item.originalPath)), { recursive: true });
-    try {
-      await this.fsOps.rename(item.quarantinePath, destExt);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EXDEV') {
-        await this.fsOps.copyFile(item.quarantinePath, destExt);
-        await this.fsOps.unlink(item.quarantinePath);
-      } else {
+    const destDir = path.dirname(item.originalPath);
+    await this.fsOps.mkdir(toExtendedWindowsPath(destDir), { recursive: true });
+
+    if (destExists && overwrite) {
+      // Nunca destrói o arquivo existente antes de a cópia restaurada estar verificada no volume de destino
+      const freeBytes = await this.getFreeSpace(destDir);
+      if (freeBytes !== null && freeBytes < item.sizeBytes) {
+        return {
+          restored: false,
+          conflict: false,
+          message: `Espaço livre insuficiente no volume de destino para restaurar com substituição segura.`,
+          restoredPath: null
+        };
+      }
+      const stagedPath = toExtendedWindowsPath(path.join(destDir, `.coreshift-restore-${id}.tmp`));
+      try {
+        await this.fsOps.copyFile(item.quarantinePath, stagedPath);
+        const stagedHash = await computeFullHash(stagedPath);
+        if (stagedHash !== item.sha256) {
+          throw new Error('Falha na verificação de integridade SHA-256 ao restaurar arquivo.');
+        }
+        await this.fsOps.rename(stagedPath, destExt);
+        await this.fsOps.unlink(item.quarantinePath).catch(() => {});
+      } catch (err) {
+        await this.fsOps.unlink(stagedPath).catch(() => {});
         throw err;
       }
+    } else {
+      await this.moveFileVerified(item.quarantinePath, destExt, item.sha256, item.sizeBytes, 'volume de destino');
     }
 
     this.db.markQuarantineRestored(id);

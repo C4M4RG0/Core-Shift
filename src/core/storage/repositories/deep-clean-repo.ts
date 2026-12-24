@@ -56,8 +56,29 @@ export function insertQuarantineItem(db: SqliteDatabase | null, item: Quarantine
   );
 }
 
-export function listActiveQuarantineItems(db: SqliteDatabase | null, limit = 300): QuarantineDbRow[] {
+export function getActiveQuarantineTotals(db: SqliteDatabase | null): { activeCount: number; occupiedBytes: number } {
+  if (!db) return { activeCount: 0, occupiedBytes: 0 };
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total_bytes
+       FROM deep_clean_quarantine
+       WHERE restored_at IS NULL AND purged_at IS NULL`
+    )
+    .get() as { cnt?: number; total_bytes?: number } | undefined;
+  return {
+    activeCount: Number(row?.cnt ?? 0),
+    occupiedBytes: Number(row?.total_bytes ?? 0)
+  };
+}
+
+export function listActiveQuarantineItems(
+  db: SqliteDatabase | null,
+  limit = 50,
+  offset = 0
+): QuarantineDbRow[] {
   if (!db) return [];
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 500);
+  const safeOffset = Math.max(Math.trunc(offset), 0);
   const rows = db
     .prepare(
       `SELECT id, plan_id, rule_id, original_path, quarantine_path, file_name,
@@ -65,9 +86,9 @@ export function listActiveQuarantineItems(db: SqliteDatabase | null, limit = 300
        FROM deep_clean_quarantine
        WHERE restored_at IS NULL AND purged_at IS NULL
        ORDER BY created_at DESC
-       LIMIT ?`
+       LIMIT ? OFFSET ?`
     )
-    .all(limit) as Array<Record<string, unknown>>;
+    .all(safeLimit, safeOffset) as Array<Record<string, unknown>>;
   return rows.map(mapQuarantineRow);
 }
 

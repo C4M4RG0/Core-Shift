@@ -149,6 +149,7 @@ export function DuplicatesTab() {
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [confirmDifferentContent, setConfirmDifferentContent] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [quarantineOccupiedBytes, setQuarantineOccupiedBytes] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -369,6 +370,17 @@ export function DuplicatesTab() {
     return { bytes, count };
   }, [visibleGroups, selectedIds]);
 
+  const refreshQuarantineUsage = () => {
+    void window.coreshift.deepClean
+      ?.listQuarantine?.()
+      .then((q) => setQuarantineOccupiedBytes(q.occupiedBytes))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshQuarantineUsage();
+  }, []);
+
   const openConfirmDialog = async (mode: DuplicateRemovalMode) => {
     if (!progress || selectedIds.size === 0) return;
     setConfirmMode(mode);
@@ -404,8 +416,12 @@ export function DuplicatesTab() {
         confirmDifferentContent: removalPreview?.requiresContentConfirmation ? confirmDifferentContent : undefined
       });
       const destLabel = confirmMode === 'quarantine' ? 'a quarentena do CoreShift' : 'a Lixeira do Windows';
+      const spaceLabel =
+        confirmMode === 'quarantine'
+          ? 'Espaço a liberar após esvaziar a quarentena'
+          : 'Espaço a liberar após esvaziar a Lixeira';
       const parts: string[] = [
-        `${pluralPt(res.movedCount, 'arquivo movido', 'arquivos movidos')} para ${destLabel} (${formatBytes(res.freedBytes)}).`
+        `${pluralPt(res.movedCount, 'arquivo movido', 'arquivos movidos')} para ${destLabel} (${spaceLabel}: ${formatBytes(res.freedBytes)}).`
       ];
       if (res.skippedChanged.length > 0) {
         parts.push(
@@ -420,6 +436,7 @@ export function DuplicatesTab() {
       setConfirmMode(null);
       setRemovalPreview(null);
       setConfirmDifferentContent(false);
+      refreshQuarantineUsage();
       await fetchPage(progress.sessionId, page);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -785,8 +802,31 @@ export function DuplicatesTab() {
                         <strong>{pluralPt(removalPreview.totalGroups, 'grupo', 'grupos')}</strong>
                       </div>
                       <div className="text-[var(--text-secondary)]">
-                        Espaço estimado: <strong className="mono-num">{formatBytes(removalPreview.totalBytes)}</strong>
+                        {confirmMode === 'quarantine'
+                          ? 'Espaço a liberar após esvaziar a quarentena'
+                          : 'Espaço a liberar após esvaziar a Lixeira'}
+                        : <strong className="mono-num">{formatBytes(removalPreview.totalBytes)}</strong>
                       </div>
+                      {confirmMode === 'quarantine' && quarantineOccupiedBytes !== null && (
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-[var(--text-muted)] pt-1">
+                          <span>
+                            Ocupado atualmente pela quarentena:{' '}
+                            <strong className="mono-num text-[var(--text-secondary)]">
+                              {formatBytes(quarantineOccupiedBytes)}
+                            </strong>
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setConfirmMode(null);
+                              useAppStore.getState().setCleanupTab('deep-preview');
+                            }}
+                          >
+                            Gerenciar quarentena
+                          </Button>
+                        </div>
+                      )}
                       {offScreenFiles > 0 && (
                         <div className="text-[12px] text-[var(--warn)] font-medium">
                           Inclui {pluralPt(offScreenFiles, 'arquivo', 'arquivos')} em{' '}

@@ -263,8 +263,11 @@ export class CoreDatabase {
   insertQuarantineItem(item: dcRepo.QuarantineInsertInput): void {
     dcRepo.insertQuarantineItem(this.db, item);
   }
-  listActiveQuarantineItems(limit = 300): dcRepo.QuarantineDbRow[] {
-    return dcRepo.listActiveQuarantineItems(this.db, limit);
+  getActiveQuarantineTotals(): { activeCount: number; occupiedBytes: number } {
+    return dcRepo.getActiveQuarantineTotals(this.db);
+  }
+  listActiveQuarantineItems(limit = 50, offset = 0): dcRepo.QuarantineDbRow[] {
+    return dcRepo.listActiveQuarantineItems(this.db, limit, offset);
   }
   getQuarantineItem(id: string): dcRepo.QuarantineDbRow | null {
     return dcRepo.getQuarantineItem(this.db, id);

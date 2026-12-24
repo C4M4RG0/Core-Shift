@@ -102,12 +102,13 @@ interface QuarantinePanelProps {
 }
 
 export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: QuarantinePanelProps) {
+  const now = Date.now();
   return (
     <Panel
       title={`Quarentena (${pluralPt(quarantine.activeCount, 'item', 'itens')} • ${formatBytes(
         quarantine.occupiedBytes
       )} ainda ocupados em disco)`}
-      description="A restauração valida SHA-256 e nunca sobrescreve arquivos existentes por padrão."
+      description="Os itens permanecem na quarentena até você esvaziar manualmente (itens com mais de 14 dias ficam destacados). A restauração valida SHA-256 e nunca sobrescreve arquivos existentes por padrão."
       className="border-[var(--accent-border)]"
       padded={false}
     >
@@ -122,35 +123,45 @@ export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: Qua
       ) : (
         <div className="max-h-60 overflow-y-auto">
           <List ariaLabel="Itens na quarentena" className="border-0">
-            {quarantine.items.map((qi) => (
-              <ListRow key={qi.id} className="flex-wrap gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[12.5px] font-medium text-[var(--text-primary)]">{qi.fileName}</div>
-                  <div className="text-[11px] mono-num text-[var(--text-muted)] break-all">{qi.originalPath}</div>
-                  <div className="text-[11px] text-[var(--text-secondary)] mono-num">
-                    {formatBytes(qi.sizeBytes)} • regra: {qi.ruleId}
+            {quarantine.items.map((qi) => {
+              const past14Days = qi.expiresAt < now;
+              return (
+                <ListRow key={qi.id} className="flex-wrap gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[12.5px] font-medium text-[var(--text-primary)]">{qi.fileName}</span>
+                      {past14Days && (
+                        <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--risk-moderate-bg)] text-[var(--warn)] text-[11px] font-medium">
+                          Mais de 14 dias
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] mono-num text-[var(--text-muted)] break-all">{qi.originalPath}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] mono-num">
+                      {formatBytes(qi.sizeBytes)} • regra: {qi.ruleId}
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={<RotateCcw className="w-3 h-3" />}
-                    onClick={() => onRestore(qi.id)}
-                  >
-                    Restaurar
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    icon={<Trash2 className="w-3 h-3" />}
-                    onClick={() => onPurge(qi.id)}
-                  >
-                    Expurgar
-                  </Button>
-                </div>
-              </ListRow>
-            ))}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<RotateCcw className="w-3 h-3" />}
+                      onClick={() => onRestore(qi.id)}
+                    >
+                      Restaurar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      icon={<Trash2 className="w-3 h-3" />}
+                      onClick={() => onPurge(qi.id)}
+                    >
+                      Expurgar
+                    </Button>
+                  </div>
+                </ListRow>
+              );
+            })}
           </List>
         </div>
       )}

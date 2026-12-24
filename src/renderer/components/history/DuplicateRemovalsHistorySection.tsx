@@ -137,7 +137,11 @@ export function DuplicateRemovalsHistorySection({
                       {b.integrityOk ? 'Íntegro' : 'Integridade inválida'}
                     </span>
                     <span className="tabular-nums text-[12px] text-[var(--text-secondary)]">
-                      {pluralPt(b.itemCount, 'arquivo', 'arquivos')} · {formatBytes(b.freedBytes)}
+                      {pluralPt(b.itemCount, 'arquivo', 'arquivos')} ·{' '}
+                      {b.mode === 'quarantine'
+                        ? 'Espaço a liberar após esvaziar a quarentena'
+                        : 'Espaço a liberar após esvaziar a Lixeira'}
+                      : {formatBytes(b.freedBytes)}
                       {b.restoredCount > 0 ? ` · ${pluralPt(b.restoredCount, 'restaurado', 'restaurados')}` : ''}
                     </span>
                   </div>

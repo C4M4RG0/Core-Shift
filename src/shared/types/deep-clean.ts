@@ -301,6 +301,9 @@ export interface DeepCleanQuarantineItem {
 export interface DeepCleanQuarantineSummary {
   activeCount: number;
   occupiedBytes: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
   items: DeepCleanQuarantineItem[];
 }
 
