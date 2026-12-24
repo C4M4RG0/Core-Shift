@@ -27,6 +27,91 @@ import type {
 const PREVIEW_MAX_DEPTH = 2;
 const MAX_CACHED_SCANS = 10;
 const MAX_CACHED_PLANS = 10;
+const DISALLOWED_TEMP_BUS_TYPES = new Set(['USB', 'SD', 'MMC', '1394', 'FILE BACKED VIRTUAL']);
+
+export interface TempVolumeMeta {
+  driveType: number | null;
+  busType: string | null;
+}
+
+export type TempVolumeResolver = (driveLetter: string) => Promise<TempVolumeMeta | null>;
+
+export interface CleanupRootValidationResult {
+  allowed: boolean;
+  drive: string | null;
+  isSecondaryInternalDrive: boolean;
+  reason: string | null;
+}
+
+/**
+ * Valida se uma pasta raiz de limpeza (como %TEMP%) está em um local seguro:
+ * - bloqueia caminhos de rede (UNC \\servidor\pasta ou unidade mapeada de rede DriveType=4);
+ * - bloqueia raiz de volume (C:\, D:\);
+ * - bloqueia discos externos ou removíveis (DriveType=2 ou BusType USB/SD/MMC/1394);
+ * - permite outro disco interno fixo, marcando `isSecondaryInternalDrive = true` para destaque na revisão.
+ */
+export function validateCleanupRootPath(
+  rawPath: string,
+  volumeInfo: TempVolumeMeta | null,
+  systemDrive = (process.env.SystemDrive || 'C:').trim().toUpperCase()
+): CleanupRootValidationResult {
+  const trimmed = rawPath.trim();
+  if (!trimmed) {
+    return { allowed: false, drive: null, isSecondaryInternalDrive: false, reason: 'Caminho TEMP vazio.' };
+  }
+  if (/^(\\\\|\/\/)/.test(trimmed)) {
+    return {
+      allowed: false,
+      drive: null,
+      isSecondaryInternalDrive: false,
+      reason: 'Pasta TEMP em caminho de rede (UNC) bloqueada por segurança.'
+    };
+  }
+  const driveMatch = trimmed.match(/^([A-Za-z]:)(?:[\\/]|$)/);
+  if (!driveMatch?.[1]) {
+    return {
+      allowed: false,
+      drive: null,
+      isSecondaryInternalDrive: false,
+      reason: 'Caminho TEMP sem letra de unidade local válida.'
+    };
+  }
+  const drive = driveMatch[1].toUpperCase();
+  if (/^[A-Za-z]:[\\/]*$/.test(trimmed)) {
+    return {
+      allowed: false,
+      drive,
+      isSecondaryInternalDrive: false,
+      reason: `Pasta TEMP na raiz do volume ${drive}\\ bloqueada por segurança.`
+    };
+  }
+  if (volumeInfo) {
+    if (volumeInfo.driveType !== null && volumeInfo.driveType !== 3) {
+      return {
+        allowed: false,
+        drive,
+        isSecondaryInternalDrive: false,
+        reason: `Pasta TEMP em volume não-fixo/removível ou de rede (${drive}, DriveType=${volumeInfo.driveType}) bloqueada por segurança.`
+      };
+    }
+    const bus = volumeInfo.busType?.trim().toUpperCase() ?? null;
+    if (bus && DISALLOWED_TEMP_BUS_TYPES.has(bus)) {
+      return {
+        allowed: false,
+        drive,
+        isSecondaryInternalDrive: false,
+        reason: `Pasta TEMP em disco externo/removível (${drive}, barramento ${volumeInfo.busType}) bloqueada por segurança.`
+      };
+    }
+  }
+  const normSysDrive = /^[A-Z]:$/.test(systemDrive) ? systemDrive : 'C:';
+  return {
+    allowed: true,
+    drive,
+    isSecondaryInternalDrive: drive !== normSysDrive,
+    reason: null
+  };
+}
 
 interface CategorySpec {
   id: CleanupCategoryId;
@@ -39,6 +124,7 @@ interface CategorySpec {
 
 interface FrozenCategoryScan {
   categoryId: CleanupCategoryId;
+  rootPath: string;
   targets: readonly FrozenPlanTarget[];
   directories: readonly FrozenPlanDirectory[];
   sampleFiles: readonly CleanupFileSample[];
@@ -55,6 +141,7 @@ interface FrozenCleanupPlan {
   scanId: string;
   createdAt: number;
   categories: readonly CleanupCategoryId[];
+  rootsByCategory: ReadonlyMap<CleanupCategoryId, string>;
   targets: readonly FrozenPlanTarget[];
   directories: readonly FrozenPlanDirectory[];
   totalBytes: number;
@@ -70,10 +157,10 @@ export class CleanupManager {
   constructor(
     private readonly logger?: AppLogger,
     customDirs?: Partial<Record<CleanupCategoryId, string>>,
-    private readonly fsOps?: ExecutionFsOps
+    private readonly fsOps?: ExecutionFsOps,
+    private readonly volumeResolver?: TempVolumeResolver
   ) {
     const localAppData = process.env.LOCALAPPDATA ?? '';
-    const tempDir = process.env.TEMP || (localAppData ? join(localAppData, 'Temp') : '');
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
     const winTempDir = join(sysRoot, 'Temp');
 
@@ -83,7 +170,11 @@ export class CleanupManager {
         name: 'Arquivos temporários do usuário (%TEMP%)',
         description: 'Arquivos temporários criados por instaladores e aplicativos do usuário atual.',
         risk: 'Baixo. Arquivos atualmente em uso, sem permissão e links simbólicos/junções são ignorados; documentos pessoais nunca são tocados.',
-        resolveDir: () => customDirs?.['user-temp'] ?? (tempDir || null)
+        resolveDir: () => {
+          if (customDirs?.['user-temp'] !== undefined) return customDirs['user-temp'];
+          const dynamicTemp = process.env.TEMP || (localAppData ? join(localAppData, 'Temp') : '');
+          return dynamicTemp || null;
+        }
       },
       {
         id: 'windows-temp',
@@ -138,7 +229,30 @@ export class CleanupManager {
         continue;
       }
 
-      const rootAbs = stripExtendedPrefix(resolve(dir));
+      const rawTrimmed = dir.trim();
+      const driveMatch = rawTrimmed.match(/^([A-Za-z]:)(?:[\\/]|$)/);
+      const volMeta =
+        driveMatch?.[1] && this.volumeResolver
+          ? await this.volumeResolver(driveMatch[1].toUpperCase()).catch(() => null)
+          : null;
+      const rootValidation = validateCleanupRootPath(rawTrimmed, volMeta);
+      if (!rootValidation.allowed) {
+        results.push({
+          id: cat.id,
+          name: cat.name,
+          location: rawTrimmed,
+          description: cat.description,
+          risk: cat.risk,
+          fileCount: 0,
+          reclaimableBytes: 0,
+          sampleFiles: [],
+          accessible: false,
+          error: rootValidation.reason ?? 'Raiz TEMP bloqueada pela política de segurança.'
+        });
+        continue;
+      }
+
+      const rootAbs = stripExtendedPrefix(resolve(rawTrimmed));
       if (isForbiddenRootPath(rootAbs)) {
         results.push({
           id: cat.id,
@@ -159,6 +273,7 @@ export class CleanupManager {
         const scanned = await scanDirectoryFrozen(cat.id, rootAbs, cat.fileFilter, PREVIEW_MAX_DEPTH, this.fsOps);
         byCategory.set(cat.id, {
           categoryId: cat.id,
+          rootPath: rootAbs,
           targets: Object.freeze([...scanned.targets]),
           directories: Object.freeze([...scanned.directories]),
           sampleFiles: Object.freeze([...scanned.samples])
@@ -232,10 +347,12 @@ export class CleanupManager {
     const sampleFiles: CleanupFileSample[] = [];
     const seenPaths = new Set<string>();
     const seenDirs = new Set<string>();
+    const rootsByCategory = new Map<CleanupCategoryId, string>();
 
     for (const catId of uniqueCategories) {
       const catSnap = scanSnapshot.byCategory.get(catId);
       if (!catSnap) continue;
+      rootsByCategory.set(catId, catSnap.rootPath);
       for (const target of catSnap.targets) {
         const key = target.fullPath.toLowerCase();
         if (seenPaths.has(key)) continue;
@@ -265,6 +382,7 @@ export class CleanupManager {
       scanId: resolvedScanId,
       createdAt,
       categories: Object.freeze([...uniqueCategories]),
+      rootsByCategory,
       targets: Object.freeze(targets),
       directories: Object.freeze(directories),
       totalBytes,
@@ -300,6 +418,31 @@ export class CleanupManager {
     if (plan.executed) {
       throw new Error('CLEANUP_PLAN_ALREADY_EXECUTED: Este plano de limpeza já foi executado. Gere uma nova prévia.');
     }
+
+    // Revalida todas as raízes do plano imediatamente antes de excluir qualquer arquivo
+    for (const [catId, frozenRoot] of plan.rootsByCategory.entries()) {
+      const spec = this.categories.find((c) => c.id === catId);
+      const currentRaw = spec?.resolveDir()?.trim() ?? null;
+      if (!currentRaw) {
+        throw new Error(`TEMP_ROOT_CHANGED: A pasta raiz da categoria ${catId} não está mais disponível. Gere uma nova prévia.`);
+      }
+      const driveMatch = currentRaw.match(/^([A-Za-z]:)(?:[\\/]|$)/);
+      const volMeta =
+        driveMatch?.[1] && this.volumeResolver
+          ? await this.volumeResolver(driveMatch[1].toUpperCase()).catch(() => null)
+          : null;
+      const recheck = validateCleanupRootPath(currentRaw, volMeta);
+      if (!recheck.allowed) {
+        throw new Error(`TEMP_ROOT_BLOCKED: ${recheck.reason ?? 'Raiz TEMP bloqueada na conferência pré-exclusão.'}`);
+      }
+      const currentAbs = stripExtendedPrefix(resolve(currentRaw));
+      if (currentAbs.toLowerCase() !== frozenRoot.toLowerCase()) {
+        throw new Error(
+          `TEMP_ROOT_CHANGED: A pasta TEMP foi alterada depois da revisão (${frozenRoot} -> ${currentAbs}). Nenhum arquivo foi removido; gere uma nova prévia.`
+        );
+      }
+    }
+
     plan.executed = true;
 
     let deletedFiles = 0;

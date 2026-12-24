@@ -142,8 +142,35 @@ export function detectWindowsSystemDrive(): { drive: string | null; valid: boole
   return { drive: normalized, valid: normalized !== null };
 }
 
+const SYSTEM_ALTERING_OPS = new Set<MaintenanceOpId>([
+  'dism-restore',
+  'sfc-scan',
+  'chkdsk-fix',
+  'clean-temp'
+]);
+
+const OP_COMMAND_LABELS: Record<MaintenanceOpId, string> = {
+  'dism-restore': 'DISM /Online /Cleanup-Image /RestoreHealth',
+  'sfc-scan': 'sfc /scannow',
+  'chkdsk-scan': 'chkdsk <unidade> /scan',
+  'chkdsk-fix': 'chkdsk <unidade> /f',
+  'flush-dns': 'ipconfig /flushdns',
+  'clean-temp': 'CleanupManager (%TEMP% / %SystemRoot%\\Temp)'
+};
+
+function shortenVolumeId(volumeId: string | null | undefined): string | null {
+  if (!volumeId) return null;
+  const match = volumeId.match(/\{([0-9a-fA-F]{8})/);
+  if (match?.[1]) return `vol-${match[1].toLowerCase()}`;
+  const clean = volumeId.replace(/[^A-Za-z0-9]/g, '');
+  return clean ? `vol-${clean.slice(0, 8).toLowerCase()}` : null;
+}
+
 export function sanitizeOutput(raw: string): string {
-  return sanitizeConsoleOutput(raw, 12000).replace(/[A-Za-z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\[USUARIO]');
+  return sanitizeConsoleOutput(raw, 12000)
+    .replace(/[A-Za-z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\[USUARIO]')
+    .replace(/\\\\\?\\Volume\{[0-9a-fA-F-]+\}\\?/gi, 'vol-[REDACTED]')
+    .replace(/\b(Serial(?:Number)?\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]');
 }
 
 export class SystemMaintenanceService {
@@ -169,7 +196,20 @@ export class SystemMaintenanceService {
     private readonly executor: MaintenanceExecutor = createDefaultMaintenanceExecutor(),
     private readonly logger?: AppLogger,
     private readonly onQueueChanged?: (state: MaintenanceQueueState) => void
-  ) {}
+  ) {
+    // Reconcilia operações deixadas em 'started' por encerramento abrupto do app -> 'unknown-result' (nunca reexecuta)
+    try {
+      const reconciled = this.db.reconcileInterruptedMaintenanceRuns();
+      if (reconciled > 0) {
+        this.logger?.warn(
+          'maintenance',
+          `${reconciled} operação(ões) de manutenção interrompida(s) marcada(s) como "Resultado desconhecido".`
+        );
+      }
+    } catch {
+      // banco indisponível na inicialização
+    }
+  }
 
   getQueueState(): MaintenanceQueueState {
     return {
@@ -228,10 +268,18 @@ export class SystemMaintenanceService {
 
     for (const scope of ['user-temp', 'windows-temp'] as const) {
       const cat = cleanupScan.categories.find((c) => c.id === scope);
+      const loc = cat?.location ?? 'Não disponível';
+      const driveMatch = loc.match(/^([A-Za-z]:)(?:[\\/]|$)/);
+      const scopeDrive = driveMatch?.[1]?.toUpperCase() ?? null;
+      const isSecondaryInternalDrive = Boolean(
+        scopeDrive && winVol.drive && scopeDrive !== winVol.drive
+      );
       const preview: TempScopePreview = {
         scope,
         label: cat?.name ?? (scope === 'user-temp' ? 'Temporários do usuário (%TEMP%)' : 'Temporários do sistema (%SystemRoot%\\Temp)'),
-        path: cat?.location ?? 'Não disponível',
+        path: loc,
+        drive: scopeDrive,
+        isSecondaryInternalDrive,
         requiresAdmin: scope === 'windows-temp',
         accessible: Boolean(cat?.accessible),
         fileCount: cat?.fileCount ?? 0,
@@ -437,15 +485,41 @@ export class SystemMaintenanceService {
     const hasDismInQueue = this.queue.items.some((i) => i.id === 'dism-restore');
     const hasChkdskScanInQueue = this.queue.items.some((i) => i.id === 'chkdsk-scan');
     const expectedVolumeId = req.expectedSystemVolumeId ?? this.lastReviewedVolumeId;
+    const runId = this.queue.runId ?? `maint-${Date.now()}`;
+    const sysInfoForHistory = await this.hardware.getSystemInfo(false).catch(() => null);
+    const isAdmin = Boolean(sysInfoForHistory?.os.userIsAdmin);
+    const preVolForHistory = await this.resolveWindowsVolume().catch(() => null);
+    const baseDrive = preVolForHistory?.drive ?? null;
+    const baseVolShort = shortenVolumeId(preVolForHistory?.volumeId);
     let dismSucceeded = false;
     let chkdskScanOutcome: 'clean' | 'issue' | 'failed' | null = null;
 
     try {
       for (const item of this.queue.items) {
+        const opCommand = OP_COMMAND_LABELS[item.id].replace('<unidade>', baseDrive ?? 'N/A');
+
         if (this.queue.stopAfterCurrent) {
           item.status = 'not-started';
           item.summary = 'Não iniciado (manutenção interrompida a pedido do usuário).';
           item.finishedAt = Date.now();
+          try {
+            this.db.recordMaintenanceRunStart({
+              id: `mrun-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+              runId,
+              opId: item.id,
+              title: item.title,
+              command: opCommand,
+              targetDrive: baseDrive,
+              volumeIdShort: baseVolShort,
+              isAdmin,
+              startedAt: item.finishedAt,
+              initialStatus: 'not-started',
+              summary: item.summary
+            });
+          } catch {
+            // já marcado como não iniciado
+          }
+          this.recordHistory(item);
           this.emitChange();
           continue;
         }
@@ -456,6 +530,23 @@ export class SystemMaintenanceService {
           item.summary =
             'Pendente de decisão: o DISM /RestoreHealth não concluiu com sucesso. Você pode executar o sfc /scannow individualmente se desejar.';
           item.finishedAt = Date.now();
+          try {
+            this.db.recordMaintenanceRunStart({
+              id: `mrun-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+              runId,
+              opId: item.id,
+              title: item.title,
+              command: opCommand,
+              targetDrive: baseDrive,
+              volumeIdShort: baseVolShort,
+              isAdmin,
+              startedAt: item.finishedAt,
+              initialStatus: 'awaiting-decision',
+              summary: item.summary
+            });
+          } catch {
+            // ignore
+          }
           this.recordHistory(item);
           this.emitChange();
           continue;
@@ -463,24 +554,68 @@ export class SystemMaintenanceService {
 
         // CHKDSK /f na mesma fila só executa quando necessário (se /scan rodou antes)
         if (item.id === 'chkdsk-fix' && hasChkdskScanInQueue) {
-          if (chkdskScanOutcome === 'clean') {
-            item.status = 'not-needed';
-            item.summary = 'Não necessário: a verificação online (chkdsk /scan) não encontrou erros no volume.';
-            item.finishedAt = Date.now();
-            this.recordHistory(item);
-            this.emitChange();
-            continue;
-          }
-          item.status = 'awaiting-decision';
+          const skipStatus = chkdskScanOutcome === 'clean' ? 'not-needed' : 'awaiting-decision';
+          item.status = skipStatus;
           item.summary =
-            'Pendente de decisão: a verificação online (chkdsk /scan) indicou problema ou falhou. Revise e execute chkdsk /f individualmente se desejar.';
+            skipStatus === 'not-needed'
+              ? 'Não necessário: a verificação online (chkdsk /scan) não encontrou erros no volume.'
+              : 'Pendente de decisão: a verificação online (chkdsk /scan) indicou problema ou falhou. Revise e execute chkdsk /f individualmente se desejar.';
           item.finishedAt = Date.now();
+          try {
+            this.db.recordMaintenanceRunStart({
+              id: `mrun-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+              runId,
+              opId: item.id,
+              title: item.title,
+              command: opCommand,
+              targetDrive: baseDrive,
+              volumeIdShort: baseVolShort,
+              isAdmin,
+              startedAt: item.finishedAt,
+              initialStatus: skipStatus,
+              summary: item.summary
+            });
+          } catch {
+            // ignore
+          }
           this.recordHistory(item);
           this.emitChange();
           continue;
         }
 
-        item.startedAt = Date.now();
+        // Grava o início no banco ANTES de executar; se falhar em operação que altera o sistema, bloqueia!
+        const startedAt = Date.now();
+        const runRowId = `mrun-${startedAt}-${crypto.randomBytes(3).toString('hex')}`;
+        let startRecorded = false;
+        try {
+          this.db.recordMaintenanceRunStart({
+            id: runRowId,
+            runId,
+            opId: item.id,
+            title: item.title,
+            command: opCommand,
+            targetDrive: baseDrive,
+            volumeIdShort: baseVolShort,
+            isAdmin,
+            startedAt
+          });
+          startRecorded = true;
+        } catch (dbErr) {
+          const detail = dbErr instanceof Error ? dbErr.message : String(dbErr);
+          if (SYSTEM_ALTERING_OPS.has(item.id)) {
+            item.startedAt = startedAt;
+            item.finishedAt = Date.now();
+            item.durationMs = 0;
+            item.status = 'failed';
+            item.error = `Não foi possível gravar o registro inicial no histórico (${detail}); operação que altera o sistema foi bloqueada por segurança.`;
+            item.summary = item.error;
+            this.emitChange();
+            continue;
+          }
+          item.historyWarning = `Não foi possível gravar o início no histórico (${detail}).`;
+        }
+
+        item.startedAt = startedAt;
         item.status = 'running';
         item.elapsedMs = 0;
         item.slowRunning = false;
@@ -677,6 +812,23 @@ export class SystemMaintenanceService {
 
         item.finishedAt = Date.now();
         item.durationMs = item.startedAt ? item.finishedAt - item.startedAt : 0;
+        if (startRecorded) {
+          try {
+            this.db.updateMaintenanceRunFinish(runRowId, {
+              status: item.status,
+              exitCode: item.exitCode,
+              terminationReason: item.terminationReason ?? null,
+              durationMs: item.durationMs,
+              summary: item.summary,
+              error: item.error,
+              finishedAt: item.finishedAt
+            });
+          } catch (dbErr) {
+            const detail = dbErr instanceof Error ? dbErr.message : String(dbErr);
+            item.historyWarning = `A operação foi concluída, mas não foi possível salvar o resultado final no histórico (${detail}). Não repita automaticamente.`;
+            this.logger?.warn('maintenance', item.historyWarning);
+          }
+        }
         this.recordHistory(item);
         this.emitChange();
       }

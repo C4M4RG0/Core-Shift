@@ -41,8 +41,18 @@ interface OpCardMeta {
   command: string;
   description: string;
   requiresAdmin: boolean;
+  altersSystem: boolean;
+  mayRequireReboot: boolean;
   effects: string;
 }
+
+/** Seleção padrão segura: verificação e reparo sem chkdsk /f nem limpeza de temporários. */
+export const DEFAULT_VERIFY_REPAIR_PRESET: readonly MaintenanceOpId[] = [
+  'dism-restore',
+  'sfc-scan',
+  'chkdsk-scan',
+  'flush-dns'
+];
 
 const OPERATION_CARDS: readonly OpCardMeta[] = [
   {
@@ -51,6 +61,8 @@ const OPERATION_CARDS: readonly OpCardMeta[] = [
     command: 'DISM /Online /Cleanup-Image /RestoreHealth',
     description: 'Repara o repositório de componentes do Windows usando arquivos íntegros.',
     requiresAdmin: true,
+    altersSystem: true,
+    mayRequireReboot: true,
     effects: 'Pode levar vários minutos e requer conexão com o Windows Update ou fonte local de reparação.'
   },
   {
@@ -59,6 +71,8 @@ const OPERATION_CARDS: readonly OpCardMeta[] = [
     command: 'sfc /scannow',
     description: 'Verifica e repara arquivos protegidos do sistema operacional.',
     requiresAdmin: true,
+    altersSystem: true,
+    mayRequireReboot: true,
     effects: 'Quando selecionado junto com DISM, executa sempre após o DISM. Se o DISM falhar, aguarda sua decisão.'
   },
   {
@@ -67,6 +81,8 @@ const OPERATION_CARDS: readonly OpCardMeta[] = [
     command: 'chkdsk <unidade> /scan',
     description: 'Executa verificação online no volume do Windows sem desmontar a unidade.',
     requiresAdmin: true,
+    altersSystem: false,
+    mayRequireReboot: false,
     effects: 'Somente diagnóstico online (NTFS). Informa se foram encontrados erros ou necessidade de reparação.'
   },
   {
@@ -75,6 +91,8 @@ const OPERATION_CARDS: readonly OpCardMeta[] = [
     command: 'chkdsk <unidade> /f',
     description: 'Corrige erros no sistema de arquivos do volume do Windows ou agenda a verificação no próximo boot.',
     requiresAdmin: true,
+    altersSystem: true,
+    mayRequireReboot: true,
     effects: 'Exige confirmação específica. No volume do sistema, geralmente agenda para o próximo boot (reinicialização manual).'
   },
   {
@@ -83,6 +101,8 @@ const OPERATION_CARDS: readonly OpCardMeta[] = [
     command: 'NetworkService.flushDns() — ipconfig /flushdns',
     description: 'Limpa o cache local de resolução de nomes (reaproveita a ação nativa de Rede e internet).',
     requiresAdmin: false,
+    altersSystem: false,
+    mayRequireReboot: false,
     effects: 'Rápido e seguro; renova endereços DNS em cache sem desconectar a rede.'
   },
   {
@@ -91,6 +111,8 @@ const OPERATION_CARDS: readonly OpCardMeta[] = [
     command: 'CleanupManager (%TEMP% e %SystemRoot%\\Temp)',
     description: 'Remove arquivos temporários confirmados preservando pastas raiz, itens em uso e links simbólicos/junções.',
     requiresAdmin: false,
+    altersSystem: true,
+    mayRequireReboot: false,
     effects: 'Exige confirmação específica. %SystemRoot%\\Temp requer privilégios de Administrador.'
   }
 ];
@@ -109,14 +131,20 @@ const STATUS_META: Record<MaintenanceOpStatus, { label: string; color: string }>
   'not-started': { label: 'Não iniciado', color: 'var(--text-muted)' }
 };
 
-export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: MaintenanceQueueState }) {
+export function SystemMaintenanceTab({
+  initialQueue,
+  initialReviewOps
+}: {
+  initialQueue?: MaintenanceQueueState;
+  initialReviewOps?: MaintenanceOpId[];
+}) {
   const [env, setEnv] = useState<MaintenanceEnvironmentInfo | null>(null);
   const [loadingEnv, setLoadingEnv] = useState(false);
   const [selectedOps, setSelectedOps] = useState<Set<MaintenanceOpId>>(new Set());
   const [tempScopes, setTempScopes] = useState<Set<TempScopeId>>(new Set(['user-temp']));
   const [createRestorePoint, setCreateRestorePoint] = useState(false);
 
-  const [reviewOps, setReviewOps] = useState<MaintenanceOpId[] | null>(null);
+  const [reviewOps, setReviewOps] = useState<MaintenanceOpId[] | null>(initialReviewOps ?? null);
   const [confirmTempCleanup, setConfirmTempCleanup] = useState(false);
   const [confirmChkdskFix, setConfirmChkdskFix] = useState(false);
   const [tempPlan, setTempPlan] = useState<CleanupExecutionPlanPreview | null>(null);
@@ -208,17 +236,15 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
     });
   };
 
-  const loadFullMaintenancePreset = () => {
-    if (isRunning) return;
-    const allScopes: TempScopeId[] = ['user-temp', 'windows-temp'];
-    setSelectedOps(new Set(OPERATION_CARDS.map((o) => o.id)));
-    setTempScopes(new Set(allScopes));
+  const loadVerifyAndRepairPreset = () => {
+    if (isBusy) return;
+    const presetOps = [...DEFAULT_VERIFY_REPAIR_PRESET];
+    setSelectedOps(new Set(presetOps));
     setCreateRestorePoint(true);
     setConfirmTempCleanup(false);
     setConfirmChkdskFix(false);
     setTempPlan(null);
-    setReviewOps(OPERATION_CARDS.map((o) => o.id));
-    void prepareTempPlanFor(allScopes);
+    setReviewOps(presetOps);
   };
 
   const openReviewFor = (ops: MaintenanceOpId[]) => {
@@ -342,9 +368,9 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
               size="sm"
               variant="secondary"
               disabled={isBusy}
-              onClick={loadFullMaintenancePreset}
+              onClick={loadVerifyAndRepairPreset}
             >
-              Selecionar manutenção completa
+              Selecionar verificação e reparo
             </Button>
           </div>
         }
@@ -444,21 +470,43 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
           className="border-[var(--accent-border)] space-y-3 text-[12.5px]"
         >
           <List ariaLabel="Operações de manutenção selecionadas">
-            {OPERATION_CARDS.filter((c) => reviewOps.includes(c.id)).map((c) => (
-              <ListRow key={c.id} className="text-[11px] py-2">
-                <span>
-                  <strong className="text-[var(--text-primary)]">{c.title}</strong> —{' '}
-                  <span className="mono-num text-[var(--text-secondary)]">
-                    {c.command.replace('<unidade>', env?.systemDrive ?? 'C:')}
-                  </span>
-                </span>
-                {c.requiresAdmin && (
-                  <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--warn)] text-[11px]">
-                    Requer Admin
-                  </span>
-                )}
-              </ListRow>
-            ))}
+            {OPERATION_CARDS.filter((c) => reviewOps.includes(c.id)).map((c) => {
+              const targetDrive =
+                c.id === 'clean-temp'
+                  ? env?.tempScopes
+                      .filter((t) => tempScopes.has(t.scope))
+                      .map((t) => `${t.drive ?? '?'} (${t.path})`)
+                      .join(' · ') || 'TEMP'
+                  : env?.systemDrive ?? 'Não identificada';
+              return (
+                <ListRow key={c.id} className="flex-col items-stretch gap-1 text-[11px] py-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span>
+                      <strong className="text-[var(--text-primary)]">{c.title}</strong> —{' '}
+                      <span className="mono-num text-[var(--text-secondary)]">
+                        {c.command.replace('<unidade>', env?.systemDrive ?? 'Não identificada')}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+                        {c.altersSystem ? 'Altera o sistema' : 'Somente diagnóstico'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+                        {c.mayRequireReboot ? 'Pode exigir reinicialização' : 'Sem reinicialização'}
+                      </span>
+                      {c.requiresAdmin && (
+                        <span className="px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] text-[var(--warn)]">
+                          Requer Admin
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-[var(--text-muted)] mono-num">
+                    Unidade/alvo: {targetDrive}
+                  </div>
+                </ListRow>
+              );
+            })}
           </List>
 
           {reviewNeedsChkdskConfirm && (
@@ -735,6 +783,10 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
                   )}
 
                   {item.error && <div className="text-[11px] text-[var(--danger)]">{item.error}</div>}
+
+                  {item.historyWarning && (
+                    <div className="text-[11px] text-[var(--warn)]">{item.historyWarning}</div>
+                  )}
 
                   {item.outputExcerpt && (
                     <pre className="p-2 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] mono-num whitespace-pre-wrap max-h-36 overflow-y-auto">

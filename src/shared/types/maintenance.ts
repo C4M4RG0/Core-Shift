@@ -31,6 +31,8 @@ export interface TempScopePreview {
   scope: TempScopeId;
   label: string;
   path: string;
+  drive?: string | null;
+  isSecondaryInternalDrive?: boolean;
   requiresAdmin: boolean;
   accessible: boolean;
   fileCount: number;
@@ -108,6 +110,8 @@ export interface MaintenanceOpResult {
   summary: string | null;
   outputExcerpt: string | null;
   error: string | null;
+  /** Aviso exibido quando a operação concluiu mas falhou ao gravar o resultado final no histórico. */
+  historyWarning?: string | null;
   /** Preenchido apenas para clean-temp (separando estimativa da remoção efetiva). */
   cleanupMetrics?: {
     estimatedBytes: number;
@@ -125,4 +129,23 @@ export interface MaintenanceQueueState {
   finishedAt: number | null;
   restorePoint: RestorePointResult;
   items: MaintenanceOpResult[];
+}
+
+export interface MaintenanceRunHistoryRecord {
+  id: string;
+  runId: string;
+  opId: string;
+  title: string;
+  command: string;
+  targetDrive: string | null;
+  volumeIdShort: string | null;
+  isAdmin: boolean;
+  status: string;
+  exitCode: number | null;
+  terminationReason: string | null;
+  durationMs: number | null;
+  summary: string | null;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
 }

@@ -13,6 +13,7 @@ import type {
 import type { GameProfile } from '@shared/types/gaming';
 import type { PendingGpuUpdateRecord } from '@shared/types/gpu-drivers';
 import type { InventoryCaptureRecord, InventoryCaptureSummary } from '@shared/types/inventory';
+import type { MaintenanceRunHistoryRecord } from '@shared/types/maintenance';
 import type { BenchmarkRunRecord } from '@shared/types/v050';
 import {
   LATEST_SCHEMA_VERSION,
@@ -24,6 +25,7 @@ import * as gdRepo from './repositories/gaming-drivers-repo';
 import * as dcRepo from './repositories/deep-clean-repo';
 import * as debloatSnapRepo from './repositories/debloat-snapshots-repo';
 import * as dupRemRepo from './repositories/duplicate-removals-repo';
+import * as maintRunsRepo from './repositories/maintenance-runs-repo';
 
 export { LATEST_SCHEMA_VERSION };
 
@@ -318,6 +320,24 @@ export class CoreDatabase {
   }
   getDuplicateRemovalBatchRaw(id: string): dupRemRepo.RawDuplicateRemovalRow | null {
     return dupRemRepo.getDuplicateRemovalBatchRaw(this.db, id);
+  }
+
+  // ---------------- Histórico da Manutenção do sistema (schema v12) ----------------
+  recordMaintenanceRunStart(rec: maintRunsRepo.MaintenanceRunStartInput): void {
+    if (!this.db) throw new Error('Banco de dados indisponível para gravar início da manutenção.');
+    maintRunsRepo.recordMaintenanceRunStart(this.db, rec);
+  }
+  updateMaintenanceRunFinish(id: string, patch: maintRunsRepo.MaintenanceRunFinishPatch): void {
+    if (!this.db) throw new Error('Banco de dados indisponível para gravar resultado da manutenção.');
+    maintRunsRepo.updateMaintenanceRunFinish(this.db, id, patch);
+  }
+  reconcileInterruptedMaintenanceRuns(): number {
+    if (!this.db) return 0;
+    return maintRunsRepo.reconcileInterruptedMaintenanceRuns(this.db);
+  }
+  listMaintenanceRuns(limit = 100): MaintenanceRunHistoryRecord[] {
+    if (!this.db) return [];
+    return maintRunsRepo.listMaintenanceRuns(this.db, limit);
   }
 
   close(): void {

@@ -337,7 +337,7 @@ describe('v2.1.2 Etapa 1 — Fila de manutenção: SFC pós-DISM e reserva sínc
     expect(html).toContain('Criando ponto de restauração');
     // Botões de iniciar execução permanecem desabilitados durante a criação do ponto de restauração
     expect(html).toMatch(/<button[^>]*disabled[^>]*>[^<]*Revisar e executar/);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>[^<]*Selecionar manutenção completa/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>[^<]*Selecionar verificação e reparo/);
     expect(html).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Executar individualmente/);
   });
 });

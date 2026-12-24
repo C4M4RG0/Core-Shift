@@ -277,6 +277,35 @@ export const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_duplicate_removals_created_at ON duplicate_removals(created_at DESC);
       `);
     }
+  },
+  {
+    version: 12,
+    name: 'maintenance_runs',
+    up: (db) => {
+      db.exec(`
+        -- Historico estruturado da Manutencao do sistema gravado antes e depois de cada operacao (v2.1.2, Etapa 4).
+        CREATE TABLE IF NOT EXISTS maintenance_runs (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          op_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          command TEXT NOT NULL,
+          target_drive TEXT,
+          volume_id_short TEXT,
+          is_admin INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          exit_code INTEGER,
+          termination_reason TEXT,
+          duration_ms INTEGER,
+          summary TEXT,
+          error TEXT,
+          started_at INTEGER NOT NULL,
+          finished_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_maintenance_runs_run_id ON maintenance_runs(run_id, started_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_maintenance_runs_started_at ON maintenance_runs(started_at DESC);
+      `);
+    }
   }
 ];
 
