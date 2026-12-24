@@ -1,5 +1,6 @@
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
+import { isConfirmedInternalBusType, normalizeBusTypeLabel } from '@core/security/volume-safety';
 import type { MaintenanceOpStatus } from '@shared/types/maintenance';
 
 export interface RawWindowsVolumeInfo {
@@ -21,7 +22,6 @@ export interface ValidatedWindowsVolume {
   reason: string | null;
 }
 
-const DISALLOWED_BUS_TYPES = new Set(['USB', 'SD', 'MMC', '1394', 'FILE BACKED VIRTUAL']);
 const VALID_DRIVE_RX = /^[A-Z]:$/;
 
 export function normalizeDriveLetter(raw: string | null | undefined): string | null {
@@ -97,7 +97,6 @@ export function validateWindowsVolumeTarget(
     };
   }
 
-  const busUpper = vol.busType?.trim().toUpperCase() ?? null;
   // DriveType: 2 = Removable, 3 = Local Fixed Disk, 4 = Network, 5 = CD-ROM
   if (vol.driveType !== null && vol.driveType !== 3) {
     return {
@@ -109,14 +108,16 @@ export function validateWindowsVolumeTarget(
       reason: `O volume ${osDrive} não é um disco interno fixo (DriveType=${vol.driveType}). CHKDSK bloqueado.`
     };
   }
-  if (busUpper && DISALLOWED_BUS_TYPES.has(busUpper)) {
+  const rawBus = vol.busType?.trim() ?? null;
+  if (rawBus && !isConfirmedInternalBusType(rawBus)) {
+    const label = normalizeBusTypeLabel(rawBus) ?? rawBus;
     return {
       valid: false,
       drive: osDrive,
       volumeId,
       fileSystem: vol.fileSystem ?? null,
-      busType: vol.busType ?? null,
-      reason: `O volume ${osDrive} está em barramento removível/externo (${vol.busType}). CHKDSK bloqueado.`
+      busType: label,
+      reason: `O volume ${osDrive} possui barramento não confirmado como disco interno fixo (${label}). CHKDSK bloqueado.`
     };
   }
 

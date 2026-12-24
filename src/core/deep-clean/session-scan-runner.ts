@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import os from 'node:os';
+import {
+  validateCleanupRootWithRealpath,
+  type TempVolumeMeta
+} from '@core/security/volume-safety';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   DeepCleanCandidate,
@@ -26,6 +30,7 @@ import {
 } from './path-expander';
 import {
   extractDriveLetterFromPath,
+  getSystemDriveLetter,
   type DeepCleanVolumeProvider
 } from './volume-provider';
 import { escapeRegex, type StoredSession } from './session-types';
@@ -339,6 +344,41 @@ export async function runDeepCleanScanLoop(params: {
         const matchedVolume = rootLetter
           ? (allowedVolumeByLetter?.get(rootLetter) ?? allVolumeByLetter.get(rootLetter))
           : undefined;
+
+        // Proteção unificada fail-closed contra discos externos/removíveis/não confirmados em raízes TEMP
+        const isTempRoot = /%TEMP%|%TMP%/i.test(rootTemplate);
+        if (isTempRoot) {
+          if (allVolumeByLetter.size === 0) {
+            try {
+              const liveVolumes = await volumeProvider();
+              for (const v of liveVolumes) {
+                allVolumeByLetter.set(v.letter.toUpperCase(), v);
+              }
+            } catch {
+              // fail-closed abaixo se não for possível resolver o volume
+            }
+          }
+          const resolveDriveMeta = async (letter: string): Promise<TempVolumeMeta | null> => {
+            const v = allowedVolumeByLetter?.get(letter) ?? allVolumeByLetter.get(letter);
+            if (!v) return null;
+            return {
+              driveType: v.driveType === 'fixed' ? 3 : v.driveType === 'removable' ? 2 : 0,
+              busType: v.busType ?? (v.isExternal ? 'USB' : null),
+              osSystemDrive: v.isSystemVolume ? v.letter : getSystemDriveLetter()
+            };
+          };
+          const rootCheck = await validateCleanupRootWithRealpath(
+            expandedRoot,
+            resolveDriveMeta,
+            undefined,
+            getSystemDriveLetter()
+          );
+          if (!rootCheck.allowed) {
+            session.warnings.push(`Regra ${rule.id}: ${rootCheck.reason ?? 'pasta bloqueada por segurança.'}`);
+            hadPartialAccess = true;
+            continue;
+          }
+        }
 
         const res = await enumerateRuleRoot(
           expandedRoot,

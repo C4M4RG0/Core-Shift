@@ -21,7 +21,7 @@ export function useDeepCleanVolumes(
           if (kept.length > 0) return new Set(kept);
         }
         const defaults = list
-          .filter((v) => v.accessible && v.driveType === 'fixed')
+          .filter((v) => v.accessible && v.driveType === 'fixed' && !v.isExternal)
           .map((v) => v.volumeId);
         if (defaults.length > 0) return new Set(defaults);
         const firstAccessible = list.find((v) => v.accessible);

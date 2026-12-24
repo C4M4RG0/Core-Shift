@@ -394,14 +394,16 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanExecute, { planId, ...opts, confirmed: true })),
     stopPlanAfterCurrent: (planId: string): Promise<DeepCleanExecutionReport | null> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanStopAfterCurrent, { planId })),
-    listQuarantine: (): Promise<DeepCleanQuarantineSummary> =>
-      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineList)),
+    listQuarantine: (opts?: { page?: number; pageSize?: number }): Promise<DeepCleanQuarantineSummary> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineList, opts)),
     listQuarantineOrphans: (): Promise<UnregisteredQuarantineFile[]> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineOrphans)),
     restoreQuarantineItem: (id: string, overwrite = false): Promise<DeepCleanRestoreResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineRestore, { id, overwrite })),
     purgeQuarantineItem: (id: string): Promise<{ purged: boolean; freedBytes: number }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantinePurge, { id, confirmed: true })),
+    purgeAllQuarantineItems: (): Promise<{ purgedCount: number; freedBytes: number }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantinePurgeAll, { confirmed: true })),
     getWindowsOfficialStatus: (): Promise<WindowsOfficialDiagnostics> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanWindowsOfficialStatus)),
     runWindowsOfficialAction: (actionId: WindowsOfficialActionId): Promise<WindowsOfficialActionResult> =>

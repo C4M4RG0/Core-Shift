@@ -3,6 +3,20 @@ import { lstat, readdir, realpath } from 'node:fs/promises';
 import path, { join, relative, resolve } from 'node:path';
 import { runScriptJson } from '@core/security/powershell';
 import {
+  validateCleanupRootPath,
+  validateCleanupRootWithRealpath,
+  type CleanupRootValidationResult,
+  type TempVolumeMeta,
+  type TempVolumeResolver
+} from '@core/security/volume-safety';
+
+export {
+  validateCleanupRootPath,
+  type CleanupRootValidationResult,
+  type TempVolumeMeta,
+  type TempVolumeResolver
+};
+import {
   isForbiddenRootPath,
   isPathInsideRoot,
   stripExtendedPrefix,
@@ -28,15 +42,6 @@ import type {
 const PREVIEW_MAX_DEPTH = 2;
 const MAX_CACHED_SCANS = 10;
 const MAX_CACHED_PLANS = 10;
-const DISALLOWED_TEMP_BUS_TYPES = new Set(['USB', 'SD', 'MMC', '1394', 'FILE BACKED VIRTUAL']);
-
-export interface TempVolumeMeta {
-  driveType: number | null;
-  busType: string | null;
-  osSystemDrive?: string | null;
-}
-
-export type TempVolumeResolver = (driveLetter: string) => Promise<TempVolumeMeta | null>;
 
 /**
  * Resolvedor somente leitura de volume para uma única letra de unidade (`^[A-Z]:$`).
@@ -64,121 +69,6 @@ export function createSystemDriveVolumeResolver(): TempVolumeResolver {
     } catch {
       return null;
     }
-  };
-}
-
-export interface CleanupRootValidationResult {
-  allowed: boolean;
-  drive: string | null;
-  isSecondaryInternalDrive: boolean;
-  reason: string | null;
-}
-
-/**
- * Valida se uma pasta raiz de limpeza (como %TEMP%) está em um local seguro (fail-closed):
- * - bloqueia caminhos de rede (UNC \\servidor\pasta ou unidade mapeada de rede DriveType=4);
- * - bloqueia raiz de volume (C:\, D:\);
- * - bloqueia discos externos ou removíveis (DriveType=2 ou BusType USB/SD/MMC/1394);
- * - bloqueia quando não é possível confirmar o tipo do disco (`volumeInfo === null` ou `driveType === null`);
- * - exceção: a unidade confirmada do Windows continua permitida quando apenas `busType` está indisponível;
- * - marca `isSecondaryInternalDrive = true` somente quando confirmado disco fixo interno diferente da unidade do Windows.
- */
-export function validateCleanupRootPath(
-  rawPath: string,
-  volumeInfo: TempVolumeMeta | null,
-  systemDrive = (process.env.SystemDrive || '').trim().toUpperCase()
-): CleanupRootValidationResult {
-  const trimmed = rawPath.trim();
-  if (!trimmed) {
-    return { allowed: false, drive: null, isSecondaryInternalDrive: false, reason: 'Caminho TEMP vazio.' };
-  }
-  if (/^(\\\\|\/\/)/.test(trimmed)) {
-    return {
-      allowed: false,
-      drive: null,
-      isSecondaryInternalDrive: false,
-      reason: 'Pasta TEMP em caminho de rede (UNC) bloqueada por segurança.'
-    };
-  }
-  const driveMatch = trimmed.match(/^([A-Za-z]:)(?:[\\/]|$)/);
-  if (!driveMatch?.[1]) {
-    return {
-      allowed: false,
-      drive: null,
-      isSecondaryInternalDrive: false,
-      reason: 'Caminho TEMP sem letra de unidade local válida.'
-    };
-  }
-  const drive = driveMatch[1].toUpperCase();
-  if (/^[A-Za-z]:[\\/]*$/.test(trimmed)) {
-    return {
-      allowed: false,
-      drive,
-      isSecondaryInternalDrive: false,
-      reason: `Pasta TEMP na raiz do volume ${drive}\\ bloqueada por segurança.`
-    };
-  }
-
-  // Fail-closed: sem confirmação do tipo de disco, bloqueia por segurança
-  if (!volumeInfo || volumeInfo.driveType === null) {
-    return {
-      allowed: false,
-      drive,
-      isSecondaryInternalDrive: false,
-      reason: `Não foi possível confirmar o tipo do disco (${drive}). Pasta bloqueada por segurança.`
-    };
-  }
-
-  if (volumeInfo.driveType !== 3) {
-    return {
-      allowed: false,
-      drive,
-      isSecondaryInternalDrive: false,
-      reason: `Pasta TEMP em volume não-fixo/removível ou de rede (${drive}, DriveType=${volumeInfo.driveType}) bloqueada por segurança.`
-    };
-  }
-
-  const bus = volumeInfo.busType?.trim().toUpperCase() ?? null;
-  if (bus && DISALLOWED_TEMP_BUS_TYPES.has(bus)) {
-    return {
-      allowed: false,
-      drive,
-      isSecondaryInternalDrive: false,
-      reason: `Pasta TEMP em disco externo/removível (${drive}, barramento ${volumeInfo.busType}) bloqueada por segurança.`
-    };
-  }
-
-  const envSysDrive = /^[A-Z]:$/.test(systemDrive) ? systemDrive : null;
-  const osSysDrive =
-    volumeInfo.osSystemDrive && /^[A-Z]:$/.test(volumeInfo.osSystemDrive.trim().toUpperCase())
-      ? volumeInfo.osSystemDrive.trim().toUpperCase()
-      : null;
-  const confirmedWindowsDrive =
-    osSysDrive && (!envSysDrive || osSysDrive === envSysDrive) ? osSysDrive : envSysDrive;
-
-  // Se o barramento não pôde ser confirmado: só permite na unidade confirmada do Windows
-  if (!bus) {
-    if (confirmedWindowsDrive && drive === confirmedWindowsDrive) {
-      return {
-        allowed: true,
-        drive,
-        isSecondaryInternalDrive: false,
-        reason: null
-      };
-    }
-    return {
-      allowed: false,
-      drive,
-      isSecondaryInternalDrive: false,
-      reason: `Não foi possível confirmar o tipo do disco (${drive}: barramento indisponível). Pasta bloqueada por segurança.`
-    };
-  }
-
-  return {
-    allowed: true,
-    drive,
-    isSecondaryInternalDrive: Boolean(confirmedWindowsDrive && drive !== confirmedWindowsDrive),
-    reason: null
   };
 }
 
@@ -298,28 +188,7 @@ export class CleanupManager {
       return this.volumeResolver(drive).catch(() => null);
     };
 
-    const trimmed = rawPath.trim();
-    const initialDriveMatch = trimmed.match(/^([A-Za-z]:)(?:[\\/]|$)/);
-    const initialVol = initialDriveMatch?.[1]
-      ? await resolveDrive(initialDriveMatch[1].toUpperCase())
-      : null;
-    const initialCheck = validateCleanupRootPath(trimmed, initialVol);
-    if (!initialCheck.allowed) return initialCheck;
-
-    // Resolve junções/links simbólicos na própria pasta TEMP e valida o caminho real
-    try {
-      const resolvedReal = stripExtendedPrefix(await this.realpathFn(trimmed));
-      if (resolvedReal.toLowerCase() !== stripExtendedPrefix(resolve(trimmed)).toLowerCase()) {
-        const realDriveMatch = resolvedReal.match(/^([A-Za-z]:)(?:[\\/]|$)/);
-        const realVol = realDriveMatch?.[1]
-          ? await resolveDrive(realDriveMatch[1].toUpperCase())
-          : null;
-        return validateCleanupRootPath(resolvedReal, realVol);
-      }
-    } catch {
-      // Se a pasta ainda não existir no disco, scanDirectoryFrozen tratará o ENOENT
-    }
-    return initialCheck;
+    return validateCleanupRootWithRealpath(rawPath, resolveDrive, this.realpathFn);
   }
 
   async scan(): Promise<CleanupScanReport> {

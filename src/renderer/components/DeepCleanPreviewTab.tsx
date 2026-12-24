@@ -20,7 +20,7 @@ import type {
 import { formatBytes } from '@renderer/lib/format';
 import { CATEGORY_LABELS, PAGE_SIZE } from './deep-clean/deep-clean-ui-constants';
 import { useDeepCleanVolumes } from './deep-clean/useDeepCleanVolumes';
-import { Toast } from '@renderer/components/ui';
+import { ConfirmDialog, Toast } from '@renderer/components/ui';
 import { DeepCleanControlsPanel } from './deep-clean/DeepCleanControlsPanel';
 import {
   DeepCleanExecReportPanel,
@@ -288,16 +288,22 @@ export function DeepCleanPreviewTab() {
     }
   };
 
-  const handleRestore = async (id: string) => {
+  const [quarantinePage, setQuarantinePage] = useState(1);
+  const [pendingPurgeId, setPendingPurgeId] = useState<string | null>(null);
+  const [confirmPurgeAll, setConfirmPurgeAll] = useState(false);
+  const [pendingOverwriteRestore, setPendingOverwriteRestore] = useState<{ id: string; message: string } | null>(null);
+
+  const handleRestore = async (id: string, overwrite = false) => {
     setError(null);
     setInfoMsg(null);
     try {
-      const res = await window.coreshift.deepClean.restoreQuarantineItem(id, false);
-      if (res.conflict) {
-        setError(res.message);
+      const res = await window.coreshift.deepClean.restoreQuarantineItem(id, overwrite);
+      if (res.conflict && !overwrite) {
+        setPendingOverwriteRestore({ id, message: res.message });
       } else if (res.restored) {
+        setPendingOverwriteRestore(null);
         setInfoMsg(res.message);
-        await refreshQuarantine();
+        await refreshQuarantinePage(quarantinePage);
       } else {
         setError(res.message);
       }
@@ -306,15 +312,41 @@ export function DeepCleanPreviewTab() {
     }
   };
 
-  const handlePurge = async (id: string) => {
+  const refreshQuarantinePage = async (targetPage = quarantinePage) => {
+    try {
+      const q = await window.coreshift.deepClean.listQuarantine({ page: targetPage, pageSize: 50 });
+      setQuarantine(q);
+      setQuarantinePage(q.page ?? targetPage);
+    } catch {
+      // ignora
+    }
+  };
+
+  const executePurge = async (id: string) => {
     setError(null);
     setInfoMsg(null);
     try {
       const res = await window.coreshift.deepClean.purgeQuarantineItem(id);
+      setPendingPurgeId(null);
       if (res.purged) {
         setInfoMsg(`Item expurgado da quarentena (${formatBytes(res.freedBytes)} liberados).`);
-        await refreshQuarantine();
+        await refreshQuarantinePage(quarantinePage);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const executePurgeAll = async () => {
+    setError(null);
+    setInfoMsg(null);
+    try {
+      const res = await window.coreshift.deepClean.purgeAllQuarantineItems();
+      setConfirmPurgeAll(false);
+      setInfoMsg(
+        `Quarentena esvaziada: ${res.purgedCount} item(ns) removido(s) definitivamente (${formatBytes(res.freedBytes)} liberados).`
+      );
+      await refreshQuarantinePage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -509,10 +541,51 @@ export function DeepCleanPreviewTab() {
       {showQuarantine && quarantine && (
         <DeepCleanQuarantinePanel
           quarantine={quarantine}
-          onRestore={(id) => void handleRestore(id)}
-          onPurge={(id) => void handlePurge(id)}
+          onRestore={(id) => void handleRestore(id, false)}
+          onPurge={(id) => setPendingPurgeId(id)}
+          onPurgeAll={() => setConfirmPurgeAll(true)}
+          onPageChange={(nextPage) => void refreshQuarantinePage(nextPage)}
         />
       )}
+
+      <ConfirmDialog
+        open={pendingPurgeId !== null}
+        title="Confirmar expurgo definitivo"
+        description="Este arquivo será apagado permanentemente da quarentena e não poderá mais ser restaurado pelo CoreShift."
+        confirmLabel="Expurgar definitivamente"
+        onCancel={() => setPendingPurgeId(null)}
+        onConfirm={() => {
+          if (pendingPurgeId) void executePurge(pendingPurgeId);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmPurgeAll}
+        title="Esvaziar toda a quarentena"
+        description={
+          quarantine
+            ? `Todos os ${quarantine.activeCount} item(ns) na quarentena (${formatBytes(quarantine.occupiedBytes)}) serão apagados definitivamente. Esta ação não pode ser desfeita.`
+            : undefined
+        }
+        confirmLabel="Esvaziar quarentena"
+        onCancel={() => setConfirmPurgeAll(false)}
+        onConfirm={() => void executePurgeAll()}
+      />
+
+      <ConfirmDialog
+        open={pendingOverwriteRestore !== null}
+        title="Arquivo já existe no destino"
+        description={
+          pendingOverwriteRestore
+            ? `${pendingOverwriteRestore.message} Deseja substituir o arquivo existente? A cópia restaurada é validada via SHA-256 antes da substituição.`
+            : undefined
+        }
+        confirmLabel="Substituir arquivo existente"
+        onCancel={() => setPendingOverwriteRestore(null)}
+        onConfirm={() => {
+          if (pendingOverwriteRestore) void handleRestore(pendingOverwriteRestore.id, true);
+        }}
+      />
 
       {plan && (
         <DeepCleanPlanReviewPanel

@@ -321,6 +321,28 @@ export class QuarantineManager {
     return { purged: true, freedBytes: item.sizeBytes };
   }
 
+  async purgeAllItems(): Promise<{ purgedCount: number; freedBytes: number }> {
+    if (!this.db.isAvailable) {
+      throw new Error(
+        'STORAGE_UNAVAILABLE: Banco de dados indisponível para esvaziar a quarentena.'
+      );
+    }
+    let purgedCount = 0;
+    let freedBytes = 0;
+    while (true) {
+      const batch = this.db.listActiveQuarantineItems(200, 0);
+      if (batch.length === 0) break;
+      for (const item of batch) {
+        const res = await this.purgeItem(item.id);
+        if (res.purged) {
+          purgedCount += 1;
+          freedBytes += res.freedBytes;
+        }
+      }
+    }
+    return { purgedCount, freedBytes };
+  }
+
   /**
    * Verificação estritamente somente leitura de arquivos `.qbin` sem registro no banco
    * dentro da pasta da quarentena. Nunca apaga nem restaura automaticamente.

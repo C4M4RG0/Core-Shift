@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-24  
-> **Versão atual**: `3.0.0` (Etapa 1 concluída sobre `v2.1.3` commit `e17103a`: quarentena fail-closed sem banco + verificação somente leitura de `.qbin` órfãos + banner permanente de banco indisponível; validação Zod + catálogo oficial em backups importados na importação e reversão; rollback parcial pendente, preservação de `REG_EXPAND_SZ` e detecção de acesso negado no `reg query`)  
+> **Versão atual**: `3.0.0` (Etapas 1–2 concluídas sobre `v2.1.3` commit `e17103a`: quarentena fail-closed sem banco + validação Zod/catálogo de backups + rollback confiável; allowlist única de barramentos internos + proteção TEMP no Deep Clean + Winapp2 isolado por `FileKey` + limite 100k + throttle de eventos + paginação e confirmações completas na Quarentena)  
 > **Schema SQLite**: versão `12` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`, `debloat_snapshots`, `duplicate_removals`, `maintenance_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.

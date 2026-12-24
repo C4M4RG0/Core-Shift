@@ -168,10 +168,14 @@ export function parseWinapp2Subset(
       continue;
     }
 
-    const allowedRoots: string[] = [];
-    const includePatterns = new Set<string>();
-    const excludePatterns = new Set<string>();
-    let maxDepth = 1;
+    interface ParsedFileKey {
+      rawRoot: string;
+      expandedRoot: string;
+      patterns: string[];
+      maxDepth: number;
+    }
+
+    const parsedKeys: ParsedFileKey[] = [];
 
     for (const fk of sec.fileKeys) {
       const parts = fk.split('|').map((p) => p.trim());
@@ -206,13 +210,8 @@ export function parseWinapp2Subset(
       }
       if (invalidReason) break;
 
-      if (flags.includes('RECURSE') || flags.includes('REMOVESELF')) {
-        maxDepth = Math.max(maxDepth, 8);
-      }
-
-      if (!allowedRoots.includes(rawRoot)) {
-        allowedRoots.push(rawRoot);
-      }
+      const keyMaxDepth = flags.includes('RECURSE') || flags.includes('REMOVESELF') ? 8 : 1;
+      const keyPatterns: string[] = [];
 
       const patterns = parts[1]!.split(';').map((p) => p.trim()).filter(Boolean);
       for (const pat of patterns) {
@@ -220,9 +219,17 @@ export function parseWinapp2Subset(
           invalidReason = `Padrão de arquivo inválido: ${pat}`;
           break;
         }
-        includePatterns.add(pat === '*.*' ? '**' : pat);
+        const normalizedPat = pat === '*.*' ? '**' : pat;
+        if (!keyPatterns.includes(normalizedPat)) keyPatterns.push(normalizedPat);
       }
       if (invalidReason) break;
+
+      parsedKeys.push({
+        rawRoot,
+        expandedRoot: expanded.replace(/[\\/]+$/, ''),
+        patterns: keyPatterns,
+        maxDepth: keyMaxDepth
+      });
     }
 
     if (invalidReason) {
@@ -230,14 +237,44 @@ export function parseWinapp2Subset(
       continue;
     }
 
+    // Interpreta ExcludeKey estritamente: se qualquer exclusão não puder ser interpretada, rejeita a seção
+    interface ParsedExclude {
+      expandedBase: string | null;
+      pattern: string | null;
+    }
+    const parsedExcludes: ParsedExclude[] = [];
+
     for (const ek of sec.excludeKeys) {
       const parts = ek.split('|').map((p) => p.trim());
       const kind = (parts[0] ?? '').toUpperCase();
-      if (kind !== 'FILE' && kind !== 'PATH') continue;
-      const targetName = parts[2] || parts[1];
-      if (targetName && !targetName.includes('..')) {
-        excludePatterns.add(targetName.replace(/\\/g, '/'));
+      if (kind !== 'FILE' && kind !== 'PATH') {
+        invalidReason = `ExcludeKey não suportado ou malformado: ${ek}`;
+        break;
       }
+      const rawExcludePath = parts[1] ? normalizeWinapp2Var(parts[1]) : '';
+      if (!rawExcludePath || hasUnknownVariables(rawExcludePath) || rawExcludePath.includes('..') || rawExcludePath.includes('\0')) {
+        invalidReason = `Caminho ExcludeKey inválido ou não interpretável: ${ek}`;
+        break;
+      }
+      const expandedBase = expandAuthorizedPath(rawExcludePath, env);
+      if (!expandedBase) {
+        invalidReason = `Caminho ExcludeKey não pôde ser resolvido com segurança: ${ek}`;
+        break;
+      }
+      const rawPat = parts[2]?.trim() || null;
+      if (rawPat && (rawPat.includes('..') || rawPat.includes('\0'))) {
+        invalidReason = `Padrão ExcludeKey inválido: ${ek}`;
+        break;
+      }
+      parsedExcludes.push({
+        expandedBase: expandedBase.replace(/[\\/]+$/, ''),
+        pattern: rawPat ? rawPat.replace(/\\/g, '/') : null
+      });
+    }
+
+    if (invalidReason) {
+      rejectedEntries.push({ section: sec.name, reason: invalidReason });
+      continue;
     }
 
     const slug = sec.name
@@ -246,29 +283,56 @@ export function parseWinapp2Subset(
       .replace(/^-+|-+$/g, '')
       .slice(0, 60);
 
-    acceptedRules.push({
-      id: `ext.winapp2.${slug || acceptedRules.length + 1}`,
-      name: `[Externo] ${sec.name.replace(/\*+$/, '').trim()}`,
-      description: `Regra declarativa importada de ${sourceLabel}.`,
-      category: 'external-catalog',
-      origin: 'external-winapp2',
-      license: 'CC-BY-SA-4.0 (catálogo externo)',
-      version: sha256.slice(0, 12),
-      validationState: 'experimental',
-      detectConditions,
-      compatibility: { os: ['win10', 'win11'], minBuild: 19041 },
-      allowedRoots,
-      includePatterns: Array.from(includePatterns),
-      excludePatterns: Array.from(excludePatterns),
-      minAgeHours: 0,
-      requiresAdmin: false,
-      risk: sec.warning ? 'advanced' : 'moderate',
-      sideEffects:
-        sec.warning ||
-        'Regra de catálogo externo: revise todos os candidatos na prévia antes de aprovar qualquer remoção.',
-      recoveryMode: 'quarantine-supported',
-      recoveryNote: 'Recomenda-se executar com Quarentena ativada para regras de catálogos externos.',
-      maxDepth
+    // Emite uma regra isolada por FileKey para nunca misturar raízes, padrões ou recursão
+    parsedKeys.forEach((pk, idx) => {
+      const keyExcludes = new Set<string>();
+      const rootLower = pk.expandedRoot.toLowerCase();
+
+      for (const ex of parsedExcludes) {
+        if (!ex.expandedBase) continue;
+        const exLower = ex.expandedBase.toLowerCase();
+        if (exLower === rootLower) {
+          if (ex.pattern) {
+            keyExcludes.add(ex.pattern);
+          } else {
+            keyExcludes.add('**');
+          }
+        } else if (exLower.startsWith(`${rootLower}\\`) || exLower.startsWith(`${rootLower}/`)) {
+          const rel = ex.expandedBase.slice(pk.expandedRoot.length + 1).replace(/\\/g, '/');
+          if (ex.pattern) {
+            keyExcludes.add(`${rel}/${ex.pattern}`);
+          } else {
+            keyExcludes.add(`${rel}/**`);
+            keyExcludes.add(rel);
+          }
+        }
+      }
+
+      const suffix = parsedKeys.length > 1 ? `.fk${idx + 1}` : '';
+      acceptedRules.push({
+        id: `ext.winapp2.${slug || acceptedRules.length + 1}${suffix}`,
+        name: `[Externo] ${sec.name.replace(/\*+$/, '').trim()}`,
+        description: `Regra declarativa importada de ${sourceLabel}.`,
+        category: 'external-catalog',
+        origin: 'external-winapp2',
+        license: 'CC-BY-SA-4.0 (catálogo externo)',
+        version: sha256.slice(0, 12),
+        validationState: 'experimental',
+        detectConditions,
+        compatibility: { os: ['win10', 'win11'], minBuild: 19041 },
+        allowedRoots: [pk.rawRoot],
+        includePatterns: pk.patterns,
+        excludePatterns: Array.from(keyExcludes),
+        minAgeHours: 0,
+        requiresAdmin: false,
+        risk: sec.warning ? 'advanced' : 'moderate',
+        sideEffects:
+          sec.warning ||
+          'Regra de catálogo externo: revise todos os candidatos na prévia antes de aprovar qualquer remoção.',
+        recoveryMode: 'quarantine-supported',
+        recoveryNote: 'Recomenda-se executar com Quarentena ativada para regras de catálogos externos.',
+        maxDepth: pk.maxDepth
+      });
     });
   }
 

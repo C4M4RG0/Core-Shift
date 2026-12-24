@@ -389,7 +389,7 @@ export const deepCleanSelectionSummaryArgsSchema = z
 export const deepCleanPlanCreateArgsSchema = z
   .object({
     sessionId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
-    candidateIds: z.array(z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)).min(1).max(5000)
+    candidateIds: z.array(z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/)).min(1).max(100000)
   })
   .strict();
 
@@ -410,6 +410,14 @@ export const deepCleanPlanIdArgsSchema = z
   })
   .strict();
 
+export const deepCleanQuarantineListArgsSchema = z
+  .object({
+    page: z.number().int().min(1).max(10000).optional(),
+    pageSize: z.number().int().min(1).max(200).optional()
+  })
+  .strict()
+  .optional();
+
 export const deepCleanQuarantineRestoreArgsSchema = z
   .object({
     id: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
@@ -420,6 +428,12 @@ export const deepCleanQuarantineRestoreArgsSchema = z
 export const deepCleanQuarantinePurgeArgsSchema = z
   .object({
     id: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
+export const deepCleanQuarantinePurgeAllArgsSchema = z
+  .object({
     confirmed: z.literal(true)
   })
   .strict();
@@ -765,14 +779,14 @@ export const duplicatesFileActionArgsSchema = z
 export const duplicatesRemovalPreviewArgsSchema = z
   .object({
     sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
-    fileIds: z.array(z.string().min(1).max(64)).min(1).max(5000)
+    fileIds: z.array(z.string().min(1).max(64)).min(1).max(100000)
   })
   .strict();
 
 export const duplicatesRemoveArgsSchema = z
   .object({
     sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
-    fileIds: z.array(z.string().min(1).max(64)).min(1).max(5000),
+    fileIds: z.array(z.string().min(1).max(64)).min(1).max(100000),
     mode: z.enum(['quarantine', 'trash']),
     confirmed: z.literal(true),
     confirmDifferentContent: z.boolean().optional()

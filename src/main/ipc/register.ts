@@ -335,13 +335,18 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.deepCleanPlanStopAfterCurrent, schemas.deepCleanPlanIdArgsSchema, ({ planId }) =>
     deps.deepClean.stopPlanAfterCurrent(planId)
   );
-  handle(IPC_INVOKE.deepCleanQuarantineList, schemas.emptyArgsSchema, () => deps.deepClean.listQuarantine());
+  handle(IPC_INVOKE.deepCleanQuarantineList, schemas.deepCleanQuarantineListArgsSchema, (a) =>
+    deps.deepClean.listQuarantine(a?.page, a?.pageSize)
+  );
   handle(IPC_INVOKE.deepCleanQuarantineOrphans, schemas.emptyArgsSchema, () => deps.deepClean.listQuarantineOrphans());
   handle(IPC_INVOKE.deepCleanQuarantineRestore, schemas.deepCleanQuarantineRestoreArgsSchema, ({ id, overwrite }) =>
     deps.deepClean.restoreQuarantineItem(id, overwrite)
   );
   handle(IPC_INVOKE.deepCleanQuarantinePurge, schemas.deepCleanQuarantinePurgeArgsSchema, ({ id }) =>
     deps.deepClean.purgeQuarantineItem(id)
+  );
+  handle(IPC_INVOKE.deepCleanQuarantinePurgeAll, schemas.deepCleanQuarantinePurgeAllArgsSchema, () =>
+    deps.deepClean.purgeAllQuarantineItems()
   );
   handle(IPC_INVOKE.deepCleanWindowsOfficialStatus, schemas.emptyArgsSchema, () => deps.windowsOfficialClean.getDiagnostics());
   handle(IPC_INVOKE.deepCleanWindowsOfficialRun, schemas.deepCleanWindowsOfficialRunArgsSchema, async ({ actionId, confirmedIrreversible }) => {

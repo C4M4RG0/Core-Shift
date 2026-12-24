@@ -1,6 +1,7 @@
 import { constants as fsConstants } from 'node:fs';
 import { access, lstat } from 'node:fs/promises';
 import { runBinary } from '@core/security/exec';
+import { isKnownExternalBusType, normalizeBusTypeLabel } from '@core/security/volume-safety';
 import type { DeepCleanVolumeInfo } from '@shared/types/deep-clean';
 
 export type DeepCleanVolumeProvider = () => Promise<DeepCleanVolumeInfo[]>;
@@ -13,6 +14,7 @@ interface RawCimVolume {
   FreeSpace?: number | string | null;
   DriveType?: number | null;
   VolumeSerialNumber?: string | null;
+  BusType?: string | number | null;
 }
 
 export function normalizeDriveLetter(raw: string): string | null {
@@ -57,7 +59,7 @@ export async function listWindowsVolumes(): Promise<DeepCleanVolumeInfo[]> {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $v = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue | Select-Object DeviceID,VolumeName,FileSystem,Size,FreeSpace,DriveType,VolumeSerialNumber); $v | ConvertTo-Json -Compress"
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $busMap = @{}; try { $disks = @{}; Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Disk -Property Number,BusType -ErrorAction Stop | ForEach-Object { $disks[$_.Number] = $_.BusType }; Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Partition -Property DriveLetter,DiskNumber -ErrorAction Stop | ForEach-Object { if ($_.DriveLetter) { $l = ([string]$_.DriveLetter).Trim().ToUpperInvariant(); if ($disks.ContainsKey($_.DiskNumber)) { $busMap[$l] = $disks[$_.DiskNumber] } } } } catch {}; $v = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue | ForEach-Object { $dl = if ($_.DeviceID) { $_.DeviceID.Substring(0,1).ToUpperInvariant() } else { '' }; [PSCustomObject]@{ DeviceID=$_.DeviceID; VolumeName=$_.VolumeName; FileSystem=$_.FileSystem; Size=$_.Size; FreeSpace=$_.FreeSpace; DriveType=$_.DriveType; VolumeSerialNumber=$_.VolumeSerialNumber; BusType=if($busMap.ContainsKey($dl)){$busMap[$dl]}else{$null} } }); $v | ConvertTo-Json -Compress"
       ],
       { timeoutMs: 8000, encoding: 'utf8' }
     );
@@ -97,6 +99,8 @@ export async function listWindowsVolumes(): Promise<DeepCleanVolumeInfo[]> {
 
         const driveType =
           item.DriveType === 3 ? 'fixed' : item.DriveType === 2 ? 'removable' : 'other';
+        const busType = normalizeBusTypeLabel(item.BusType);
+        const isExternal = driveType === 'removable' || isKnownExternalBusType(busType);
 
         volumes.push({
           volumeId,
@@ -106,6 +110,8 @@ export async function listWindowsVolumes(): Promise<DeepCleanVolumeInfo[]> {
           totalBytes: toSafeNumber(item.Size),
           freeBytes: toSafeNumber(item.FreeSpace),
           driveType,
+          busType,
+          isExternal,
           isSystemVolume: letter === sysDrive,
           accessible,
           statusNote

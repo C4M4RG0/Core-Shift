@@ -210,6 +210,11 @@ export function DeepCleanControlsPanel({
                           Sistema
                         </span>
                       )}
+                      {vol.isExternal && (
+                        <span className="px-1 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[11px] text-[var(--warn)]">
+                          {vol.busType ? `Externo (${vol.busType})` : 'Externo (USB)'}
+                        </span>
+                      )}
                       {!vol.accessible && (
                         <span className="px-1 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[11px] text-[var(--danger)]">
                           Indisponível

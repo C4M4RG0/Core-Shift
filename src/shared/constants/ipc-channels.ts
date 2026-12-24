@@ -88,6 +88,7 @@ export const IPC_INVOKE = {
   deepCleanQuarantineOrphans: 'deep-clean:quarantine-orphans',
   deepCleanQuarantineRestore: 'deep-clean:quarantine-restore',
   deepCleanQuarantinePurge: 'deep-clean:quarantine-purge',
+  deepCleanQuarantinePurgeAll: 'deep-clean:quarantine-purge-all',
   deepCleanWindowsOfficialStatus: 'deep-clean:windows-official-status',
   deepCleanWindowsOfficialRun: 'deep-clean:windows-official-run',
   deepCleanExternalStatus: 'deep-clean:external-status',

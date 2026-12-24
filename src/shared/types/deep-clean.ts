@@ -36,6 +36,8 @@ export interface DeepCleanVolumeInfo {
   totalBytes: number | null;
   freeBytes: number | null;
   driveType: 'fixed' | 'removable' | 'other';
+  busType?: string | null;
+  isExternal?: boolean;
   isSystemVolume: boolean;
   accessible: boolean;
   statusNote: string | null;

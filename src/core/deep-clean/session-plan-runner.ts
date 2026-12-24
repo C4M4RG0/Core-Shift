@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isConfirmedInternalBusType } from '@core/security/volume-safety';
 import type {
   DeepCleanExecutionPlan,
   DeepCleanExecutionReport,
@@ -261,6 +262,23 @@ export async function runPlanExecutionLoop(params: {
       }
     }
 
+    const EXEC_PROGRESS_THROTTLE_MS = 250;
+    let lastProgressEmitAt = 0;
+
+    const emitThrottledProgress = (force = false): void => {
+      const now = Date.now();
+      if (!force && now - lastProgressEmitAt < EXEC_PROGRESS_THROTTLE_MS) return;
+      lastProgressEmitAt = now;
+      if (report.items.length > 100 && report.running) {
+        const recent = report.items.slice(Math.max(0, report.items.length - 50));
+        emitExecProgress({ ...report, items: recent });
+      } else {
+        emitExecProgress(report);
+      }
+    };
+
+    emitThrottledProgress(true);
+
     for (let i = 0; i < storedPlan.targets.length; i += 1) {
       const target = storedPlan.targets[i]!;
       if (report.stopAfterCurrent) {
@@ -270,12 +288,12 @@ export async function runPlanExecutionLoop(params: {
           message: 'Interrompido pelo usuário após a unidade anterior.'
         };
         report.counts.notStarted += 1;
-        emitExecProgress(report);
+        emitThrottledProgress();
         continue;
       }
 
       report.items[i] = { ...report.items[i]!, status: 'processing', message: 'Revalidando e processando…' };
-      emitExecProgress(report);
+      emitThrottledProgress();
 
       if (target.expectedVolumeId && liveById && liveByLetter) {
         const expectedLetter = target.expectedVolumeLetter?.toUpperCase() ?? '';
@@ -295,7 +313,7 @@ export async function runPlanExecutionLoop(params: {
             message: `Volume na letra ${expectedLetter} foi substituído por outro disco (letra reaproveitada); item ignorado por segurança.`
           };
           report.counts.skipped += 1;
-          emitExecProgress(report);
+          emitThrottledProgress();
           continue;
         }
 
@@ -312,7 +330,31 @@ export async function runPlanExecutionLoop(params: {
             message: `Volume original (${expectedLetter || target.expectedVolumeId}) desconectado ou indisponível; item ignorado por segurança.`
           };
           report.counts.skipped += 1;
-          emitExecProgress(report);
+          emitThrottledProgress();
+          continue;
+        }
+
+        const isTempTarget =
+          target.category === 'windows-temp' || /temp/i.test(target.ruleId);
+        if (
+          isTempTarget &&
+          (liveByExpectedId.isExternal ||
+            liveByExpectedId.driveType === 'removable' ||
+            (liveByExpectedId.busType && !isConfirmedInternalBusType(liveByExpectedId.busType)))
+        ) {
+          report.items[i] = {
+            candidateId: target.candidateId,
+            ruleId: target.ruleId,
+            fileName: target.fileName,
+            relativePath: target.relativePath,
+            status: 'skipped-changed',
+            reclaimedBytes: 0,
+            quarantinedBytes: 0,
+            quarantineId: null,
+            message: `Volume (${expectedLetter || target.expectedVolumeId}) identificado como externo/não confirmado no momento da execução; item ignorado por segurança.`
+          };
+          report.counts.skipped += 1;
+          emitThrottledProgress();
           continue;
         }
 
@@ -329,7 +371,7 @@ export async function runPlanExecutionLoop(params: {
             message: `Volume (${expectedLetter || target.expectedVolumeId}) sem permissão ou indisponível no momento da execução; item ignorado.`
           };
           report.counts.skipped += 1;
-          emitExecProgress(report);
+          emitThrottledProgress();
           continue;
         }
       }
@@ -348,7 +390,7 @@ export async function runPlanExecutionLoop(params: {
       else if (res.status === 'failed') report.counts.failed += 1;
       else report.counts.skipped += 1;
 
-      emitExecProgress(report);
+      emitThrottledProgress();
     }
   } finally {
     report.running = false;

@@ -329,9 +329,9 @@ export class DeepCleanSessionController {
     return cloneExecutionReport(storedPlan.report);
   }
 
-  listQuarantine(): DeepCleanQuarantineSummary {
-    if (!this.quarantine) return { activeCount: 0, occupiedBytes: 0, items: [] };
-    return this.quarantine.listSummary();
+  listQuarantine(page = 1, pageSize = 50): DeepCleanQuarantineSummary {
+    if (!this.quarantine) return { activeCount: 0, occupiedBytes: 0, page: 1, pageSize, totalPages: 1, items: [] };
+    return this.quarantine.listSummary(page, pageSize);
   }
 
   async listQuarantineOrphans(): Promise<UnregisteredQuarantineFile[]> {
@@ -349,6 +349,11 @@ export class DeepCleanSessionController {
   async purgeQuarantineItem(id: string): Promise<{ purged: boolean; freedBytes: number }> {
     if (!this.quarantine) return { purged: false, freedBytes: 0 };
     return this.quarantine.purgeItem(id);
+  }
+
+  async purgeAllQuarantineItems(): Promise<{ purgedCount: number; freedBytes: number }> {
+    if (!this.quarantine) return { purgedCount: 0, freedBytes: 0 };
+    return this.quarantine.purgeAllItems();
   }
 
   cancelScan(sessionId: string): DeepCleanScanSession | null {

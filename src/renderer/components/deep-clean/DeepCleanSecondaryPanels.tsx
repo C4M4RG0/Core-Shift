@@ -103,9 +103,17 @@ interface QuarantinePanelProps {
   quarantine: DeepCleanQuarantineSummary;
   onRestore: (id: string) => void;
   onPurge: (id: string) => void;
+  onPurgeAll?: () => void;
+  onPageChange?: (page: number) => void;
 }
 
-export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: QuarantinePanelProps) {
+export function DeepCleanQuarantinePanel({
+  quarantine,
+  onRestore,
+  onPurge,
+  onPurgeAll,
+  onPageChange
+}: QuarantinePanelProps) {
   const databaseAvailable = useAppStore((s) => s.appInfo?.databaseAvailable ?? true);
   const [checkingOrphans, setCheckingOrphans] = useState(false);
   const [orphans, setOrphans] = useState<UnregisteredQuarantineFile[] | null>(null);
@@ -134,15 +142,28 @@ export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: Qua
       )} ainda ocupados em disco)`}
       description="Os itens permanecem na quarentena até você esvaziar manualmente (itens com mais de 14 dias ficam destacados). A restauração valida SHA-256 e nunca sobrescreve arquivos existentes por padrão."
       actions={
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={checkingOrphans}
-          icon={<Search className="w-3.5 h-3.5" />}
-          onClick={() => void handleCheckOrphans()}
-        >
-          Verificar .qbin sem registro
-        </Button>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={checkingOrphans}
+            icon={<Search className="w-3.5 h-3.5" />}
+            onClick={() => void handleCheckOrphans()}
+          >
+            Verificar .qbin sem registro
+          </Button>
+          {quarantine.activeCount > 0 && onPurgeAll && (
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={!databaseAvailable}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              onClick={onPurgeAll}
+            >
+              Esvaziar quarentena
+            </Button>
+          )}
+        </div>
       }
       className="border-[var(--accent-border)]"
       padded={false}
@@ -224,6 +245,31 @@ export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: Qua
               );
             })}
           </List>
+        </div>
+      )}
+      {(quarantine.totalPages ?? 1) > 1 && onPageChange && (
+        <div className="px-4 py-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-secondary)]">
+          <span className="tabular-nums">
+            Página {quarantine.page ?? 1} de {quarantine.totalPages ?? 1} ({quarantine.activeCount} itens)
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={(quarantine.page ?? 1) <= 1}
+              onClick={() => onPageChange((quarantine.page ?? 1) - 1)}
+            >
+              Anterior
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={(quarantine.page ?? 1) >= (quarantine.totalPages ?? 1)}
+              onClick={() => onPageChange((quarantine.page ?? 1) + 1)}
+            >
+              Próxima
+            </Button>
+          </div>
         </div>
       )}
     </Panel>
