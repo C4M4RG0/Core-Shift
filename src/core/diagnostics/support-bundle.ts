@@ -55,8 +55,17 @@ const REDACTION_PATTERNS: ReadonlyArray<{ category: string; rx: RegExp; replacem
     rx: /((?:--|-|\/)(?:password|passwd|pwd|token|secret|key|auth|encodedcommand|enc)\s+)("[^"]*"|'[^']*'|[^\s]+)/gi,
     replacement: '$1[ARGS-OCULTOS]'
   },
-  // Caminhos pessoais do Windows e Unix
-  { category: 'caminhos-pessoais', rx: /[A-Za-z]:\\Users\\[^\\/\r\n"'`]+(?:\\[^\r\n"'`]*)?/gi, replacement: '[CAMINHO-PESSOAL]' },
+  // Caminhos pessoais do Windows (barra simples e barra dupla escapada em JSON) e Unix
+  {
+    category: 'caminhos-pessoais',
+    rx: /[A-Za-z]:(?:\\\\|\\)Users(?:\\\\|\\)[^\\/\r\n"'`]+(?:(?:\\\\|\\)[^\r\n"'`]*)?/gi,
+    replacement: '[CAMINHO-PESSOAL]'
+  },
+  {
+    category: 'caminhos-pessoais',
+    rx: /\b(?:Users|home)(?:\\\\|\\|\/)[^\\/\r\n"'`]+(?:(?:\\\\|\\|\/)[^\r\n"'`]*)?/gi,
+    replacement: '[CAMINHO-PESSOAL]'
+  },
   { category: 'caminhos-pessoais', rx: /\/(?:Users|home)\/[^/\r\n"'`]+(?:\/[^\r\n"'`]*)?/g, replacement: '[CAMINHO-PESSOAL]' },
   // E-mails
   { category: 'identificadores', rx: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, replacement: '[EMAIL-OCULTO]' },

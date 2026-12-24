@@ -148,6 +148,8 @@ export const IPC_INVOKE = {
   maintenanceStopAfterCurrent: 'maintenance:stop-after-current',
   maintenanceExportLog: 'maintenance:export-log',
   maintenanceHistory: 'maintenance:history',
+  maintenanceUnknownCount: 'maintenance:unknown-count',
+  maintenanceAcknowledgeUnknown: 'maintenance:acknowledge-unknown',
   driversCenterScan: 'drivers-center:scan',
   driversCenterCancelDiscovery: 'drivers-center:cancel-discovery',
   driversCenterQueueState: 'drivers-center:queue-state',

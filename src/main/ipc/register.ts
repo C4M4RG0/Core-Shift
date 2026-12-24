@@ -502,6 +502,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.maintenanceHistory, schemas.maintenanceHistoryArgsSchema, (a) =>
     deps.maintenance.listHistory(a?.limit ?? 100)
   );
+  handle(IPC_INVOKE.maintenanceUnknownCount, schemas.emptyArgsSchema, () => ({
+    count: deps.maintenance.getUnacknowledgedUnknownCount()
+  }));
+  handle(IPC_INVOKE.maintenanceAcknowledgeUnknown, schemas.emptyArgsSchema, () =>
+    deps.maintenance.acknowledgeUnknownResults()
+  );
 
   handle(IPC_INVOKE.driversCenterScan, schemas.driversCenterScanArgsSchema, (a) => deps.driversCenter.scan(a));
   handle(IPC_INVOKE.driversCenterCancelDiscovery, schemas.emptyArgsSchema, () => deps.driversCenter.cancelDiscovery());

@@ -22,6 +22,7 @@ import {
 } from '@renderer/components/ui';
 import { formatRevertSummaryPt, pluralPt } from '@shared/lib/plural-pt';
 import { copyTextToClipboard } from '@renderer/lib/clipboard';
+import { loadHistorySections, type HistorySectionKey } from '@renderer/lib/history-loader';
 import { formatDateTime } from '@renderer/lib/format';
 import {
   filterAndPaginateSnapshots,
@@ -92,6 +93,7 @@ export function HistoryPage() {
 
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [operations, setOperations] = useState<OperationRecord[]>([]);
+  const [sectionErrors, setSectionErrors] = useState<Partial<Record<HistorySectionKey, string>>>({});
   const [level, setLevel] = useState<LogLevel | 'all'>('all');
   const [loading, setLoading] = useState(false);
   const [onlyActive, setOnlyActive] = useState(false);
@@ -121,20 +123,25 @@ export function HistoryPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [snaps, dSnaps, dupRems, mRuns, l, o] = await Promise.all([
-        window.coreshift.backup.list(),
-        window.coreshift.debloatSnapshots?.list ? window.coreshift.debloatSnapshots.list() : Promise.resolve([]),
-        window.coreshift.duplicates?.listRemovals ? window.coreshift.duplicates.listRemovals() : Promise.resolve([]),
-        window.coreshift.maintenance?.history ? window.coreshift.maintenance.history(100) : Promise.resolve([]),
-        window.coreshift.logs.list({ limit: 200, level: level === 'all' ? undefined : level }),
-        window.coreshift.logs.operations(50)
-      ]);
-      setSnapshots(snaps);
-      setDebloatSnapshots(dSnaps);
-      setDuplicateRemovals(dupRems);
-      setMaintenanceRuns(mRuns);
-      setLogs(l);
-      setOperations(o);
+      const result = await loadHistorySections({
+        loadSnapshots: () => window.coreshift.backup.list(),
+        loadDebloat: () =>
+          window.coreshift.debloatSnapshots?.list ? window.coreshift.debloatSnapshots.list() : Promise.resolve([]),
+        loadDuplicates: () =>
+          window.coreshift.duplicates?.listRemovals ? window.coreshift.duplicates.listRemovals() : Promise.resolve([]),
+        loadMaintenance: () =>
+          window.coreshift.maintenance?.history ? window.coreshift.maintenance.history(100) : Promise.resolve([]),
+        loadLogs: () => window.coreshift.logs.list({ limit: 200, level: level === 'all' ? undefined : level }),
+        loadOperations: () => window.coreshift.logs.operations(50)
+      });
+
+      if (result.snapshots) setSnapshots(result.snapshots);
+      if (result.debloatSnapshots) setDebloatSnapshots(result.debloatSnapshots);
+      if (result.duplicateRemovals) setDuplicateRemovals(result.duplicateRemovals);
+      if (result.maintenanceRuns) setMaintenanceRuns(result.maintenanceRuns);
+      if (result.logs) setLogs(result.logs);
+      if (result.operations) setOperations(result.operations);
+      setSectionErrors(result.errors);
     } finally {
       setLoading(false);
     }
@@ -387,6 +394,9 @@ export function HistoryPage() {
         {statusMessage && <Toast tone="safe" message={statusMessage} onDismiss={() => setStatusMessage(null)} />}
         {copiedFeedback && <Toast tone="safe" message={copiedFeedback} onDismiss={() => setCopiedFeedback(null)} />}
         {errorMessage && <Toast tone="danger" message={errorMessage} onDismiss={() => setErrorMessage(null)} />}
+        {sectionErrors.snapshots && <Toast tone="danger" message={sectionErrors.snapshots} />}
+        {sectionErrors.debloat && <Toast tone="danger" message={sectionErrors.debloat} />}
+        {sectionErrors.duplicates && <Toast tone="danger" message={sectionErrors.duplicates} />}
 
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-3 flex-wrap">
@@ -642,12 +652,17 @@ export function HistoryPage() {
         ))}
       </Panel>
 
+      {sectionErrors.maintenance && (
+        <Toast tone="danger" message={sectionErrors.maintenance} />
+      )}
       <MaintenanceHistorySection runs={maintenanceRuns} />
 
       <HistoryOperationsLogsPanels
         operations={operations}
         logs={logs}
         level={level}
+        operationsError={sectionErrors.operations}
+        logsError={sectionErrors.logs}
         onChangeLevel={setLevel}
         onOpenLogsFolder={() => void window.coreshift.app.openLogsFolder()}
       />

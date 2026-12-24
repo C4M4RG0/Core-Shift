@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Play, RefreshCw, Shield, Sliders, StopCircle } from 'lucide-react';
+import { translateAppError } from '@shared/lib/error-translator';
 import type { ServiceAction, ServiceEntry } from '@shared/types/management';
+
+const SERVICE_ACTION_LABELS: Record<ServiceAction, string> = {
+  start: 'Iniciar serviço',
+  stop: 'Parar serviço',
+  restart: 'Reiniciar serviço',
+  'set-manual': 'Definir inicialização como Manual',
+  'set-auto': 'Definir inicialização como Automático',
+  'set-auto-delayed': 'Definir inicialização como Automático (Atrasado)',
+  'set-disabled': 'Desativar serviço'
+};
 import {
   Button,
   ChangeNote,
@@ -64,8 +75,8 @@ export function ServicesPage() {
       setMessage(res.message);
       setPendingAction(null);
       await load();
-    } catch {
-      setError('Não foi possível executar a ação no serviço. Verifique permissões de administrador e tente novamente.');
+    } catch (err) {
+      setError(translateAppError(err, 'Serviços').message);
     }
   };
 
@@ -111,7 +122,7 @@ export function ServicesPage() {
         <Panel className="border-[var(--warn)]">
           <div className="flex items-center justify-between flex-wrap gap-3 text-[12.5px]">
             <div>
-              Confirmar ação <strong>{pendingAction.action}</strong> no serviço{' '}
+              Confirmar ação <strong>{SERVICE_ACTION_LABELS[pendingAction.action] ?? pendingAction.action}</strong> no serviço{' '}
               <strong>{pendingAction.svc.displayName}</strong> ({pendingAction.svc.name})?
               {pendingAction.svc.dependencies.length > 0 && (
                 <span className="text-[var(--text-secondary)]">

@@ -866,6 +866,30 @@ export class SystemMaintenanceService {
     }));
   }
 
+  /**
+   * Conta execuções com `status === 'unknown-result'` ainda não dispensadas pelo usuário.
+   * O registro permanece intacto no Histórico (`listHistory`), mas o aviso não volta a incomodar após ciência.
+   */
+  getUnacknowledgedUnknownCount(): number {
+    const ackTs = this.db.getKvState<number>('maintenance.unknown_ack_ts') ?? 0;
+    const runs = this.db.listMaintenanceRuns(200);
+    return runs.filter((r) => r.status === 'unknown-result' && r.startedAt > ackTs).length;
+  }
+
+  /**
+   * Grava a ciência do usuário sobre execuções anteriores com "Resultado desconhecido".
+   * Mantém todos os registros no Histórico; apenas novos casos posteriores voltarão a exibir o aviso.
+   */
+  acknowledgeUnknownResults(): { acknowledgedAt: number } {
+    const runs = this.db.listMaintenanceRuns(200);
+    const maxTs = runs
+      .filter((r) => r.status === 'unknown-result')
+      .reduce((acc, r) => Math.max(acc, r.startedAt), Date.now());
+    const ackTs = Math.max(maxTs, Date.now());
+    this.db.setKvState('maintenance.unknown_ack_ts', ackTs);
+    return { acknowledgedAt: ackTs };
+  }
+
   private recordHistory(item: MaintenanceOpResult): void {
     // A tabela dedicada `maintenance_runs` (exibida em Histórico → Manutenção do sistema)
     // é o registro principal das execuções de manutenção, evitando duplicação no histórico geral.

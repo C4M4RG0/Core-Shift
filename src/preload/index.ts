@@ -592,6 +592,10 @@ const api = {
           limit !== undefined ? { limit } : undefined
         )
       ),
+    unknownCount: (): Promise<{ count: number }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceUnknownCount)),
+    acknowledgeUnknown: (): Promise<{ acknowledgedAt: number }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.maintenanceAcknowledgeUnknown)),
     onQueueChanged: (handler: (state: MaintenanceQueueState) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, state: MaintenanceQueueState) => handler(state);
       ipcRenderer.on(IPC_EVENTS.maintenanceQueueChanged, listener);

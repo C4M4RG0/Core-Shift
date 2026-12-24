@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Terminal
 } from 'lucide-react';
+import { translateAppError } from '@shared/lib/error-translator';
 import type {
   AllowedToolUri,
   IntegrityCheckKind,
@@ -64,8 +65,8 @@ export function ToolsPage() {
     try {
       const res = await window.coreshift.tools.checkTrim();
       setTrim(res);
-    } catch {
-      setError('Não foi possível consultar o status de TRIM dos discos. Tente reverificar.');
+    } catch (err) {
+      setError(translateAppError(err, 'TRIM').message);
     } finally {
       setLoadingTrim(false);
     }
@@ -79,8 +80,8 @@ export function ToolsPage() {
     setError(null);
     try {
       await window.coreshift.tools.openUri(uri);
-    } catch {
-      setError('Não foi possível abrir o atalho do Windows. Tente novamente.');
+    } catch (err) {
+      setError(translateAppError(err, 'Atalho do Windows').message);
     }
   };
 
@@ -91,8 +92,8 @@ export function ToolsPage() {
     try {
       const res = await window.coreshift.tools.runIntegrityCheck(kind);
       setCheckResult(res);
-    } catch {
-      setError('Não foi possível executar a verificação de integridade. Execute o CoreShift como Administrador.');
+    } catch (err) {
+      setError(translateAppError(err, 'Verificação de integridade').message);
     } finally {
       setRunningCheck(null);
     }

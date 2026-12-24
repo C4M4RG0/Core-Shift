@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { redactText } from '@core/diagnostics/support-bundle';
 import { findContentDuplicateGroups } from '@core/duplicates/content-hasher';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -178,12 +179,16 @@ export class StorageAnalyzerService {
 
     const sanitize = (raw: string): string => {
       let out = raw;
-      if (userProfile) out = out.replace(new RegExp(escapeRegex(userProfile), 'gi'), '%USERPROFILE%');
-      if (userName && userName.length >= 3) {
-        out = out.replace(new RegExp(`\\\\Users\\\\${escapeRegex(userName)}(?=\\\\|$)`, 'gi'), '\\Users\\<USER>');
+      if (userProfile) out = out.replace(new RegExp(escapeRegex(userProfile), 'gi'), '[CAMINHO-PESSOAL]');
+      out = redactText(out, {
+        username: userName || undefined,
+        computerName: hostName || undefined
+      }).text;
+      if (userName && userName.length >= 2) {
+        out = out.replace(new RegExp(escapeRegex(userName), 'gi'), '[USUARIO-OCULTO]');
       }
       if (hostName && hostName.length >= 3) {
-        out = out.replace(new RegExp(escapeRegex(hostName), 'gi'), '<HOST>');
+        out = out.replace(new RegExp(escapeRegex(hostName), 'gi'), '[DISPOSITIVO-OCULTO]');
       }
       return out;
     };
@@ -209,11 +214,23 @@ export class StorageAnalyzerService {
       },
       byCategory: rep.byCategory,
       byExtension: rep.byExtension,
-      heaviestDirs: rep.heaviestDirs.map((d) => ({ ...d, path: sanitize(d.path) })),
-      largestFiles: rep.largestFiles.map((f) => ({ ...f, path: sanitize(f.path) })),
+      heaviestDirs: rep.heaviestDirs.map((d) => ({
+        ...d,
+        path: sanitize(d.path),
+        relativePath: sanitize(d.relativePath)
+      })),
+      largestFiles: rep.largestFiles.map((f) => ({
+        ...f,
+        path: sanitize(f.path),
+        relativePath: sanitize(f.relativePath)
+      })),
       duplicateGroups: rep.duplicateGroups.map((g) => ({
         ...g,
-        files: g.files.map((f) => ({ ...f, path: sanitize(f.path) }))
+        files: g.files.map((f) => ({
+          ...f,
+          path: sanitize(f.path),
+          relativePath: sanitize(f.relativePath)
+        }))
       }))
     };
 

@@ -36,7 +36,7 @@ export class AppTray {
       { type: 'separator' },
       { label: 'Visão geral', click: () => { this.opts.onShow(); this.opts.onNavigate('overview'); } },
       { label: 'Diagnóstico e Alertas', click: () => { this.opts.onShow(); this.opts.onNavigate('diagnostics'); } },
-      { label: 'Otimizações (Simulação)', click: () => { this.opts.onShow(); this.opts.onNavigate('optimizations'); } },
+      { label: 'Otimizações', click: () => { this.opts.onShow(); this.opts.onNavigate('optimizations'); } },
       { label: 'Configurações', click: () => { this.opts.onShow(); this.opts.onNavigate('settings'); } },
       { type: 'separator' },
       {

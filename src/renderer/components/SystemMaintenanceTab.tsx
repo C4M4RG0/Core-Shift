@@ -180,8 +180,15 @@ export function SystemMaintenanceTab({
       .queueState()
       .then((s) => setQueue(s))
       .catch(() => {});
-    // Consulta somente leitura do histórico para avisar sobre execuções interrompidas (nunca repete automaticamente)
-    if (window.coreshift.maintenance?.history) {
+    // Consulta somente leitura do histórico para avisar sobre execuções interrompidas ainda não dispensadas
+    if (window.coreshift.maintenance?.unknownCount) {
+      void window.coreshift.maintenance
+        .unknownCount()
+        .then(({ count }) => {
+          setUnknownRunsCount(count);
+        })
+        .catch(() => {});
+    } else if (window.coreshift.maintenance?.history) {
       void window.coreshift.maintenance
         .history(50)
         .then((runs) => {
@@ -449,7 +456,17 @@ export function SystemMaintenanceTab({
               <Button size="sm" variant="secondary" onClick={() => setRoute('history')}>
                 Abrir Histórico
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setUnknownBannerDismissed(true)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setUnknownBannerDismissed(true);
+                  setUnknownRunsCount(0);
+                  if (window.coreshift.maintenance?.acknowledgeUnknown) {
+                    void window.coreshift.maintenance.acknowledgeUnknown().catch(() => {});
+                  }
+                }}
+              >
                 Dispensar
               </Button>
             </div>
