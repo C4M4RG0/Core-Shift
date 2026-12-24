@@ -10,6 +10,7 @@ export const IPC_INVOKE = {
   appSetAutostart: 'app:set-autostart',
   appOpenExternal: 'app:open-external',
   appOpenLogsFolder: 'app:open-logs-folder',
+  clipboardWriteText: 'clipboard:write-text',
   systemInfo: 'system:info',
   systemRefresh: 'system:refresh',
   monitorHistory: 'monitor:history',

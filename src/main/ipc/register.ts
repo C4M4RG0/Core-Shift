@@ -1,4 +1,4 @@
-import { app, shell } from 'electron';
+import { app, clipboard, shell } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { IPC_EVENTS, IPC_INVOKE } from '@shared/constants/ipc-channels';
@@ -89,6 +89,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.appOpenLogsFolder, schemas.emptyArgsSchema, async () => {
     await shell.openPath(dirname(deps.logFilePath));
     return { opened: true };
+  });
+  handle(IPC_INVOKE.clipboardWriteText, schemas.clipboardWriteTextArgsSchema, ({ text }) => {
+    clipboard.writeText(text);
+    return { copied: true };
   });
 
   handle(IPC_INVOKE.systemInfo, schemas.emptyArgsSchema, () => deps.hardware.getSystemInfo(false));

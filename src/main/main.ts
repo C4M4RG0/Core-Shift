@@ -62,6 +62,9 @@ import {
   resolveWindowBackgroundColor,
   syncNativeThemeSource
 } from '@main/windows/main-window';
+import { ActiveOperationsRegistry } from '@main/windows/active-operations';
+import { confirmCloseDuringActiveOperations } from '@main/windows/close-guard';
+import { ensureMainWindowVisible, shouldQuitOnAllWindowsClosed } from '@main/windows/window-lifecycle';
 import { AppTray } from '@main/tray';
 
 const STARTUP_FLAG = '--startup';
@@ -89,6 +92,8 @@ if (!gotSingleInstanceLock) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let recreateMainWindowFn: (() => BrowserWindow) | null = null;
+let closeToTrayGetter: () => boolean = () => false;
 let appTray: AppTray | null = null;
 let isQuitting = false;
 let db: CoreDatabase | null = null;
@@ -144,10 +149,11 @@ function resolveIconPath(kind: 'window' | 'tray'): string {
 }
 
 function showMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  if (!recreateMainWindowFn) return;
+  mainWindow = ensureMainWindowVisible({
+    getWindow: () => mainWindow,
+    createWindow: recreateMainWindowFn
+  });
 }
 
 app.on('second-instance', () => {
@@ -466,6 +472,80 @@ app.whenReady().then(() => {
   const launchedAtStartup = process.argv.includes(STARTUP_FLAG);
   const startMinimized = launchedAtStartup && initialSettings.startMinimized;
 
+  const activeOps = new ActiveOperationsRegistry();
+  activeOps.registerProvider('maintenance', () =>
+    maintenance.getQueueState().running ? 'Manutenção do sistema' : null
+  );
+  activeOps.registerProvider('drivers', () =>
+    driversCenter.getQueueState().running ? 'Instalação de drivers' : null
+  );
+  activeOps.registerProvider('gpu-drivers', () => {
+    const st = gpuDrivers.getJobState().status;
+    return st === 'downloading' || st === 'verifying' || st === 'installer-opened'
+      ? 'Instalação de driver de vídeo'
+      : null;
+  });
+  activeOps.registerProvider('essentials', () =>
+    essentials.getQueueState().running ? 'Instalação de programas essenciais' : null
+  );
+  activeOps.registerProvider('app-updates', () =>
+    appUpdates.getQueueState().running ? 'Atualização de aplicativos' : null
+  );
+  activeOps.registerProvider('debloat', () =>
+    apps.getDebloatQueueState().running ? 'Remoção de aplicativos (Debloat)' : null
+  );
+  activeOps.registerProvider('debloat-restore', () =>
+    debloatRestore.getQueueState().running ? 'Restauração do Debloat' : null
+  );
+  activeOps.registerProvider('deep-clean', () =>
+    deepClean.hasRunningExecution() ? 'Limpeza profunda / Quarentena' : null
+  );
+  activeOps.registerProvider('duplicates', () =>
+    duplicatesRemoval.isRunning() ? 'Remoção de arquivos duplicados' : null
+  );
+
+  closeToTrayGetter = () => settings.get().closeToTray;
+
+  const syncWindowVisibility = (visible: boolean) => {
+    selfProfiler?.setWindowState(visible ? 'visible' : 'hidden');
+    monitor?.setVisibilityMode(visible, settings.get().backgroundAlertsEnabled);
+    selfProfiler?.captureNow();
+  };
+
+  const attachWindowListeners = (win: BrowserWindow) => {
+    win.on('show', () => syncWindowVisibility(true));
+    win.on('restore', () => syncWindowVisibility(true));
+    win.on('hide', () => syncWindowVisibility(false));
+    win.on('minimize', () => syncWindowVisibility(false));
+    win.on('session-end', () => {
+      if (activeOps.hasActiveOperations()) {
+        logger.warn('app', `Encerramento de sessão do Windows com operações ativas: ${activeOps.getActiveOperations().join(', ')}`);
+      }
+    });
+    win.on('closed', () => {
+      if (mainWindow === win) mainWindow = null;
+    });
+  };
+
+  recreateMainWindowFn = () => {
+    const currentSettings = settings.get();
+    const created = createMainWindow({
+      preloadPath: resolvePreloadPath(),
+      devRendererUrl,
+      iconPath: resolveIconPath('window'),
+      theme: currentSettings.theme,
+      startMinimized: false,
+      shouldCloseToTray: () => settings.get().closeToTray,
+      isQuitting: () => isQuitting,
+      getActiveOperations: () => activeOps.getActiveOperations(),
+      onCloseCancelled: () => {
+        isQuitting = false;
+      }
+    });
+    attachWindowListeners(created);
+    return created;
+  };
+
   mainWindow = createMainWindow({
     preloadPath: resolvePreloadPath(),
     devRendererUrl,
@@ -474,22 +554,12 @@ app.whenReady().then(() => {
     startMinimized,
     shouldCloseToTray: () => settings.get().closeToTray,
     isQuitting: () => isQuitting,
-    isMaintenanceRunning: () => maintenance.getQueueState().running,
+    getActiveOperations: () => activeOps.getActiveOperations(),
     onCloseCancelled: () => {
       isQuitting = false;
     }
   });
-
-  const syncWindowVisibility = (visible: boolean) => {
-    selfProfiler?.setWindowState(visible ? 'visible' : 'hidden');
-    monitor?.setVisibilityMode(visible, settings.get().backgroundAlertsEnabled);
-    selfProfiler?.captureNow();
-  };
-
-  mainWindow.on('show', () => syncWindowVisibility(true));
-  mainWindow.on('restore', () => syncWindowVisibility(true));
-  mainWindow.on('hide', () => syncWindowVisibility(false));
-  mainWindow.on('minimize', () => syncWindowVisibility(false));
+  attachWindowListeners(mainWindow);
   if (startMinimized) {
     syncWindowVisibility(false);
   }
@@ -511,6 +581,7 @@ app.whenReady().then(() => {
     iconPath: resolveIconPath('tray'),
     onShow: showMainWindow,
     onNavigate: (route) => {
+      showMainWindow();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_EVENTS.navigate, route);
       }
@@ -527,20 +598,31 @@ app.whenReady().then(() => {
       }
     },
     onQuit: () => {
+      if (!confirmCloseDuringActiveOperations(mainWindow, () => activeOps.getActiveOperations())) {
+        return;
+      }
       isQuitting = true;
       app.quit();
     }
   });
   appTray.init();
+
+  // No desligamento/encerramento externo (before-quit sem confirmação prévia), protege operações ativas
+  app.on('before-quit', (event) => {
+    if (!isQuitting && activeOps.hasActiveOperations()) {
+      if (!confirmCloseDuringActiveOperations(mainWindow, () => activeOps.getActiveOperations())) {
+        event.preventDefault();
+        return;
+      }
+    }
+    isQuitting = true;
+  });
 });
 
 app.on('window-all-closed', () => {
-  // No Windows, mantém na bandeja se não estiver saindo explicitamente
-  if (isQuitting) app.quit();
-});
-
-app.on('before-quit', () => {
-  isQuitting = true;
+  if (shouldQuitOnAllWindowsClosed(isQuitting, closeToTrayGetter())) {
+    app.quit();
+  }
 });
 
 app.on('will-quit', () => {

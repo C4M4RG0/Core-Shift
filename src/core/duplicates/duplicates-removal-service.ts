@@ -41,6 +41,8 @@ export function hasIdenticalKeptCopy(
 }
 
 export class DuplicatesRemovalService {
+  private running = false;
+
   constructor(
     private readonly db: CoreDatabase,
     private readonly duplicates: DuplicatesService,
@@ -48,6 +50,10 @@ export class DuplicatesRemovalService {
     private readonly trashFile: TrashFileFn,
     private readonly logger?: AppLogger
   ) {}
+
+  isRunning(): boolean {
+    return this.running;
+  }
 
   /**
    * Calcula no processo principal o resumo completo de TODOS os arquivos selecionados
@@ -170,6 +176,21 @@ export class DuplicatesRemovalService {
    * incrementalmente no SQLite a cada arquivo movido.
    */
   async removeSelected(params: {
+    sessionId: string;
+    fileIds: readonly string[];
+    mode: DuplicateRemovalMode;
+    confirmed: true;
+    confirmDifferentContent?: boolean;
+  }): Promise<DuplicateRemovalExecutionResult> {
+    this.running = true;
+    try {
+      return await this.removeSelectedInner(params);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async removeSelectedInner(params: {
     sessionId: string;
     fileIds: readonly string[];
     mode: DuplicateRemovalMode;

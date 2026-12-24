@@ -151,6 +151,8 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.appOpenExternal, { url })),
     openLogsFolder: (): Promise<{ opened: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.appOpenLogsFolder)),
+    copyText: (text: string): Promise<{ copied: boolean }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.clipboardWriteText, { text })),
     onNavigate: (handler: (route: string) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, route: string) => handler(route);
       ipcRenderer.on(IPC_EVENTS.navigate, listener);

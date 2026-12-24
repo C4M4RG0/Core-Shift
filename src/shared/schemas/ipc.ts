@@ -7,6 +7,12 @@ import { ALLOWED_TOOL_URIS } from '../types/v050';
  * Todo handler do processo principal valida a entrada com um destes esquemas.
  */
 
+export const clipboardWriteTextArgsSchema = z
+  .object({
+    text: z.string().min(1).max(1_048_576)
+  })
+  .strict();
+
 export const optimizationIdSchema = z
   .string()
   .min(3)

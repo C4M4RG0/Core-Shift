@@ -329,6 +329,13 @@ export class DeepCleanSessionController {
     return cloneExecutionReport(storedPlan.report);
   }
 
+  hasRunningExecution(): boolean {
+    for (const storedPlan of this.plans.values()) {
+      if (storedPlan.report?.running) return true;
+    }
+    return false;
+  }
+
   listQuarantine(page = 1, pageSize = 50): DeepCleanQuarantineSummary {
     if (!this.quarantine) return { activeCount: 0, occupiedBytes: 0, page: 1, pageSize, totalPages: 1, items: [] };
     return this.quarantine.listSummary(page, pageSize);

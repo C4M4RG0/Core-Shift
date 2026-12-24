@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { truncateRegistryText } from '@shared/lib/registry-format';
 import type { SnapshotDriftStatus } from '@shared/types/backup';
 import { Button } from '@renderer/components/ui';
+import { copyTextToClipboard } from '@renderer/lib/clipboard';
 
 export function formatRevertedDatePt(ts: number): string {
   const d = new Date(ts);
@@ -21,14 +22,18 @@ export function CopyTextButton({
   ariaLabel?: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard?.writeText(text);
+    const res = await copyTextToClipboard(text);
+    if (res.ok) {
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard pode não estar disponível em ambientes restritos
+    } else {
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2000);
     }
   };
 
@@ -41,7 +46,7 @@ export function CopyTextButton({
       className="h-[24px] px-1.5 text-[11px]"
       icon={copied ? <Check className="w-3 h-3 text-[var(--ok)]" /> : <Copy className="w-3 h-3" />}
     >
-      {copied ? 'Copiado' : label}
+      {copied ? 'Copiado' : copyFailed ? 'Falha ao copiar' : label}
     </Button>
   );
 }

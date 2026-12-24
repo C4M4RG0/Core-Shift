@@ -21,6 +21,7 @@ import {
   type SegmentedOption
 } from '@renderer/components/ui';
 import { formatRevertSummaryPt, pluralPt } from '@shared/lib/plural-pt';
+import { copyTextToClipboard } from '@renderer/lib/clipboard';
 import { formatDateTime } from '@renderer/lib/format';
 import {
   filterAndPaginateSnapshots,
@@ -103,12 +104,12 @@ export function HistoryPage() {
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const handleCopyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard?.writeText(text);
+    const res = await copyTextToClipboard(text);
+    if (res.ok) {
       setCopiedFeedback(`${label} copiado.`);
       setTimeout(() => setCopiedFeedback(null), 2000);
-    } catch {
-      // Clipboard indisponível
+    } else {
+      setErrorMessage(res.error ?? `Não foi possível copiar ${label.toLowerCase()}.`);
     }
   };
 

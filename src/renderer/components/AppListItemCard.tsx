@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { copyTextToClipboard } from '@renderer/lib/clipboard';
 import { Check, ChevronDown, ChevronRight, Copy, Package } from 'lucide-react';
 import { Button, ListRow } from '@renderer/components/ui';
 
@@ -137,9 +138,11 @@ export function AppListItemCard({
   }, [iconAppId, hasIconCandidate]);
 
   const copyValue = (key: string, val: string) => {
-    void navigator.clipboard.writeText(val).then(() => {
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+    void copyTextToClipboard(val).then((res) => {
+      if (res.ok) {
+        setCopiedKey(key);
+        setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+      }
     });
   };
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { copyTextToClipboard } from '@renderer/lib/clipboard';
 import { Check, Copy, Download, EyeOff, RefreshCw } from 'lucide-react';
 import type {
   SupportBundleFile,
@@ -49,9 +50,13 @@ export function SupportBundleTab() {
 
   const handleCopy = async () => {
     if (!currentFile) return;
-    await navigator.clipboard.writeText(currentFile.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const res = await copyTextToClipboard(currentFile.content);
+    if (res.ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      setError(res.error ?? 'Não foi possível copiar o conteúdo.');
+    }
   };
 
   const handleExport = async () => {

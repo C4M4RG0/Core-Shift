@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { copyTextToClipboard } from '@renderer/lib/clipboard';
 import {
   AlertTriangle,
   Bell,
@@ -163,9 +164,13 @@ function ReliabilityTab() {
 
   const handleCopy = async () => {
     if (!previewText) return;
-    await navigator.clipboard.writeText(previewText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const res = await copyTextToClipboard(previewText);
+    if (res.ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      setSaveMessage(res.error ?? 'Não foi possível copiar o resumo.');
+    }
   };
 
   const handleSave = async () => {

@@ -24,6 +24,7 @@ import type {
   TempScopeId
 } from '@shared/types/maintenance';
 import { Button, Checkbox, List, ListRow, Panel, Toast } from '@renderer/components/ui';
+import { copyTextToClipboard } from '@renderer/lib/clipboard';
 import { formatBytes, formatDurationSec } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
 
@@ -276,12 +277,12 @@ export function SystemMaintenanceTab({
   const driveLabel = confirmedDrive ?? 'unidade não confirmada';
 
   const handleCopyManualCommand = async (cmd: string) => {
-    try {
-      await navigator.clipboard.writeText(cmd);
+    const res = await copyTextToClipboard(cmd);
+    if (res.ok) {
       setCopiedMsg(`Comando copiado: ${cmd}`);
       setTimeout(() => setCopiedMsg(null), 3000);
-    } catch {
-      setError('Não foi possível copiar o comando para a área de transferência.');
+    } else {
+      setError(res.error ?? 'Não foi possível copiar o comando para a área de transferência.');
     }
   };
 
@@ -300,12 +301,12 @@ export function SystemMaintenanceTab({
         ? [`Escopos de limpeza selecionados: ${Array.from(tempScopes).join(', ') || 'nenhum'}`]
         : [])
     ];
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'));
+    const res = await copyTextToClipboard(lines.join('\n'));
+    if (res.ok) {
       setCopiedMsg('Configuração copiada para a área de transferência.');
       setTimeout(() => setCopiedMsg(null), 3000);
-    } catch {
-      setError('Não foi possível copiar para a área de transferência.');
+    } else {
+      setError(res.error ?? 'Não foi possível copiar para a área de transferência.');
     }
   };
 
