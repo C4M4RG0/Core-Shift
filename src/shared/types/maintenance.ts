@@ -65,6 +65,7 @@ export interface MaintenanceRunRequest {
 
 export type RestorePointStatus =
   | 'not-requested'
+  | 'creating'
   | 'created'
   | 'recent-exists'
   | 'unavailable'

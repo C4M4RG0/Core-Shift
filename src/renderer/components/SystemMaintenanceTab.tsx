@@ -108,7 +108,7 @@ const STATUS_META: Record<MaintenanceOpStatus, { label: string; color: string }>
   'not-started': { label: 'Não iniciado', color: 'var(--text-muted)' }
 };
 
-export function SystemMaintenanceTab() {
+export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: MaintenanceQueueState }) {
   const [env, setEnv] = useState<MaintenanceEnvironmentInfo | null>(null);
   const [loadingEnv, setLoadingEnv] = useState(false);
   const [selectedOps, setSelectedOps] = useState<Set<MaintenanceOpId>>(new Set());
@@ -121,7 +121,7 @@ export function SystemMaintenanceTab() {
   const [tempPlan, setTempPlan] = useState<CleanupExecutionPlanPreview | null>(null);
   const [preparingTempPlan, setPreparingTempPlan] = useState(false);
 
-  const [queue, setQueue] = useState<MaintenanceQueueState | null>(null);
+  const [queue, setQueue] = useState<MaintenanceQueueState | null>(initialQueue ?? null);
   const [starting, setStarting] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
@@ -157,6 +157,8 @@ export function SystemMaintenanceTab() {
   }, []);
 
   const isRunning = Boolean(queue?.running);
+  const isCreatingRestorePoint = Boolean(queue?.running && queue.restorePoint.status === 'creating');
+  const isBusy = isRunning || starting;
 
   const toggleOp = (id: MaintenanceOpId) => {
     if (isRunning) return;
@@ -337,7 +339,7 @@ export function SystemMaintenanceTab() {
             <Button
               size="sm"
               variant="secondary"
-              disabled={isRunning}
+              disabled={isBusy}
               onClick={loadFullMaintenancePreset}
             >
               Selecionar manutenção completa
@@ -370,6 +372,18 @@ export function SystemMaintenanceTab() {
       {copiedMsg && <Toast tone="safe" message={copiedMsg} onDismiss={() => setCopiedMsg(null)} />}
       {exportMsg && <Toast tone="safe" message={exportMsg} onDismiss={() => setExportMsg(null)} />}
 
+      {isCreatingRestorePoint && (
+        <Panel className="border-[var(--accent-border)] text-[12.5px]">
+          <div className="flex items-center gap-2 font-semibold text-[var(--accent)]">
+            <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+            <span>Criando ponto de restauração do Windows…</span>
+          </div>
+          <p className="mt-1 text-[var(--text-secondary)]">
+            Aguarde a conclusão do ponto de restauração. Os botões de execução permanecem desabilitados até o término da fila.
+          </p>
+        </Panel>
+      )}
+
       {/* Barra de controle da seleção */}
       <Panel className="space-y-2.5 text-[12.5px]">
         <div className="flex items-center justify-between flex-wrap gap-3">
@@ -381,7 +395,7 @@ export function SystemMaintenanceTab() {
             <Checkbox
               label="Criar ponto de restauração antes de iniciar"
               checked={createRestorePoint}
-              disabled={isRunning}
+              disabled={isBusy}
               onChange={(e) => setCreateRestorePoint(e.target.checked)}
             />
           </div>
@@ -399,7 +413,7 @@ export function SystemMaintenanceTab() {
             <Button
               size="sm"
               variant="primary"
-              disabled={selectedOps.size === 0 || isRunning}
+              disabled={selectedOps.size === 0 || isBusy}
               onClick={() => openReviewFor(Array.from(selectedOps))}
             >
               Revisar e executar
@@ -539,7 +553,7 @@ export function SystemMaintenanceTab() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={isRunning}
+                      disabled={isBusy}
                       icon={<Play className="w-3 h-3" />}
                       onClick={() => openReviewFor([op.id])}
                     >
@@ -584,7 +598,13 @@ export function SystemMaintenanceTab() {
       {/* Progresso e resultados da fila */}
       {queue && queue.items.length > 0 && (
         <Panel
-          title={isRunning ? 'Manutenção em andamento' : 'Resultados da última execução'}
+          title={
+            isCreatingRestorePoint
+              ? 'Criando ponto de restauração…'
+              : isRunning
+                ? 'Manutenção em andamento'
+                : 'Resultados da última execução'
+          }
           description={
             queue.restorePoint.status !== 'not-requested'
               ? `Ponto de restauração: ${queue.restorePoint.message}`

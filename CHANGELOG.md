@@ -3,6 +3,15 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.1.2] - 2026-12-23
+
+### Corrigido
+- **Etapa 1 — Fila de manutenção: SFC condicionado a sucesso explícito do DISM e reserva síncrona da fila** (`src/core/tools/maintenance-service.ts`, `src/shared/types/maintenance.ts`, `src/renderer/components/SystemMaintenanceTab.tsx`, `tests/maintenance-queue-etapa1-v212.test.ts`):
+  - Alterada a regra do `sfc /scannow` na fila para exigir **sucesso explícito** do `DISM /RestoreHealth` (`hasDismInQueue && !dismSucceeded`): qualquer falha do DISM (código de erro, `TIMEOUT`, exceção do executor, acesso negado ou cancelamento) mantém o SFC em `awaiting-decision` sem executá-lo, preservando o SFC individual.
+  - Adicionada reserva síncrona imediata da fila em `startMaintenance` **antes de qualquer `await`** (inclusive criação do ponto de restauração), recusando pedidos simultâneos com `MAINTENANCE_ALREADY_RUNNING` e garantindo liberação da fila em todos os caminhos de saída, inclusive quando `createRestorePoint()` falha ou lança exceção.
+  - Adicionado estado `creating` em `RestorePointStatus`: a tela **Manutenção do sistema** exibe o aviso *"Criando ponto de restauração do Windows…"* e mantém os botões de execução desabilitados durante a criação do ponto de restauração.
+  - Adicionada suíte `tests/maintenance-queue-etapa1-v212.test.ts` (**342 testes em 81 suítes**).
+
 ## [2.1.1] - 2026-12-15
 
 ### Qualidade e Manutenibilidade

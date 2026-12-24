@@ -243,19 +243,55 @@ export class SystemMaintenanceService {
     // Ordenação canônica garantindo DISM antes do SFC
     const orderedOps = CANONICAL_ORDER.filter((id) => opSet.has(id));
 
-    // Cria ponto de restauração antes de iniciar, se solicitado
+    // Reserva imediata e síncrona da fila ANTES de qualquer await (impede duas filas simultâneas)
+    const now = Date.now();
+    const runId = `maint-${now}-${crypto.randomBytes(3).toString('hex')}`;
+    this.queue = {
+      runId,
+      running: true,
+      stopAfterCurrent: false,
+      startedAt: now,
+      finishedAt: null,
+      restorePoint: req.createRestorePoint
+        ? { status: 'creating', message: 'Criando ponto de restauração do Windows…' }
+        : { status: 'not-requested', message: '' },
+      items: orderedOps.map((id) => ({
+        id,
+        title: OP_TITLES[id],
+        status: 'queued',
+        progressPct: null,
+        startedAt: null,
+        finishedAt: null,
+        durationMs: null,
+        exitCode: null,
+        summary: req.createRestorePoint ? 'Aguardando criação do ponto de restauração.' : 'Na fila.',
+        outputExcerpt: null,
+        error: null
+      }))
+    };
+    this.emitChange();
+
+    // Cria ponto de restauração antes de iniciar, se solicitado (com liberação garantida em erro/exceção)
     let restorePoint: RestorePointResult = { status: 'not-requested', message: '' };
     if (req.createRestorePoint) {
-      restorePoint = await this.executor.createRestorePoint();
+      try {
+        restorePoint = await this.executor.createRestorePoint();
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        restorePoint = {
+          status: 'failed',
+          message: `Não foi possível criar o ponto de restauração: ${sanitizeConsoleOutput(detail, 220)}`
+        };
+      }
       if (
         (restorePoint.status === 'failed' || restorePoint.status === 'unavailable') &&
         !req.continueIfRestorePointFails
       ) {
         this.queue = {
-          runId: `maint-rp-${Date.now()}`,
+          runId,
           running: false,
           stopAfterCurrent: false,
-          startedAt: Date.now(),
+          startedAt: now,
           finishedAt: Date.now(),
           restorePoint,
           items: orderedOps.map((id) => ({
@@ -275,31 +311,14 @@ export class SystemMaintenanceService {
         this.emitChange();
         return this.getQueueState();
       }
-    }
 
-    const now = Date.now();
-    this.queue = {
-      runId: `maint-${now}-${crypto.randomBytes(3).toString('hex')}`,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: now,
-      finishedAt: null,
-      restorePoint,
-      items: orderedOps.map((id) => ({
-        id,
-        title: OP_TITLES[id],
-        status: 'queued',
-        progressPct: null,
-        startedAt: null,
-        finishedAt: null,
-        durationMs: null,
-        exitCode: null,
-        summary: 'Na fila.',
-        outputExcerpt: null,
-        error: null
-      }))
-    };
-    this.emitChange();
+      this.queue = {
+        ...this.queue,
+        restorePoint,
+        items: this.queue.items.map((item) => ({ ...item, summary: 'Na fila.' }))
+      };
+      this.emitChange();
+    }
 
     this.activeRunPromise = this.processQueue(req).finally(() => {
       this.activeRunPromise = null;
@@ -337,54 +356,56 @@ export class SystemMaintenanceService {
 
   private async processQueue(req: MaintenanceRunRequest): Promise<void> {
     const { drive } = detectWindowsSystemDrive();
-    let dismFailed = false;
+    const hasDismInQueue = this.queue.items.some((i) => i.id === 'dism-restore');
+    let dismSucceeded = false;
 
-    for (const item of this.queue.items) {
-      if (this.queue.stopAfterCurrent) {
-        item.status = 'not-started';
-        item.summary = 'Não iniciado (manutenção interrompida a pedido do usuário).';
-        item.finishedAt = Date.now();
+    try {
+      for (const item of this.queue.items) {
+        if (this.queue.stopAfterCurrent) {
+          item.status = 'not-started';
+          item.summary = 'Não iniciado (manutenção interrompida a pedido do usuário).';
+          item.finishedAt = Date.now();
+          this.emitChange();
+          continue;
+        }
+
+        // SFC na mesma fila só executa mediante sucesso explícito do DISM
+        if (item.id === 'sfc-scan' && hasDismInQueue && !dismSucceeded) {
+          item.status = 'awaiting-decision';
+          item.summary =
+            'Pendente de decisão: o DISM /RestoreHealth não concluiu com sucesso. Você pode executar o sfc /scannow individualmente se desejar.';
+          item.finishedAt = Date.now();
+          this.recordHistory(item);
+          this.emitChange();
+          continue;
+        }
+
+        item.startedAt = Date.now();
+        item.status = 'running';
+        item.summary = 'Executando...';
         this.emitChange();
-        continue;
-      }
 
-      // Se DISM falhou, deixa SFC pendente de decisão individual do usuário
-      if (item.id === 'sfc-scan' && dismFailed) {
-        item.status = 'awaiting-decision';
-        item.summary =
-          'Pendente de decisão: o DISM /RestoreHealth falhou anteriormente. Você pode executar o sfc /scannow individualmente se desejar.';
-        item.finishedAt = Date.now();
-        this.recordHistory(item);
-        this.emitChange();
-        continue;
-      }
-
-      item.startedAt = Date.now();
-      item.status = 'running';
-      item.summary = 'Executando...';
-      this.emitChange();
-
-      try {
-        if (item.id === 'dism-restore') {
-          const res = await this.executor.runCommand('dism', ['/Online', '/Cleanup-Image', '/RestoreHealth'], 120000);
-          const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-          item.exitCode = res.exitCode;
-          item.outputExcerpt = out.slice(0, 4000);
-          const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
-          const needsSource = /0x800f081f/i.test(out);
-          if (res.exitCode === 0 && !needsAdmin) {
-            item.status = 'success';
-            item.summary = 'Repositório de componentes reparado com sucesso.';
-          } else {
-            dismFailed = true;
-            item.status = 'failed';
-            item.error = needsAdmin
-              ? 'Exige execução como Administrador.'
-              : needsSource
-                ? 'O Windows precisa de uma fonte de reparação (imagem WIM/ESD ou Windows Update acessível — erro 0x800f081f).'
-                : `DISM encerrou com código ${res.exitCode}.`;
-            item.summary = item.error;
-          }
+        try {
+          if (item.id === 'dism-restore') {
+            const res = await this.executor.runCommand('dism', ['/Online', '/Cleanup-Image', '/RestoreHealth'], 120000);
+            const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
+            item.exitCode = res.exitCode;
+            item.outputExcerpt = out.slice(0, 4000);
+            const needsAdmin = res.exitCode === 740 || /\b(?:740|0x2e4)\b/i.test(out);
+            const needsSource = /0x800f081f/i.test(out);
+            if (res.exitCode === 0 && !needsAdmin) {
+              dismSucceeded = true;
+              item.status = 'success';
+              item.summary = 'Repositório de componentes reparado com sucesso.';
+            } else {
+              item.status = 'failed';
+              item.error = needsAdmin
+                ? 'Exige execução como Administrador.'
+                : needsSource
+                  ? 'O Windows precisa de uma fonte de reparação (imagem WIM/ESD ou Windows Update acessível — erro 0x800f081f).'
+                  : `DISM encerrou com código ${res.exitCode}.`;
+              item.summary = item.error;
+            }
         } else if (item.id === 'sfc-scan') {
           const res = await this.executor.runCommand('sfc', ['/scannow'], 120000);
           const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
@@ -487,14 +508,15 @@ export class SystemMaintenanceService {
         item.summary = item.error;
       }
 
-      item.finishedAt = Date.now();
-      item.durationMs = item.startedAt ? item.finishedAt - item.startedAt : 0;
-      this.recordHistory(item);
+        item.finishedAt = Date.now();
+        item.durationMs = item.startedAt ? item.finishedAt - item.startedAt : 0;
+        this.recordHistory(item);
+        this.emitChange();
+      }
+    } finally {
+      this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
       this.emitChange();
     }
-
-    this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
-    this.emitChange();
   }
 
   private recordHistory(item: MaintenanceOpResult): void {
