@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-24  
-> **Versão atual**: `3.0.0` (Etapas 1–7 concluídas sobre `v2.1.3` commit `e17103a`: quarentena fail-closed + validação de backups + rollback confiável; allowlist única de volumes + Winapp2 isolado + escala 100k + paginação/confirmações da Quarentena; `runLongBinary`, `downloadOfficialFileSafe`, filas com `try/finally` e tabela de códigos; ciclo de vida da janela + `ActiveOperationsRegistry` + IPC `clipboard:write-text`; monitor sem amostradores duplicados, espaço livre atualizado, recuperação pós-falha, confiabilidade `sensor-unavailable` e Rede/Proteções otimizados; Jogos/Registro unificados + SQLite v13 `app_kv_state`, Serviços com `STOPPED`/`RUNNING` + antivírus SecurityCenter2 + desfazer modo, Processos anti-reuso de PID, Inicialização 32-bit/StartupApproved/acentos, Duplicados recalculados/reconciliados/OneDrive cloud-only e Debloat provisionado separado; Histórico resiliente com `Promise.allSettled` + filtro de detecções, ciência persistente de *Resultado desconhecido*, `translateAppError`, textos da bandeja/Serviços e privacidade unificada em JSON/StorageAnalyzer)  
+> **Versão atual**: `3.0.0` (Etapas 1–8 concluídas sobre `v2.1.3` commit `e17103a` — auditoria completa do aplicativo entregue com matriz integral dos 172 canais IPC em `docs/TEST-MATRIX.md`, teste de migração v2.1.3 → v3.0.0 e validação em 3 execuções consecutivas da suíte completa)  
 > **Schema SQLite**: versão `13` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`, `debloat_snapshots`, `duplicate_removals`, `maintenance_runs`, `app_kv_state`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
@@ -47,7 +47,16 @@ Este documento permite que outro engenheiro ou agente de IA retome o desenvolvim
 3. **Assinatura digital do instalador**: o instalador v0.1.0 ainda não é assinado com certificado EV/OV (Windows SmartScreen pode exibir aviso em máquinas novas até a assinatura de release).
 4. **Vulnerabilidades transitivas em `devDependencies`**: `npm audit` apresenta 0 vulnerabilidades críticas/altas (alerta alto em `tar` corrigido via override `^8.1.8`) e 11 avisos moderados apenas na árvore de empacotamento de `electron-builder@26.18.1` (`glob`/`minimatch`, usados exclusivamente em tempo de build e nunca empacotados no aplicativo final).
 
-## 3. Pendências do mantenedor (fora do escopo automatizado)
+## 3. Pendente de validação em VM (não simulável com fidelidade total no host de desenvolvimento)
+
+Por política de segurança, comandos reais de sistema nunca são executados na máquina de desenvolvimento durante os testes automatizados (que utilizam executores falsos, diretórios temporários e servidores HTTP locais). Os itens abaixo permanecem **pendentes de validação em VM Windows limpa com privilégios administrativos**:
+
+1. **Manutenção do sistema real**: `DISM /Online /Cleanup-Image /RestoreHealth` (incluindo retorno `3010`), `sfc /scannow` (com e sem arquivos corrompidos em Windows pt-BR e en-US) e agendamento de `chkdsk /f` no próximo boot.
+2. **Instalação real de drivers e aplicativos**: `pnputil /add-driver /install`, criação real de ponto de restauração via `Checkpoint-Computer`, `winget install` / `winget upgrade` com termos interativos e instaladores reais de GPU (NVIDIA/AMD/Intel).
+3. **Escrita real no Registro e controle de serviços/energia**: aplicação e reversão real de otimizações em `HKLM`/`HKCU`, `sc.exe stop`/`start`/`config` em serviços reais (incluindo `delayed-auto`), `powercfg /setactive` e `UserGpuPreferences` com jogos instalados.
+4. **Dispositivos físicos e nuvem**: detecção e bloqueio de disco externo USB físico real (`MSFT_Disk.BusType = 7`), arquivos OneDrive Files On-Demand reais (`Offline`/`Unpinned`) e interação real de bandeja/desligamento do Windows.
+
+## 4. Pendências do mantenedor (fora do escopo automatizado)
 
 As decisões abaixo dependem diretamente do mantenedor do projeto e não são alteradas automaticamente por agentes:
 

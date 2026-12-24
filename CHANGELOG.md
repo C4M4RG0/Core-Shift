@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [3.0.0] - 2026-12-24
 
 ### Segurança e Confiabilidade
+- **Etapa 8 — Prova final, matriz completa de canais IPC e migração v2.1.3 → v3.0.0** (`docs/TEST-MATRIX.md`, `docs/PROJECT-STATUS.md`, `tests/final-proof-etapa8-v300.test.ts`):
+  - Criada a matriz completa [docs/TEST-MATRIX.md](docs/TEST-MATRIX.md) cobrindo **100% dos 172 canais IPC** (157 `invoke` + 15 `event`) com função, tela, risco, cobertura de testes, casos de falha e escopo exclusivo de VM.
+  - Adicionado teste automatizado que falha caso qualquer canal IPC fique fora da matriz e teste completo de migração de banco SQLite v2.1.3 (schema v12) + `settings.json` para v3.0.0 (schema v13), comprovando preservação de snapshots, perfis, histórico e restauração íntegra da Quarentena.
+  - Documentado em `docs/PROJECT-STATUS.md` tudo o que permanece pendente de validação em VM Windows real.
 - **Etapa 7 — Histórico resiliente, mensagens claras e privacidade unificada** (`src/shared/lib/error-translator.ts`, `src/core/diagnostics/support-bundle.ts`, `src/core/deep-clean/storage-analyzer.ts`, `src/core/tools/maintenance-service.ts`, `src/main/{tray,ipc/register}.ts`, `src/preload/index.ts`, `src/shared/constants/ipc-channels.ts`, `src/renderer/{pages/HistoryPage,pages/ServicesPage,pages/ToolsPage,components/SystemMaintenanceTab,components/history/HistoryOperationsLogsPanels}.tsx`, `tests/history-messages-privacy-etapa7-v300.test.ts`, `tests/history-resilience-etapa7-v300.test.tsx`):
   - **Histórico resiliente e sem ruído de detecções**: `HistoryPage` passou a carregar todas as 6 fontes com `Promise.allSettled`, exibindo erro apenas na seção afetada; `HistoryOperationsLogsPanels` oculta execuções `detect` por padrão (com botão *"Mostrar detecções (N)"*) para não empurrar alterações reais para fora da lista.
   - **Aviso de "Resultado desconhecido" persistente**: adicionados `maintenance:unknown-count` e `maintenance:acknowledge-unknown` salvando a ciência do usuário em `app_kv_state`, mantendo o registro intacto no Histórico sem reexibir o banner ao reabrir a aba.
