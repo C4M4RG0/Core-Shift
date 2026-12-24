@@ -28,6 +28,18 @@ export function computeDuplicateRemovalHash(payload: DuplicateRemovalBatchPayloa
   return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
 }
 
+/**
+ * Regra compartilhada entre a prévia e a execução: verifica se existe cópia idêntica
+ * (mesmo SHA-256) **entre os arquivos que ficam** (não selecionados para remoção).
+ */
+export function hasIdenticalKeptCopy(
+  fileToMove: DuplicateFileEntry,
+  keptFiles: readonly DuplicateFileEntry[]
+): boolean {
+  if (!fileToMove.sha256) return false;
+  return keptFiles.some((kept) => kept.sha256 === fileToMove.sha256);
+}
+
 export class DuplicatesRemovalService {
   constructor(
     private readonly db: CoreDatabase,
@@ -62,7 +74,6 @@ export class DuplicatesRemovalService {
       if (selectedInGroup.length === 0) continue;
 
       const keptInGroup = g.files.filter((f) => !safeSelectedIds.has(f.id));
-      const keptHashes = new Set(keptInGroup.map((k) => k.sha256).filter((h): h is string => Boolean(h)));
 
       affectedGroups.push({
         id: g.id,
@@ -76,8 +87,7 @@ export class DuplicatesRemovalService {
       for (const f of selectedInGroup) {
         totalSelectedFiles += 1;
         totalBytes += f.sizeBytes;
-        const hasIdenticalKept = Boolean(f.sha256 && keptHashes.has(f.sha256));
-        if (!hasIdenticalKept) {
+        if (!hasIdenticalKeptCopy(f, keptInGroup)) {
           filesWithoutIdenticalKeptCopy.push({
             id: f.id,
             name: f.name,
@@ -106,14 +116,16 @@ export class DuplicatesRemovalService {
     fileToMove: DuplicateFileEntry,
     safeSelectedIds: ReadonlySet<string>,
     keptHashCache: Map<string, { sizeBytes: number; mtimeMs: number; sha256: string }>
-  ): Promise<boolean> {
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
     const keptCandidates = group.files.filter((f) => !safeSelectedIds.has(f.id));
-    if (keptCandidates.length === 0) return false;
+    const requiresSameHash = hasIdenticalKeptCopy(fileToMove, keptCandidates);
+    const missingReason = requiresSameHash
+      ? 'A cópia que seria mantida não existe mais ou foi alterada (cópia idêntica mantida sumiu ou mudou).'
+      : 'Nenhum arquivo mantido do grupo está íntegro (apagado, alterado ou não é arquivo comum).';
 
-    const requiresSameHash = Boolean(
-      fileToMove.sha256 &&
-        group.files.some((other) => other.id !== fileToMove.id && other.sha256 === fileToMove.sha256)
-    );
+    if (keptCandidates.length === 0) {
+      return { ok: false, reason: missingReason };
+    }
 
     for (const kept of keptCandidates) {
       if (requiresSameHash && kept.sha256 !== fileToMove.sha256) continue;
@@ -127,7 +139,8 @@ export class DuplicatesRemovalService {
       if (!st.isFile() || st.isSymbolicLink()) continue;
       if (st.size !== kept.sizeBytes || Math.abs(st.mtimeMs - kept.mtimeMs) >= 1000) continue;
 
-      if (requiresSameHash && fileToMove.sha256) {
+      const expectedHash = requiresSameHash ? fileToMove.sha256 : kept.sha256;
+      if (expectedHash) {
         const cached = keptHashCache.get(kept.id);
         let currentHash: string;
         if (cached && cached.sizeBytes === st.size && Math.abs(cached.mtimeMs - st.mtimeMs) < 1) {
@@ -140,13 +153,13 @@ export class DuplicatesRemovalService {
             continue;
           }
         }
-        if (currentHash !== fileToMove.sha256) continue;
+        if (currentHash !== expectedHash) continue;
       }
 
-      return true;
+      return { ok: true };
     }
 
-    return false;
+    return { ok: false, reason: missingReason };
   }
 
   /**
@@ -226,11 +239,11 @@ export class DuplicatesRemovalService {
 
     for (const { group, file } of fileMap.values()) {
       // 1. Confere que pelo menos uma cópia mantida do grupo existe, é arquivo comum e está íntegra
-      const keptCopyOk = await this.verifyAtLeastOneKeptCopy(group, file, safeSelectedIds, keptHashCache);
-      if (!keptCopyOk) {
+      const keptCheck = await this.verifyAtLeastOneKeptCopy(group, file, safeSelectedIds, keptHashCache);
+      if (!keptCheck.ok) {
         skippedChanged.push({
           path: file.path,
-          reason: 'A cópia que seria mantida não existe mais ou foi alterada.'
+          reason: keptCheck.reason
         });
         continue;
       }
