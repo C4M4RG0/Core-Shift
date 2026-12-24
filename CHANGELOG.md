@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [2.1.3] - 2026-12-24
+
+### Corrigido
+- **Etapa 1 — Proteção real da pasta TEMP em disco externo/removível ligada no app** (`scripts/powershell/drive-volume-info.ps1`, `src/core/security/powershell.ts`, `src/core/windows-mgmt/cleanup-manager.ts`, `src/core/tools/maintenance-service.ts`, `src/main/main.ts`, `tests/temp-volume-protection-etapa1-v213.test.ts`):
+  - Criado script PowerShell embutido somente leitura `drive-volume-info.ps1` (validando a letra como `^[A-Z]:$` e consultando exclusivamente essa unidade, sem consultar outros discos) e fábrica `createAppCleanupManager` usada por `src/main/main.ts` para ligar `createSystemDriveVolumeResolver()` à instância real do `CleanupManager` (atendendo tanto a tela de Limpeza quanto a Manutenção do sistema).
+  - Alterada `validateCleanupRootPath` para modo **fail-closed**: se `volumeInfo` estiver ausente, `driveType` for nulo ou a consulta falhar/estourar o tempo, bloqueia com *"Não foi possível confirmar o tipo do disco"*; exceção apenas para a unidade confirmada do Windows (`Win32_OperatingSystem.SystemDrive`) quando somente o barramento estiver indisponível.
+  - Só marca `isSecondaryInternalDrive` (*outro disco interno*) quando a consulta confirma disco fixo (`DriveType=3`) com barramento interno não removível.
+  - Adicionada validação do caminho real (`realpath`) em `scan()` e imediatamente antes de excluir em `executePlan()`, bloqueando junções/atalhos em `C:` que apontem para discos externos, removíveis ou de rede.
+  - Adicionada suíte `tests/temp-volume-protection-etapa1-v213.test.ts` (**374 testes em 87 suítes**).
+
 ## [2.1.2] - 2026-12-23
 
 ### Segurança e Dependências

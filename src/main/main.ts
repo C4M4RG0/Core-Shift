@@ -30,7 +30,7 @@ import {
   createInventoryPresenceChecker,
   DebloatRestoreService
 } from '@core/windows-mgmt/debloat-restore-service';
-import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
+import { createAppCleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import { DeepCleanSessionController } from '@core/deep-clean/session-controller';
 import { QuarantineManager } from '@core/deep-clean/quarantine-manager';
 import { WindowsOfficialCleanupService } from '@core/deep-clean/windows-official-actions';
@@ -250,7 +250,7 @@ app.whenReady().then(() => {
     undefined,
     debloatSnapshots
   );
-  const cleanup = new CleanupManager(logger);
+  const cleanup = createAppCleanupManager(logger);
   const quarantineManager = new QuarantineManager(db, join(userData, 'quarantine'), logger);
   const deepClean = new DeepCleanSessionController(logger, undefined, undefined, undefined, quarantineManager);
   const windowsOfficialClean = new WindowsOfficialCleanupService(logger);

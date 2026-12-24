@@ -272,7 +272,7 @@ export class SystemMaintenanceService {
       const driveMatch = loc.match(/^([A-Za-z]:)(?:[\\/]|$)/);
       const scopeDrive = driveMatch?.[1]?.toUpperCase() ?? null;
       const isSecondaryInternalDrive = Boolean(
-        scopeDrive && winVol.drive && scopeDrive !== winVol.drive
+        cat?.accessible && scopeDrive && winVol.drive && scopeDrive !== winVol.drive
       );
       const preview: TempScopePreview = {
         scope,

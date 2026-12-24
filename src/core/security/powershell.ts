@@ -21,6 +21,7 @@ import pnpDevicesScript from '@scripts/powershell/pnp-devices.ps1?raw';
 import wuaDriverSearchScript from '@scripts/powershell/wua-driver-search.ps1?raw';
 import debloatInventoryScript from '@scripts/powershell/debloat-inventory.ps1?raw';
 import windowsVolumeInfoScript from '@scripts/powershell/windows-volume-info.ps1?raw';
+import driveVolumeInfoScript from '@scripts/powershell/drive-volume-info.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -52,7 +53,8 @@ export const POWERSHELL_SCRIPTS = {
   'pnp-devices': pnpDevicesScript,
   'wua-driver-search': wuaDriverSearchScript,
   'debloat-inventory': debloatInventoryScript,
-  'windows-volume-info': windowsVolumeInfoScript
+  'windows-volume-info': windowsVolumeInfoScript,
+  'drive-volume-info': driveVolumeInfoScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

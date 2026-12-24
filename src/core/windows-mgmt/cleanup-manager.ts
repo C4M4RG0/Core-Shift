@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import path, { join, relative, resolve } from 'node:path';
+import { runScriptJson } from '@core/security/powershell';
 import {
   isForbiddenRootPath,
   isPathInsideRoot,
@@ -32,9 +33,39 @@ const DISALLOWED_TEMP_BUS_TYPES = new Set(['USB', 'SD', 'MMC', '1394', 'FILE BAC
 export interface TempVolumeMeta {
   driveType: number | null;
   busType: string | null;
+  osSystemDrive?: string | null;
 }
 
 export type TempVolumeResolver = (driveLetter: string) => Promise<TempVolumeMeta | null>;
+
+/**
+ * Resolvedor somente leitura de volume para uma única letra de unidade (`^[A-Z]:$`).
+ * Usa o script embutido `drive-volume-info.ps1` sem consultar outros discos.
+ */
+export function createSystemDriveVolumeResolver(): TempVolumeResolver {
+  return async (driveLetter: string): Promise<TempVolumeMeta | null> => {
+    const clean = driveLetter.trim().toUpperCase();
+    if (!/^[A-Z]:$/.test(clean)) return null;
+    try {
+      const res = await runScriptJson<{
+        osSystemDrive: string | null;
+        driveType: number | null;
+        busType: string | null;
+        error: string | null;
+      }>('drive-volume-info', { DriveLetter: clean }, 25000);
+      return {
+        driveType: typeof res.driveType === 'number' ? res.driveType : null,
+        busType: typeof res.busType === 'string' && res.busType.trim() ? res.busType.trim() : null,
+        osSystemDrive:
+          typeof res.osSystemDrive === 'string' && /^[A-Z]:$/i.test(res.osSystemDrive.trim())
+            ? res.osSystemDrive.trim().toUpperCase()
+            : null
+      };
+    } catch {
+      return null;
+    }
+  };
+}
 
 export interface CleanupRootValidationResult {
   allowed: boolean;
@@ -44,16 +75,18 @@ export interface CleanupRootValidationResult {
 }
 
 /**
- * Valida se uma pasta raiz de limpeza (como %TEMP%) está em um local seguro:
+ * Valida se uma pasta raiz de limpeza (como %TEMP%) está em um local seguro (fail-closed):
  * - bloqueia caminhos de rede (UNC \\servidor\pasta ou unidade mapeada de rede DriveType=4);
  * - bloqueia raiz de volume (C:\, D:\);
  * - bloqueia discos externos ou removíveis (DriveType=2 ou BusType USB/SD/MMC/1394);
- * - permite outro disco interno fixo, marcando `isSecondaryInternalDrive = true` para destaque na revisão.
+ * - bloqueia quando não é possível confirmar o tipo do disco (`volumeInfo === null` ou `driveType === null`);
+ * - exceção: a unidade confirmada do Windows continua permitida quando apenas `busType` está indisponível;
+ * - marca `isSecondaryInternalDrive = true` somente quando confirmado disco fixo interno diferente da unidade do Windows.
  */
 export function validateCleanupRootPath(
   rawPath: string,
   volumeInfo: TempVolumeMeta | null,
-  systemDrive = (process.env.SystemDrive || 'C:').trim().toUpperCase()
+  systemDrive = (process.env.SystemDrive || '').trim().toUpperCase()
 ): CleanupRootValidationResult {
   const trimmed = rawPath.trim();
   if (!trimmed) {
@@ -85,30 +118,66 @@ export function validateCleanupRootPath(
       reason: `Pasta TEMP na raiz do volume ${drive}\\ bloqueada por segurança.`
     };
   }
-  if (volumeInfo) {
-    if (volumeInfo.driveType !== null && volumeInfo.driveType !== 3) {
-      return {
-        allowed: false,
-        drive,
-        isSecondaryInternalDrive: false,
-        reason: `Pasta TEMP em volume não-fixo/removível ou de rede (${drive}, DriveType=${volumeInfo.driveType}) bloqueada por segurança.`
-      };
-    }
-    const bus = volumeInfo.busType?.trim().toUpperCase() ?? null;
-    if (bus && DISALLOWED_TEMP_BUS_TYPES.has(bus)) {
-      return {
-        allowed: false,
-        drive,
-        isSecondaryInternalDrive: false,
-        reason: `Pasta TEMP em disco externo/removível (${drive}, barramento ${volumeInfo.busType}) bloqueada por segurança.`
-      };
-    }
+
+  // Fail-closed: sem confirmação do tipo de disco, bloqueia por segurança
+  if (!volumeInfo || volumeInfo.driveType === null) {
+    return {
+      allowed: false,
+      drive,
+      isSecondaryInternalDrive: false,
+      reason: `Não foi possível confirmar o tipo do disco (${drive}). Pasta bloqueada por segurança.`
+    };
   }
-  const normSysDrive = /^[A-Z]:$/.test(systemDrive) ? systemDrive : 'C:';
+
+  if (volumeInfo.driveType !== 3) {
+    return {
+      allowed: false,
+      drive,
+      isSecondaryInternalDrive: false,
+      reason: `Pasta TEMP em volume não-fixo/removível ou de rede (${drive}, DriveType=${volumeInfo.driveType}) bloqueada por segurança.`
+    };
+  }
+
+  const bus = volumeInfo.busType?.trim().toUpperCase() ?? null;
+  if (bus && DISALLOWED_TEMP_BUS_TYPES.has(bus)) {
+    return {
+      allowed: false,
+      drive,
+      isSecondaryInternalDrive: false,
+      reason: `Pasta TEMP em disco externo/removível (${drive}, barramento ${volumeInfo.busType}) bloqueada por segurança.`
+    };
+  }
+
+  const envSysDrive = /^[A-Z]:$/.test(systemDrive) ? systemDrive : null;
+  const osSysDrive =
+    volumeInfo.osSystemDrive && /^[A-Z]:$/.test(volumeInfo.osSystemDrive.trim().toUpperCase())
+      ? volumeInfo.osSystemDrive.trim().toUpperCase()
+      : null;
+  const confirmedWindowsDrive =
+    osSysDrive && (!envSysDrive || osSysDrive === envSysDrive) ? osSysDrive : envSysDrive;
+
+  // Se o barramento não pôde ser confirmado: só permite na unidade confirmada do Windows
+  if (!bus) {
+    if (confirmedWindowsDrive && drive === confirmedWindowsDrive) {
+      return {
+        allowed: true,
+        drive,
+        isSecondaryInternalDrive: false,
+        reason: null
+      };
+    }
+    return {
+      allowed: false,
+      drive,
+      isSecondaryInternalDrive: false,
+      reason: `Não foi possível confirmar o tipo do disco (${drive}: barramento indisponível). Pasta bloqueada por segurança.`
+    };
+  }
+
   return {
     allowed: true,
     drive,
-    isSecondaryInternalDrive: drive !== normSysDrive,
+    isSecondaryInternalDrive: Boolean(confirmedWindowsDrive && drive !== confirmedWindowsDrive),
     reason: null
   };
 }
@@ -153,13 +222,18 @@ export class CleanupManager {
   private readonly categories: CategorySpec[];
   private readonly scans = new Map<string, FrozenCleanupScan>();
   private readonly plans = new Map<string, FrozenCleanupPlan>();
+  private readonly volumeResolver: TempVolumeResolver;
+  private readonly realpathFn: (p: string) => Promise<string>;
 
   constructor(
     private readonly logger?: AppLogger,
     customDirs?: Partial<Record<CleanupCategoryId, string>>,
     private readonly fsOps?: ExecutionFsOps,
-    private readonly volumeResolver?: TempVolumeResolver
+    volumeResolver: TempVolumeResolver = createSystemDriveVolumeResolver(),
+    realpathFn: (p: string) => Promise<string> = (p) => realpath(p)
   ) {
+    this.volumeResolver = volumeResolver;
+    this.realpathFn = realpathFn;
     const localAppData = process.env.LOCALAPPDATA ?? '';
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
     const winTempDir = join(sysRoot, 'Temp');
@@ -205,11 +279,56 @@ export class CleanupManager {
     ];
   }
 
+  get hasVolumeResolver(): boolean {
+    return typeof this.volumeResolver === 'function';
+  }
+
+  private async validateRootWithRealpath(
+    rawPath: string,
+    callCache?: Map<string, Promise<TempVolumeMeta | null>>
+  ): Promise<CleanupRootValidationResult> {
+    const resolveDrive = (drive: string): Promise<TempVolumeMeta | null> => {
+      if (callCache) {
+        const existing = callCache.get(drive);
+        if (existing) return existing;
+        const p = this.volumeResolver(drive).catch(() => null);
+        callCache.set(drive, p);
+        return p;
+      }
+      return this.volumeResolver(drive).catch(() => null);
+    };
+
+    const trimmed = rawPath.trim();
+    const initialDriveMatch = trimmed.match(/^([A-Za-z]:)(?:[\\/]|$)/);
+    const initialVol = initialDriveMatch?.[1]
+      ? await resolveDrive(initialDriveMatch[1].toUpperCase())
+      : null;
+    const initialCheck = validateCleanupRootPath(trimmed, initialVol);
+    if (!initialCheck.allowed) return initialCheck;
+
+    // Resolve junções/links simbólicos na própria pasta TEMP e valida o caminho real
+    try {
+      const resolvedReal = stripExtendedPrefix(await this.realpathFn(trimmed));
+      if (resolvedReal.toLowerCase() !== stripExtendedPrefix(resolve(trimmed)).toLowerCase()) {
+        const realDriveMatch = resolvedReal.match(/^([A-Za-z]:)(?:[\\/]|$)/);
+        const realVol = realDriveMatch?.[1]
+          ? await resolveDrive(realDriveMatch[1].toUpperCase())
+          : null;
+        return validateCleanupRootPath(resolvedReal, realVol);
+      }
+    } catch {
+      // Se a pasta ainda não existir no disco, scanDirectoryFrozen tratará o ENOENT
+    }
+    return initialCheck;
+  }
+
   async scan(): Promise<CleanupScanReport> {
     const scanId = `clean-scan-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
     const scannedAt = Date.now();
     const results: CleanupCategoryScan[] = [];
     const byCategory = new Map<CleanupCategoryId, FrozenCategoryScan>();
+    // Cache efêmero apenas dentro desta chamada scan() para não consultar a mesma unidade 4x seguidas
+    const scanDriveCache = new Map<string, Promise<TempVolumeMeta | null>>();
 
     for (const cat of this.categories) {
       const dir = cat.resolveDir();
@@ -230,12 +349,7 @@ export class CleanupManager {
       }
 
       const rawTrimmed = dir.trim();
-      const driveMatch = rawTrimmed.match(/^([A-Za-z]:)(?:[\\/]|$)/);
-      const volMeta =
-        driveMatch?.[1] && this.volumeResolver
-          ? await this.volumeResolver(driveMatch[1].toUpperCase()).catch(() => null)
-          : null;
-      const rootValidation = validateCleanupRootPath(rawTrimmed, volMeta);
+      const rootValidation = await this.validateRootWithRealpath(rawTrimmed, scanDriveCache);
       if (!rootValidation.allowed) {
         results.push({
           id: cat.id,
@@ -419,19 +533,15 @@ export class CleanupManager {
       throw new Error('CLEANUP_PLAN_ALREADY_EXECUTED: Este plano de limpeza já foi executado. Gere uma nova prévia.');
     }
 
-    // Revalida todas as raízes do plano imediatamente antes de excluir qualquer arquivo
+    // Revalida todas as raízes do plano imediatamente antes de excluir qualquer arquivo (sem cache da prévia)
+    const execDriveCache = new Map<string, Promise<TempVolumeMeta | null>>();
     for (const [catId, frozenRoot] of plan.rootsByCategory.entries()) {
       const spec = this.categories.find((c) => c.id === catId);
       const currentRaw = spec?.resolveDir()?.trim() ?? null;
       if (!currentRaw) {
         throw new Error(`TEMP_ROOT_CHANGED: A pasta raiz da categoria ${catId} não está mais disponível. Gere uma nova prévia.`);
       }
-      const driveMatch = currentRaw.match(/^([A-Za-z]:)(?:[\\/]|$)/);
-      const volMeta =
-        driveMatch?.[1] && this.volumeResolver
-          ? await this.volumeResolver(driveMatch[1].toUpperCase()).catch(() => null)
-          : null;
-      const recheck = validateCleanupRootPath(currentRaw, volMeta);
+      const recheck = await this.validateRootWithRealpath(currentRaw, execDriveCache);
       if (!recheck.allowed) {
         throw new Error(`TEMP_ROOT_BLOCKED: ${recheck.reason ?? 'Raiz TEMP bloqueada na conferência pré-exclusão.'}`);
       }
@@ -658,4 +768,12 @@ async function scanDirectoryFrozen(
 
   await walk(cleanRoot, 0);
   return { targets, directories, totalBytes, samples };
+}
+
+/**
+ * Fábrica usada pelo processo principal (`main.ts`) para garantir que a instância
+ * de produção do `CleanupManager` sempre recebe o resolvedor real de volume.
+ */
+export function createAppCleanupManager(logger?: AppLogger): CleanupManager {
+  return new CleanupManager(logger, undefined, undefined, createSystemDriveVolumeResolver());
 }
