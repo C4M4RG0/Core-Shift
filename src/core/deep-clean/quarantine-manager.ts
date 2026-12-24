@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, rename, statfs, unlink } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, rename, statfs, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { computeFullHash } from '@core/duplicates/content-hasher';
 import type { CoreDatabase } from '@core/storage/database';
@@ -7,7 +7,8 @@ import type { AppLogger } from '@core/storage/logger';
 import type {
   DeepCleanQuarantineItem,
   DeepCleanQuarantineSummary,
-  DeepCleanRestoreResult
+  DeepCleanRestoreResult,
+  UnregisteredQuarantineFile
 } from '@shared/types/deep-clean';
 import { isForbiddenRootPath, isPathInsideRoot, toExtendedWindowsPath } from './path-expander';
 
@@ -111,6 +112,12 @@ export class QuarantineManager {
     sizeBytes: number;
     retentionDays?: number;
   }): Promise<DeepCleanQuarantineItem> {
+    if (!this.db.isAvailable) {
+      throw new Error(
+        'STORAGE_UNAVAILABLE: Banco de dados indisponível. Nenhum arquivo foi movido para a quarentena.'
+      );
+    }
+
     const id = `q-${randomUUID()}`;
     const planDir = path.join(this.quarantineRoot, params.planId);
     const destPath = path.join(planDir, `${id}.qbin`);
@@ -184,6 +191,11 @@ export class QuarantineManager {
    * Mesmo com `overwrite = true`, nunca destrói o arquivo existente antes de a cópia restaurada estar verificada.
    */
   async restoreItem(id: string, overwrite = false): Promise<DeepCleanRestoreResult> {
+    if (!this.db.isAvailable) {
+      throw new Error(
+        'STORAGE_UNAVAILABLE: Banco de dados indisponível para restaurar itens da quarentena.'
+      );
+    }
     const item = this.db.getQuarantineItem(id);
     if (!item || item.restoredAt !== null || item.purgedAt !== null) {
       return {
@@ -286,6 +298,11 @@ export class QuarantineManager {
   }
 
   async purgeItem(id: string): Promise<{ purged: boolean; freedBytes: number }> {
+    if (!this.db.isAvailable) {
+      throw new Error(
+        'STORAGE_UNAVAILABLE: Banco de dados indisponível para expurgar itens da quarentena.'
+      );
+    }
     const item = this.db.getQuarantineItem(id);
     if (!item || item.purgedAt !== null || item.restoredAt !== null) {
       return { purged: false, freedBytes: 0 };
@@ -302,5 +319,55 @@ export class QuarantineManager {
     this.db.markQuarantinePurged(id);
     this.logger?.info('deep-clean', `Item expurgado da quarentena: ${item.fileName} (${item.sizeBytes} bytes)`);
     return { purged: true, freedBytes: item.sizeBytes };
+  }
+
+  /**
+   * Verificação estritamente somente leitura de arquivos `.qbin` sem registro no banco
+   * dentro da pasta da quarentena. Nunca apaga nem restaura automaticamente.
+   */
+  async listUnregisteredQbinFiles(): Promise<UnregisteredQuarantineFile[]> {
+    const registered = this.db.isAvailable ? this.db.listAllRegisteredQuarantinePaths() : new Set<string>();
+    const reason = this.db.isAvailable
+      ? 'Arquivo .qbin sem registro no banco da quarentena'
+      : 'Banco de dados indisponível para confirmar registro';
+    const found: UnregisteredQuarantineFile[] = [];
+
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      if (depth > 4) return;
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const full = path.join(dir, entry.name);
+        if (!isPathInsideRoot(this.quarantineRoot, full)) continue;
+        if (entry.isDirectory()) {
+          await walk(full, depth + 1);
+        } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.qbin')) {
+          if (!registered.has(full.toLowerCase())) {
+            try {
+              const st = await this.fsOps.lstat(full);
+              if (st.isFile() && !st.isSymbolicLink()) {
+                found.push({
+                  path: full,
+                  fileName: entry.name,
+                  sizeBytes: st.size,
+                  modifiedAt: Math.round(st.mtimeMs),
+                  reason
+                });
+              }
+            } catch {
+              // ignora entrada inacessível
+            }
+          }
+        }
+      }
+    };
+
+    await walk(this.quarantineRoot, 0);
+    return found.sort((a, b) => b.modifiedAt - a.modifiedAt);
   }
 }

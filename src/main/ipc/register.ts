@@ -336,6 +336,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     deps.deepClean.stopPlanAfterCurrent(planId)
   );
   handle(IPC_INVOKE.deepCleanQuarantineList, schemas.emptyArgsSchema, () => deps.deepClean.listQuarantine());
+  handle(IPC_INVOKE.deepCleanQuarantineOrphans, schemas.emptyArgsSchema, () => deps.deepClean.listQuarantineOrphans());
   handle(IPC_INVOKE.deepCleanQuarantineRestore, schemas.deepCleanQuarantineRestoreArgsSchema, ({ id, overwrite }) =>
     deps.deepClean.restoreQuarantineItem(id, overwrite)
   );

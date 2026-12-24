@@ -15,7 +15,8 @@ import type {
   DeepCleanSelectionSummary,
   DeepCleanSelectionSummaryRequest,
   DeepCleanVolumeInfo,
-  ExternalCatalogStatus
+  ExternalCatalogStatus,
+  UnregisteredQuarantineFile
 } from '@shared/types/deep-clean';
 import { DEEP_CLEAN_CATALOG_VERSION, DEEP_CLEAN_INITIAL_CATALOG } from './catalog';
 import { listWindowsVolumes, type DeepCleanVolumeProvider } from './volume-provider';
@@ -331,6 +332,11 @@ export class DeepCleanSessionController {
   listQuarantine(): DeepCleanQuarantineSummary {
     if (!this.quarantine) return { activeCount: 0, occupiedBytes: 0, items: [] };
     return this.quarantine.listSummary();
+  }
+
+  async listQuarantineOrphans(): Promise<UnregisteredQuarantineFile[]> {
+    if (!this.quarantine) return [];
+    return this.quarantine.listUnregisteredQbinFiles();
   }
 
   async restoreQuarantineItem(id: string, overwrite = false): Promise<DeepCleanRestoreResult> {

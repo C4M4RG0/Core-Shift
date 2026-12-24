@@ -25,6 +25,7 @@ export interface BackupSnapshotPayload {
   createdAt: number;
   label: string;
   sourceProfile: string | null;
+  imported?: boolean;
   entries: SnapshotOptimizationEntry[];
 }
 

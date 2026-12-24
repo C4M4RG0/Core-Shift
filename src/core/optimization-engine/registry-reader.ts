@@ -1,18 +1,53 @@
-import { runBinary } from '@core/security/exec';
+import { sanitizeConsoleOutput } from '@core/security/console-encoding';
+import { isElevationRequiredError } from '@core/security/elevation-error';
+import { runBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
 import type { RegistryData, RegistryHive, RegistryReadResult, RegistryValueType } from '@shared/types/optimization';
 
 export interface RegistryReader {
   read(hive: RegistryHive, key: string, valueName: string): Promise<RegistryReadResult>;
 }
 
+export type RegistryQueryRunner = (
+  binary: AllowedBinary,
+  args: readonly string[],
+  options?: ExecOptions
+) => Promise<ExecResult>;
+
 const VALID_KEY_PATTERN = /^[A-Za-z0-9 _\\.\-{}()]+$/;
 const VALID_NAME_PATTERN = /^[A-Za-z0-9 _.\-{}()]+$/;
 
+const ACCESS_DENIED_RX = /\b(?:acesso negado|access is denied|0x80070005)\b/i;
+const NOT_FOUND_RX =
+  /n[aã]o foi poss[ií]vel localizar|unable to find|cannot find|not found|the system was unable to find/i;
+
+export function classifyRegQueryFailure(
+  exitCode: number,
+  stdout: string,
+  stderr: string
+): { notFound: boolean; error?: string } {
+  const combined = sanitizeConsoleOutput([stderr, stdout].filter(Boolean).join(' '), 500);
+  if (exitCode === 5 || exitCode === 740 || isElevationRequiredError(exitCode, combined) || ACCESS_DENIED_RX.test(combined)) {
+    return {
+      notFound: false,
+      error: 'Acesso negado ao consultar o Registro (exige privilégios de Administrador).'
+    };
+  }
+  if (exitCode === 1 && (!combined || NOT_FOUND_RX.test(combined))) {
+    return { notFound: true };
+  }
+  return {
+    notFound: false,
+    error: combined || `reg.exe query retornou código ${exitCode}.`
+  };
+}
+
 /**
  * Leitor de Registro do Windows via `reg.exe query` (somente leitura).
- * Nunca modifica o registro.
+ * Nunca modifica o registro. Diferencia acesso negado/erro de leitura de "valor não existe".
  */
 export class WindowsRegistryReader implements RegistryReader {
+  constructor(private readonly runner: RegistryQueryRunner = runBinary) {}
+
   async read(hive: RegistryHive, key: string, valueName: string): Promise<RegistryReadResult> {
     const isDefaultValue = valueName === '';
     if (!VALID_KEY_PATTERN.test(key) || (!isDefaultValue && !VALID_NAME_PATTERN.test(valueName))) {
@@ -22,10 +57,13 @@ export class WindowsRegistryReader implements RegistryReader {
     const fullPath = `${hive}\\${key}`;
     try {
       const queryArgs = isDefaultValue ? ['query', fullPath, '/ve'] : ['query', fullPath, '/v', valueName];
-      const res = await runBinary('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
+      const res = await this.runner('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
       if (res.exitCode !== 0) {
-        // exitCode 1 no reg.exe normalmente indica chave ou valor inexistente
-        return { exists: false, type: null, value: null };
+        const failure = classifyRegQueryFailure(res.exitCode, res.stdout, res.stderr);
+        if (failure.notFound) {
+          return { exists: false, type: null, value: null };
+        }
+        return { exists: false, type: null, value: null, error: failure.error };
       }
       return parseRegQueryOutput(res.stdout, valueName);
     } catch (err) {

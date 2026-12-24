@@ -1,7 +1,15 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import { parseRegQueryOutput } from '@core/optimization-engine/registry-reader';
-import type { RegistryData, RegistryHive } from '@shared/types/optimization';
+import type { RegistryData, RegistryHive, RegistryValueType } from '@shared/types/optimization';
+
+export type SupportedRegistryWriteType = 'REG_DWORD' | 'REG_SZ' | 'REG_EXPAND_SZ';
+
+export const SUPPORTED_REGISTRY_WRITE_TYPES = new Set<RegistryValueType>([
+  'REG_DWORD',
+  'REG_SZ',
+  'REG_EXPAND_SZ'
+]);
 
 export interface RegistryWriteResult {
   ok: boolean;
@@ -13,7 +21,7 @@ export interface RegistryWriter {
     hive: RegistryHive,
     key: string,
     valueName: string,
-    valueType: 'REG_DWORD' | 'REG_SZ',
+    valueType: SupportedRegistryWriteType,
     value: RegistryData
   ): Promise<RegistryWriteResult>;
   deleteValue(hive: RegistryHive, key: string, valueName: string): Promise<RegistryWriteResult>;
@@ -36,7 +44,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
     hive: RegistryHive,
     key: string,
     valueName: string,
-    valueType: 'REG_DWORD' | 'REG_SZ',
+    valueType: SupportedRegistryWriteType,
     value: RegistryData
   ): Promise<RegistryWriteResult> {
     const isDefaultValue = valueName === '';

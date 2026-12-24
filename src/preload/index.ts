@@ -125,6 +125,7 @@ import type {
   DeepCleanVolumeInfo,
   ExternalCatalogStatus,
   StorageAnalysisReport,
+  UnregisteredQuarantineFile,
   WindowsOfficialActionId,
   WindowsOfficialActionResult,
   WindowsOfficialDiagnostics
@@ -395,6 +396,8 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanPlanStopAfterCurrent, { planId })),
     listQuarantine: (): Promise<DeepCleanQuarantineSummary> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineList)),
+    listQuarantineOrphans: (): Promise<UnregisteredQuarantineFile[]> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineOrphans)),
     restoreQuarantineItem: (id: string, overwrite = false): Promise<DeepCleanRestoreResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineRestore, { id, overwrite })),
     purgeQuarantineItem: (id: string): Promise<{ purged: boolean; freedBytes: number }> =>

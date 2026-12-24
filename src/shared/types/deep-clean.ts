@@ -307,6 +307,14 @@ export interface DeepCleanQuarantineSummary {
   items: DeepCleanQuarantineItem[];
 }
 
+export interface UnregisteredQuarantineFile {
+  path: string;
+  fileName: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  reason: string;
+}
+
 export interface DeepCleanRestoreResult {
   restored: boolean;
   conflict: boolean;

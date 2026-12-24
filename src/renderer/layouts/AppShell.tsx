@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { NAV_BY_ID, type RouteId } from '@renderer/lib/navigation';
 import { Sidebar } from '@renderer/components/Sidebar';
 import { PageHeader } from '@renderer/components/ui';
@@ -82,6 +83,24 @@ export function AppShell({ children }: AppShellProps) {
                 description={route === 'diagnostics' ? 'Só leitura: nada é alterado no Windows.' : undefined}
               />
             </div>
+
+            {appInfo && !appInfo.databaseAvailable && (
+              <div
+                role="alert"
+                className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--danger)] flex items-start gap-2.5 text-[12.5px]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--danger)] mt-0.5" aria-hidden="true" />
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-[var(--danger)]">
+                    Banco de dados local indisponível — ações que exigem registro foram desabilitadas
+                  </div>
+                  <p className="text-[11.5px] text-[var(--text-secondary)]">
+                    O CoreShift não conseguiu abrir o banco SQLite local. Quarentena, backups, restaurações e gravação de histórico ficam bloqueados para evitar perda de rastreamento.
+                    {appInfo.databaseError ? ` Detalhe: ${appInfo.databaseError}` : ''}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {children}
           </div>

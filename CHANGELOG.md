@@ -3,6 +3,14 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [3.0.0] - 2026-12-24
+
+### Segurança e Confiabilidade
+- **Etapa 1 — Nenhum dado sem registro e nenhum backup perigoso** (`src/core/storage/repositories/deep-clean-repo.ts`, `src/core/storage/database.ts`, `src/core/deep-clean/{quarantine-manager,session-controller}.ts`, `src/core/backup/{imported-backup-validator,backup-service}.ts`, `src/core/optimization-engine/{engine,registry-reader,registry-writer}.ts`, `src/shared/constants/ipc-channels.ts`, `src/main/ipc/register.ts`, `src/preload/index.ts`, `src/renderer/layouts/AppShell.tsx`, `src/renderer/components/deep-clean/DeepCleanSecondaryPanels.tsx`, `src/renderer/pages/HistoryPage.tsx`, `tests/storage-and-backup-safety-etapa1-v300.test.ts`):
+  - **Quarentena sem banco**: `insertQuarantineItem`, `markQuarantineRestored` e `markQuarantinePurged` agora lançam `STORAGE_UNAVAILABLE` quando o SQLite está indisponível; `QuarantineManager` recusa a operação **antes** de mover o arquivo, garantindo zero arquivos movidos sem registro. Adicionado banner permanente de banco indisponível no `AppShell` desabilitando ações dependentes e criada a verificação somente leitura de arquivos `.qbin` sem registro (`deep-clean:quarantine-orphans`).
+  - **Backup importado seguro**: validada toda a estrutura e limites de tamanho com Zod (`importedBackupFileSchema`, recusando entradas sem `changes`) e exigida correspondência estrita (`hive`, chave, nome, tipo e ação) com `OPTIMIZATION_CATALOG` tanto na importação quanto na reversão (protegendo inclusive snapshots importados legados já presentes no banco), mantendo snapshots locais antigos reversíveis. Texto de importação atualizado para esclarecer que o checksum SHA-256 detecta corrupção sem comprovar origem confiável.
+  - **Rollback confiável e preservação de tipos do Registro**: em falha parcial onde o rollback automático também falha, o snapshot **não** é marcado como revertido e informa *"Alteração parcial: reversão pendente"*, permitindo nova tentativa pelo Histórico. `REG_EXPAND_SZ` agora é preservado na reversão, tipos não suportados (`REG_BINARY`, `REG_MULTI_SZ`, etc.) bloqueiam a otimização antes de alterar o Registro, e `WindowsRegistryReader` diferencia *Acesso negado* de *"valor não existe"* impedindo reversões destrutivas.
+
 ## [2.1.3] - 2026-12-24
 
 ### Corrigido

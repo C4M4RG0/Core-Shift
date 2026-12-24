@@ -36,7 +36,9 @@ function mapQuarantineRow(r: Record<string, unknown>): QuarantineDbRow {
 }
 
 export function insertQuarantineItem(db: SqliteDatabase | null, item: QuarantineInsertInput): void {
-  if (!db) return;
+  if (!db) {
+    throw new Error('STORAGE_UNAVAILABLE: Banco de dados indisponível para registrar item na quarentena.');
+  }
   db.prepare(
     `INSERT INTO deep_clean_quarantine (
       id, plan_id, rule_id, original_path, quarantine_path, file_name,
@@ -105,11 +107,30 @@ export function getQuarantineItem(db: SqliteDatabase | null, id: string): Quaran
 }
 
 export function markQuarantineRestored(db: SqliteDatabase | null, id: string, ts = Date.now()): void {
-  if (!db) return;
+  if (!db) {
+    throw new Error('STORAGE_UNAVAILABLE: Banco de dados indisponível para registrar restauração da quarentena.');
+  }
   db.prepare(`UPDATE deep_clean_quarantine SET restored_at = ? WHERE id = ?`).run(ts, id);
 }
 
 export function markQuarantinePurged(db: SqliteDatabase | null, id: string, ts = Date.now()): void {
-  if (!db) return;
+  if (!db) {
+    throw new Error('STORAGE_UNAVAILABLE: Banco de dados indisponível para registrar expurgo da quarentena.');
+  }
   db.prepare(`UPDATE deep_clean_quarantine SET purged_at = ? WHERE id = ?`).run(ts, id);
+}
+
+/** Retorna todos os caminhos `.qbin` registrados (ativos ou não) para verificação somente leitura de órfãos. */
+export function listAllRegisteredQuarantinePaths(db: SqliteDatabase | null): Set<string> {
+  if (!db) return new Set();
+  const rows = db
+    .prepare(`SELECT quarantine_path FROM deep_clean_quarantine`)
+    .all() as Array<{ quarantine_path?: unknown }>;
+  const out = new Set<string>();
+  for (const r of rows) {
+    if (typeof r.quarantine_path === 'string' && r.quarantine_path) {
+      out.add(r.quarantine_path.toLowerCase());
+    }
+  }
+  return out;
 }

@@ -3,6 +3,11 @@ import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import { valuesMatch, type RegistryReader } from '@core/optimization-engine/registry-reader';
 import { formatRegistryKeyPath, formatRegistryValue } from '@shared/lib/registry-format';
+import {
+  importedBackupFileSchema,
+  MAX_IMPORTED_BACKUP_BYTES,
+  validateImportedEntriesAgainstCatalog
+} from './imported-backup-validator';
 import type {
   BackupSnapshotPayload,
   BackupSnapshotRecord,
@@ -221,10 +226,16 @@ export class BackupService {
   }
 
   /**
-   * Importa um backup JSON validando formato, esquema e hash SHA-256.
+   * Importa um backup JSON validando limites de tamanho, esquema Zod completo,
+   * checksum SHA-256 (contra corrupção — não comprova origem) e correspondência
+   * estrita com o catálogo oficial do CoreShift.
    * Nunca aplica alterações automaticamente ao importar.
    */
   importSnapshotJson(rawJson: string): BackupSnapshotSummary {
+    if (typeof rawJson !== 'string' || Buffer.byteLength(rawJson, 'utf8') > MAX_IMPORTED_BACKUP_BYTES) {
+      throw new Error('Arquivo de backup excede o tamanho máximo permitido (2 MiB).');
+    }
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawJson);
@@ -232,31 +243,38 @@ export class BackupService {
       throw new Error('Arquivo de backup não contém JSON válido.');
     }
 
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error('Estrutura de backup inválida.');
-    }
-    const obj = parsed as Record<string, unknown>;
-    if (obj.format !== 'coreshift-backup-v1' || typeof obj.sha256 !== 'string' || !obj.payload || typeof obj.payload !== 'object') {
-      throw new Error('Formato de backup não reconhecido (esperado coreshift-backup-v1).');
+    const validated = importedBackupFileSchema.safeParse(parsed);
+    if (!validated.success) {
+      const detail = validated.error.issues[0]?.message ?? 'Estrutura inválida';
+      throw new Error(`Backup inválido ou malformado: ${detail}.`);
     }
 
-    const payload = obj.payload as BackupSnapshotPayload;
-    if (payload.schemaVersion !== 1 || !Array.isArray(payload.entries) || typeof payload.label !== 'string') {
-      throw new Error('Payload do backup inválido ou incompleto.');
+    const { sha256, payload } = validated.data;
+    // Calcula o SHA-256 sobre o payload original (preservando a ordem exata das chaves do JSON exportado)
+    const rawPayload = (parsed as { payload: BackupSnapshotPayload }).payload;
+    const computedHash = computeSnapshotHash(rawPayload);
+    if (computedHash !== sha256.toLowerCase()) {
+      throw new Error('Falha no checksum SHA-256: o arquivo de backup está corrompido ou alterado.');
     }
 
-    const computedHash = computeSnapshotHash(payload);
-    if (computedHash !== obj.sha256) {
-      throw new Error('Falha na verificação de integridade SHA-256: o arquivo de backup foi adulterado ou corrompido.');
+    const { rejectedItems } = validateImportedEntriesAgainstCatalog(payload.entries);
+    if (rejectedItems.length > 0) {
+      const details = rejectedItems.map((r) => `${r.optimizationId}: ${r.reason}`).join(' | ');
+      throw new Error(
+        `BACKUP_CATALOG_REJECTED: Backup importado recusado por conter itens fora do catálogo oficial (${details}).`
+      );
     }
 
     const newId = `snap-imp-${randomUUID()}`;
-    const label = `${payload.label} (Importado)`;
-    const importedPayload: BackupSnapshotPayload = { ...payload, label };
+    const label = payload.label.endsWith('(Importado)') ? payload.label : `${payload.label} (Importado)`;
+    const importedPayload: BackupSnapshotPayload = { ...payload, label, imported: true };
     const importedHash = computeSnapshotHash(importedPayload);
 
     this.db.insertSnapshot(newId, payload.createdAt || Date.now(), label, importedPayload, importedHash);
-    this.logger?.info('backup', `Backup importado com integridade verificada (${newId})`);
+    this.logger?.info(
+      'backup',
+      `Backup importado sem corrupção detectada no checksum SHA-256 (origem externa não verificada): ${newId}`
+    );
 
     return {
       id: newId,

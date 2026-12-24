@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   Archive,
   CheckCircle2,
   Loader2,
   RotateCcw,
+  Search,
   ShieldCheck,
   StopCircle,
   Trash2,
@@ -13,10 +15,12 @@ import type {
   DeepCleanExecutionReport,
   DeepCleanQuarantineSummary,
   DeepCleanScanSession,
+  UnregisteredQuarantineFile,
   WindowsOfficialActionId,
   WindowsOfficialDiagnostics
 } from '@shared/types/deep-clean';
 import { Button, EmptyState, List, ListRow, Panel } from '@renderer/components/ui';
+import { useAppStore } from '@renderer/stores/useAppStore';
 import { formatDeepCleanSummaryPt, pluralPt } from '@shared/lib/plural-pt';
 import { formatBytes, formatDurationSec } from '@renderer/lib/format';
 import { CATEGORY_LABELS, STATUS_META } from './deep-clean-ui-constants';
@@ -102,6 +106,26 @@ interface QuarantinePanelProps {
 }
 
 export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: QuarantinePanelProps) {
+  const databaseAvailable = useAppStore((s) => s.appInfo?.databaseAvailable ?? true);
+  const [checkingOrphans, setCheckingOrphans] = useState(false);
+  const [orphans, setOrphans] = useState<UnregisteredQuarantineFile[] | null>(null);
+  const [orphanError, setOrphanError] = useState<string | null>(null);
+
+  const handleCheckOrphans = async () => {
+    setCheckingOrphans(true);
+    setOrphanError(null);
+    try {
+      const found = window.coreshift.deepClean?.listQuarantineOrphans
+        ? await window.coreshift.deepClean.listQuarantineOrphans()
+        : [];
+      setOrphans(found);
+    } catch (err) {
+      setOrphanError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingOrphans(false);
+    }
+  };
+
   const now = Date.now();
   return (
     <Panel
@@ -109,9 +133,44 @@ export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: Qua
         quarantine.occupiedBytes
       )} ainda ocupados em disco)`}
       description="Os itens permanecem na quarentena até você esvaziar manualmente (itens com mais de 14 dias ficam destacados). A restauração valida SHA-256 e nunca sobrescreve arquivos existentes por padrão."
+      actions={
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={checkingOrphans}
+          icon={<Search className="w-3.5 h-3.5" />}
+          onClick={() => void handleCheckOrphans()}
+        >
+          Verificar .qbin sem registro
+        </Button>
+      }
       className="border-[var(--accent-border)]"
       padded={false}
     >
+      {orphanError && (
+        <div className="px-4 py-2 text-[11.5px] text-[var(--danger)] border-b border-[var(--border-subtle)]">
+          {orphanError}
+        </div>
+      )}
+      {orphans !== null && (
+        <div className="px-4 py-2.5 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] space-y-1.5 text-[11.5px]">
+          <div className="font-medium text-[var(--text-primary)]">
+            Verificação somente leitura de arquivos .qbin sem registro:{' '}
+            {orphans.length === 0
+              ? 'nenhum arquivo órfão encontrado.'
+              : `${pluralPt(orphans.length, 'arquivo encontrado', 'arquivos encontrados')} (nenhum arquivo foi apagado ou restaurado automaticamente).`}
+          </div>
+          {orphans.length > 0 && (
+            <ul className="space-y-1 text-[11px] mono-num text-[var(--text-secondary)]">
+              {orphans.map((o) => (
+                <li key={o.path} className="break-all">
+                  {o.fileName} ({formatBytes(o.sizeBytes)}) — {o.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {quarantine.items.length === 0 ? (
         <div className="p-4">
           <EmptyState
@@ -145,6 +204,7 @@ export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: Qua
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={!databaseAvailable}
                       icon={<RotateCcw className="w-3 h-3" />}
                       onClick={() => onRestore(qi.id)}
                     >
@@ -153,6 +213,7 @@ export function DeepCleanQuarantinePanel({ quarantine, onRestore, onPurge }: Qua
                     <Button
                       size="sm"
                       variant="danger"
+                      disabled={!databaseAvailable}
                       icon={<Trash2 className="w-3 h-3" />}
                       onClick={() => onPurge(qi.id)}
                     >

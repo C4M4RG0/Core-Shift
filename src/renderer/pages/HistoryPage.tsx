@@ -360,7 +360,9 @@ export function HistoryPage() {
     try {
       const res = await window.coreshift.backup.importJson();
       if (res.imported && res.snapshot) {
-        setStatusMessage(`Backup importado com integridade SHA-256 verificada: ${res.snapshot.label}`);
+        setStatusMessage(
+          `Backup importado (checksum SHA-256 sem corrupção detectada — não comprova a origem): ${res.snapshot.label}`
+        );
         await load();
       }
     } catch (err) {

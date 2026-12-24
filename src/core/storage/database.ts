@@ -278,6 +278,9 @@ export class CoreDatabase {
   markQuarantinePurged(id: string, ts = Date.now()): void {
     dcRepo.markQuarantinePurged(this.db, id, ts);
   }
+  listAllRegisteredQuarantinePaths(): Set<string> {
+    return dcRepo.listAllRegisteredQuarantinePaths(this.db);
+  }
 
   // ---------------- Snapshots de Restauração do Debloat (schema v10) ----------------
   insertDebloatSnapshot(

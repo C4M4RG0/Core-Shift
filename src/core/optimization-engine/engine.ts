@@ -23,8 +23,16 @@ import type {
   SnapshotOptimizationEntry
 } from '@shared/types/backup';
 import type { BackupService } from '@core/backup/backup-service';
+import {
+  isImportedSnapshot,
+  validateSnapshotEntryAgainstCatalog
+} from '@core/backup/imported-backup-validator';
 import { valuesMatch, type RegistryReader } from './registry-reader';
-import type { RegistryWriter } from './registry-writer';
+import {
+  SUPPORTED_REGISTRY_WRITE_TYPES,
+  type RegistryWriter,
+  type SupportedRegistryWriteType
+} from './registry-writer';
 
 export class OptimizationEngine {
   private readonly byId = new Map<string, OptimizationDefinition>();
@@ -332,7 +340,6 @@ export class OptimizationEngine {
     }
 
     const plan = await this.simulate(ids, ctx);
-    const eligible = plan.items.filter((i) => i.willApply);
     const itemsResult: ApplyItemResult[] = [];
 
     for (const skipped of plan.items.filter((i) => !i.willApply)) {
@@ -343,6 +350,38 @@ export class OptimizationEngine {
         reason: skipped.blockDetails.join(' ') || skipped.blockedBy.join(', '),
         verified: false
       });
+    }
+
+    // Filtra itens elegíveis cuja leitura inicial falhou (ex.: acesso negado) ou possui tipo não suportado para restauração
+    const eligible: typeof plan.items = [];
+    for (const item of plan.items.filter((i) => i.willApply)) {
+      const readErrChange = item.changes.find((c) => Boolean(c.current.error));
+      if (readErrChange) {
+        itemsResult.push({
+          optimizationId: item.id,
+          optimizationName: item.name,
+          status: 'skipped',
+          reason: `Leitura inicial do Registro falhou (${readErrChange.current.error}); otimização bloqueada para evitar reversão destrutiva.`,
+          verified: false
+        });
+        continue;
+      }
+
+      const unsupportedTypeChange = item.changes.find(
+        (c) => c.current.exists && c.current.type !== null && !SUPPORTED_REGISTRY_WRITE_TYPES.has(c.current.type)
+      );
+      if (unsupportedTypeChange) {
+        itemsResult.push({
+          optimizationId: item.id,
+          optimizationName: item.name,
+          status: 'skipped',
+          reason: `Tipo original do Registro (${unsupportedTypeChange.current.type}) não suportado para restauração segura; otimização bloqueada antes de alterar.`,
+          verified: false
+        });
+        continue;
+      }
+
+      eligible.push(item);
     }
 
     if (eligible.length === 0) {
@@ -422,21 +461,33 @@ export class OptimizationEngine {
       }
 
       if (failedReason) {
-        // Rollback das alterações parciais deste item
+        // Rollback das alterações parciais deste item: só marca como revertido se cada valor for relido e conferido
         let rollbackOk = true;
         for (const rev of [...appliedChanges].reverse()) {
           const r = await this.revertSingleChange(rev);
           if (!r) rollbackOk = false;
         }
-        backup.markOptimizationReverted(snapshot.id, entry.optimizationId);
-        itemsResult.push({
-          optimizationId: entry.optimizationId,
-          optimizationName: entry.optimizationName,
-          status: rollbackOk && appliedChanges.length > 0 ? 'rolled-back' : 'failed',
-          reason: failedReason,
-          technicalDetails,
-          verified: false
-        });
+        if (appliedChanges.length === 0 || rollbackOk) {
+          backup.markOptimizationReverted(snapshot.id, entry.optimizationId);
+          itemsResult.push({
+            optimizationId: entry.optimizationId,
+            optimizationName: entry.optimizationName,
+            status: rollbackOk && appliedChanges.length > 0 ? 'rolled-back' : 'failed',
+            reason: failedReason,
+            technicalDetails,
+            verified: false
+          });
+        } else {
+          // Mantém o item ativo no snapshot para permitir nova tentativa de reversão no Histórico
+          itemsResult.push({
+            optimizationId: entry.optimizationId,
+            optimizationName: entry.optimizationName,
+            status: 'failed',
+            reason: `Alteração parcial: reversão pendente (${failedReason}). Tente reverter novamente pelo Histórico.`,
+            technicalDetails,
+            verified: false
+          });
+        }
       } else {
         itemsResult.push({
           optimizationId: entry.optimizationId,
@@ -481,6 +532,8 @@ export class OptimizationEngine {
       ? snap.payload.entries.filter((e) => e.optimizationId === onlyOptimizationId)
       : [...snap.payload.entries].reverse();
 
+    const imported = isImportedSnapshot(snap.id, snap.payload);
+    const catalogList = Array.from(this.byId.values());
     const results: RevertExecutionReport['items'] = [];
 
     for (const entry of targets) {
@@ -492,6 +545,21 @@ export class OptimizationEngine {
           verified: true
         });
         continue;
+      }
+
+      // Revalida snapshots importados (inclusive legados já gravados no banco) contra o catálogo oficial
+      if (imported) {
+        const check = validateSnapshotEntryAgainstCatalog(entry, catalogList);
+        if (!check.allowed) {
+          results.push({
+            optimizationId: entry.optimizationId,
+            optimizationName: entry.optimizationName,
+            status: 'failed',
+            verified: false,
+            reason: check.reason ?? 'Item importado recusado: não corresponde ao catálogo oficial.'
+          });
+          continue;
+        }
       }
 
       let allOk = true;
@@ -539,15 +607,22 @@ export class OptimizationEngine {
     const writer = this.options.writer;
     if (!writer) return false;
     if (ch.revertStrategy === 'restore-value' && ch.before.exists && ch.before.value !== null) {
+      const rawRestoreType = ch.before.type ?? ch.change.valueType;
+      if (!SUPPORTED_REGISTRY_WRITE_TYPES.has(rawRestoreType)) {
+        return false;
+      }
+      const restoreType = rawRestoreType as SupportedRegistryWriteType;
       const res = await writer.write(
         ch.change.hive,
         ch.change.key,
         ch.change.name,
-        ch.change.valueType,
+        restoreType,
         ch.before.value
       );
       if (!res.ok) return false;
       const check = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
+      if (check.error) return false;
+      if (check.type && check.type !== restoreType) return false;
       return valuesMatch(check, ch.before.value);
     }
 
@@ -557,6 +632,7 @@ export class OptimizationEngine {
         : await writer.deleteValue(ch.change.hive, ch.change.key, ch.change.name);
     if (!delRes.ok) return false;
     const check = await this.registry.read(ch.change.hive, ch.change.key, ch.change.name);
+    if (check.error) return false;
     return !check.exists;
   }
 }
