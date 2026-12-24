@@ -101,6 +101,7 @@ const STATUS_META: Record<MaintenanceOpStatus, { label: string; color: string }>
   success: { label: 'Sucesso', color: 'var(--ok)' },
   failed: { label: 'Falha', color: 'var(--danger)' },
   skipped: { label: 'Ignorado', color: 'var(--text-muted)' },
+  'not-needed': { label: 'Não necessário', color: 'var(--text-muted)' },
   inconclusive: { label: 'Inconclusivo', color: 'var(--warn)' },
   'scheduled-reboot': { label: 'Agendado para reinicialização', color: 'var(--warn)' },
   'reboot-required': { label: 'Reinicialização necessária', color: 'var(--warn)' },
@@ -266,6 +267,7 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
         createRestorePoint,
         tempScopes: ops.includes('clean-temp') ? Array.from(tempScopes) : [],
         tempPlanId: ops.includes('clean-temp') ? tempPlan?.planId : undefined,
+        expectedSystemVolumeId: env?.systemVolumeId ?? undefined,
         confirmed: true,
         confirmTempCleanup: ops.includes('clean-temp') ? confirmTempCleanup : undefined,
         confirmChkdskFix: ops.includes('chkdsk-fix') ? confirmChkdskFix : undefined,
@@ -351,8 +353,14 @@ export function SystemMaintenanceTab({ initialQueue }: { initialQueue?: Maintena
         <div className="flex items-center gap-3 flex-wrap text-[11px] text-[var(--text-secondary)] pt-2 border-t border-[var(--border-subtle)]">
           <span className="inline-flex items-center gap-1.5">
             <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-            Unidade do Windows: <strong className="mono-num text-[var(--text-primary)]">{env?.systemDrive ?? 'C:'}</strong>
+            Unidade do Windows:{' '}
+            <strong className="mono-num text-[var(--text-primary)]">
+              {env?.systemDrive ?? 'Não identificada'}
+            </strong>
             {env?.systemDriveFileSystem ? ` (${env.systemDriveFileSystem})` : ''}
+            {env && !env.systemDriveValid && env.systemDriveBlockReason ? (
+              <span className="text-[var(--danger)]"> — {env.systemDriveBlockReason}</span>
+            ) : null}
           </span>
           <span className="inline-flex items-center gap-1.5">
             {env?.userIsAdmin ? (

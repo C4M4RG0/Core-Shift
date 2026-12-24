@@ -424,9 +424,10 @@ describe('Manutenção do sistema', () => {
     db.close();
   });
 
-  it('diferencia chkdsk /f agendado para o próximo boot de prompt localizado inconclusivo', async () => {
+  it('diferencia chkdsk /f agendado (comprovado via BootExecute) de prompt localizado inconclusivo', async () => {
     const db = makeDb();
 
+    let bootReads = 0;
     const scheduledExecutor: MaintenanceExecutor = {
       async runCommand() {
         return {
@@ -434,6 +435,12 @@ describe('Manutenção do sistema', () => {
           stdout: 'This volume will be checked the next time the system restarts.',
           stderr: ''
         };
+      },
+      async readBootExecute() {
+        bootReads += 1;
+        return bootReads === 1
+          ? ['autocheck autochk *']
+          : ['autocheck autochk *', 'autocheck autochk /r \\??\\C:'];
       },
       async createRestorePoint() {
         return { status: 'created', message: 'OK' };

@@ -18,6 +18,7 @@ export type MaintenanceOpStatus =
   | 'success'
   | 'failed'
   | 'skipped'
+  | 'not-needed'
   | 'inconclusive'
   | 'scheduled-reboot'
   | 'reboot-required'
@@ -40,9 +41,12 @@ export interface TempScopePreview {
 
 export interface MaintenanceEnvironmentInfo {
   checkedAt: number;
-  systemDrive: string;
+  systemDrive: string | null;
   systemDriveValid: boolean;
   systemDriveFileSystem: string | null;
+  systemDriveBusType?: string | null;
+  systemVolumeId?: string | null;
+  systemDriveBlockReason?: string | null;
   userIsAdmin: boolean;
   tempScanId?: string;
   tempScopes: TempScopePreview[];
@@ -54,6 +58,8 @@ export interface MaintenanceRunRequest {
   tempScopes: TempScopeId[];
   /** Identificador do plano imutável de prévia de temporários confirmado pelo usuário (obrigatório quando clean-temp está incluído). */
   tempPlanId?: string;
+  /** Identificador opaco do volume do Windows obtido na revisão (nunca letra ou caminho). */
+  expectedSystemVolumeId?: string;
   confirmed: true;
   /** Confirmação específica exigida quando clean-temp está incluído. */
   confirmTempCleanup?: boolean;

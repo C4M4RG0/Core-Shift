@@ -20,6 +20,7 @@ import verifySignatureScript from '@scripts/powershell/verify-signature.ps1?raw'
 import pnpDevicesScript from '@scripts/powershell/pnp-devices.ps1?raw';
 import wuaDriverSearchScript from '@scripts/powershell/wua-driver-search.ps1?raw';
 import debloatInventoryScript from '@scripts/powershell/debloat-inventory.ps1?raw';
+import windowsVolumeInfoScript from '@scripts/powershell/windows-volume-info.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -50,7 +51,8 @@ export const POWERSHELL_SCRIPTS = {
   'verify-signature': verifySignatureScript,
   'pnp-devices': pnpDevicesScript,
   'wua-driver-search': wuaDriverSearchScript,
-  'debloat-inventory': debloatInventoryScript
+  'debloat-inventory': debloatInventoryScript,
+  'windows-volume-info': windowsVolumeInfoScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

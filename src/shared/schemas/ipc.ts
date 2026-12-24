@@ -600,6 +600,7 @@ export const maintenanceStartArgsSchema = z
     createRestorePoint: z.boolean(),
     tempScopes: z.array(z.enum(['user-temp', 'windows-temp'])).max(2),
     tempPlanId: z.string().min(4).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    expectedSystemVolumeId: z.string().min(4).max(160).regex(/^[A-Za-z0-9\\?{}_-]+$/).optional(),
     confirmed: z.literal(true),
     confirmTempCleanup: z.boolean().optional(),
     confirmChkdskFix: z.boolean().optional(),

@@ -27,6 +27,17 @@ import type {
   TempScopePreview
 } from '@shared/types/maintenance';
 
+import {
+  fetchWindowsVolumeInfo,
+  hasChkdskBootScheduleChange,
+  interpretChkdskResult,
+  normalizeDriveLetter,
+  readBootExecuteEntries,
+  validateWindowsVolumeTarget,
+  type RawWindowsVolumeInfo,
+  type ValidatedWindowsVolume
+} from './chkdsk-volume';
+
 const OP_TITLES: Record<MaintenanceOpId, string> = {
   'dism-restore': 'Reparar imagem do Windows (DISM /RestoreHealth)',
   'sfc-scan': 'Reparar arquivos do sistema (sfc /scannow)',
@@ -59,6 +70,10 @@ export interface MaintenanceExecutor {
     args: readonly string[],
     hooks?: MaintenanceLongCommandHooks
   ): Promise<LongExecResult>;
+  /** Consulta somente leitura da unidade e volume do Windows via Win32_OperatingSystem. */
+  getWindowsVolumeInfo?(): Promise<RawWindowsVolumeInfo>;
+  /** Leitura somente leitura de HKLM\...\Session Manager\BootExecute. */
+  readBootExecute?(): Promise<string[] | null>;
   createRestorePoint(): Promise<RestorePointResult>;
 }
 
@@ -75,6 +90,12 @@ export function createDefaultMaintenanceExecutor(): MaintenanceExecutor {
         onProgress: hooks?.onProgress,
         onSlow: hooks?.onSlow
       });
+    },
+    getWindowsVolumeInfo() {
+      return fetchWindowsVolumeInfo();
+    },
+    readBootExecute() {
+      return readBootExecuteEntries();
     },
     async createRestorePoint(): Promise<RestorePointResult> {
       const res = await runBinary(
@@ -116,10 +137,9 @@ export function createDefaultMaintenanceExecutor(): MaintenanceExecutor {
   };
 }
 
-export function detectWindowsSystemDrive(): { drive: string; valid: boolean } {
-  const raw = (process.env.SystemDrive || 'C:').trim().toUpperCase();
-  const valid = /^[A-Z]:$/.test(raw);
-  return { drive: valid ? raw : 'C:', valid };
+export function detectWindowsSystemDrive(): { drive: string | null; valid: boolean } {
+  const normalized = normalizeDriveLetter(process.env.SystemDrive);
+  return { drive: normalized, valid: normalized !== null };
 }
 
 export function sanitizeOutput(raw: string): string {
@@ -139,6 +159,7 @@ export class SystemMaintenanceService {
   private activeRunPromise: Promise<void> | null = null;
   private lastTempPreview = new Map<TempScopeId, TempScopePreview>();
   private lastTempScanId: string | null = null;
+  private lastReviewedVolumeId: string | null = null;
 
   constructor(
     private readonly hardware: Pick<HardwareCollector, 'getSystemInfo'>,
@@ -164,16 +185,42 @@ export class SystemMaintenanceService {
     }
   }
 
+  private async resolveWindowsVolume(): Promise<ValidatedWindowsVolume> {
+    const envDrive = process.env.SystemDrive;
+    if (this.executor.getWindowsVolumeInfo) {
+      try {
+        const raw = await this.executor.getWindowsVolumeInfo();
+        return validateWindowsVolumeTarget(envDrive, raw);
+      } catch {
+        return validateWindowsVolumeTarget(envDrive, null);
+      }
+    }
+    // Fallback somente para mocks de testes unitários que não implementam getWindowsVolumeInfo
+    const norm = normalizeDriveLetter(envDrive);
+    if (!norm) return validateWindowsVolumeTarget(envDrive, null);
+    const sysInfo = await this.hardware.getSystemInfo(false);
+    const vol = sysInfo.volumes.find(
+      (v) => v.letter.toUpperCase() === norm || `${v.letter.toUpperCase()}:` === norm
+    );
+    return validateWindowsVolumeTarget(envDrive, {
+      osSystemDrive: norm,
+      volumeId: `\\\\?\\Volume{mock-${norm[0]}}\\`,
+      fileSystem: vol?.fileSystem ?? 'NTFS',
+      driveType: 3,
+      busType: 'NVMe',
+      isReadOnly: false,
+      error: null
+    });
+  }
+
   async getEnvironmentInfo(): Promise<MaintenanceEnvironmentInfo> {
-    const [sysInfo, cleanupScan] = await Promise.all([
+    const [sysInfo, cleanupScan, winVol] = await Promise.all([
       this.hardware.getSystemInfo(false),
-      this.cleanup.scan()
+      this.cleanup.scan(),
+      this.resolveWindowsVolume()
     ]);
 
-    const sysDrive = detectWindowsSystemDrive();
-    const vol = sysInfo.volumes.find(
-      (v) => v.letter.toUpperCase() === sysDrive.drive || `${v.letter.toUpperCase()}:` === sysDrive.drive
-    );
+    this.lastReviewedVolumeId = winVol.valid ? winVol.volumeId : null;
 
     const scopes: TempScopePreview[] = [];
     this.lastTempPreview.clear();
@@ -198,9 +245,12 @@ export class SystemMaintenanceService {
 
     return {
       checkedAt: Date.now(),
-      systemDrive: sysDrive.drive,
-      systemDriveValid: sysDrive.valid,
-      systemDriveFileSystem: vol?.fileSystem ?? null,
+      systemDrive: winVol.drive,
+      systemDriveValid: winVol.valid,
+      systemDriveFileSystem: winVol.fileSystem,
+      systemDriveBusType: winVol.busType,
+      systemVolumeId: winVol.volumeId,
+      systemDriveBlockReason: winVol.reason,
       userIsAdmin: Boolean(sysInfo.os.userIsAdmin),
       tempScanId: cleanupScan.scanId,
       tempScopes: scopes
@@ -384,9 +434,11 @@ export class SystemMaintenanceService {
   }
 
   private async processQueue(req: MaintenanceRunRequest): Promise<void> {
-    const { drive } = detectWindowsSystemDrive();
     const hasDismInQueue = this.queue.items.some((i) => i.id === 'dism-restore');
+    const hasChkdskScanInQueue = this.queue.items.some((i) => i.id === 'chkdsk-scan');
+    const expectedVolumeId = req.expectedSystemVolumeId ?? this.lastReviewedVolumeId;
     let dismSucceeded = false;
+    let chkdskScanOutcome: 'clean' | 'issue' | 'failed' | null = null;
 
     try {
       for (const item of this.queue.items) {
@@ -403,6 +455,25 @@ export class SystemMaintenanceService {
           item.status = 'awaiting-decision';
           item.summary =
             'Pendente de decisão: o DISM /RestoreHealth não concluiu com sucesso. Você pode executar o sfc /scannow individualmente se desejar.';
+          item.finishedAt = Date.now();
+          this.recordHistory(item);
+          this.emitChange();
+          continue;
+        }
+
+        // CHKDSK /f na mesma fila só executa quando necessário (se /scan rodou antes)
+        if (item.id === 'chkdsk-fix' && hasChkdskScanInQueue) {
+          if (chkdskScanOutcome === 'clean') {
+            item.status = 'not-needed';
+            item.summary = 'Não necessário: a verificação online (chkdsk /scan) não encontrou erros no volume.';
+            item.finishedAt = Date.now();
+            this.recordHistory(item);
+            this.emitChange();
+            continue;
+          }
+          item.status = 'awaiting-decision';
+          item.summary =
+            'Pendente de decisão: a verificação online (chkdsk /scan) indicou problema ou falhou. Revise e execute chkdsk /f individualmente se desejar.';
           item.finishedAt = Date.now();
           this.recordHistory(item);
           this.emitChange();
@@ -490,51 +561,71 @@ export class SystemMaintenanceService {
               item.summary = item.error;
             }
           } else if (item.id === 'chkdsk-scan') {
-            const res = await runLong('chkdsk', [drive, '/scan']);
-            const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-            item.exitCode = res.exitCode;
-            item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
-            item.outputExcerpt = out.slice(-4000);
-            const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
-            if (needsAdmin) {
+            const winVol = await this.resolveWindowsVolume();
+            if (!winVol.valid || !winVol.drive) {
+              chkdskScanOutcome = 'failed';
               item.status = 'failed';
-              item.error = 'Exige execução como Administrador para verificar o volume.';
+              item.error = winVol.reason ?? 'Volume do Windows não confirmado para CHKDSK.';
               item.summary = item.error;
-            } else if (res.exitCode === 0) {
-              item.status = 'success';
-              item.summary = `Varredura online em ${drive} concluída sem erros críticos.`;
-            } else if (res.exitCode === 1 || res.exitCode === 2 || res.exitCode === 3) {
-              item.status = 'inconclusive';
-              item.summary = `A varredura em ${drive} encontrou indícios que podem exigir reparação offline (chkdsk ${drive} /f).`;
+            } else if (expectedVolumeId && winVol.volumeId !== expectedVolumeId) {
+              chkdskScanOutcome = 'failed';
+              item.status = 'failed';
+              item.error = 'O volume do Windows mudou desde a revisão. Atualize a prévia e faça nova revisão antes de executar o CHKDSK.';
+              item.summary = item.error;
             } else {
-              item.status = 'failed';
-              item.error = `chkdsk /scan retornou código ${res.exitCode}.`;
-              item.summary = item.error;
+              const res = await runLong('chkdsk', [winVol.drive, '/scan']);
+              const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
+              item.exitCode = res.exitCode;
+              item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
+              item.outputExcerpt = out.slice(-4000);
+              const parsed = interpretChkdskResult({
+                mode: 'scan',
+                drive: winVol.drive,
+                exitCode: res.exitCode,
+                bootScheduleProven: false
+              });
+              item.status = parsed.status;
+              item.summary = parsed.summary;
+              item.error = parsed.error;
+              chkdskScanOutcome = parsed.scanClean
+                ? 'clean'
+                : parsed.status === 'failed'
+                  ? 'failed'
+                  : 'issue';
             }
           } else if (item.id === 'chkdsk-fix') {
-            const res = await runLong('chkdsk', [drive, '/f'], 60000);
-            const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
-            item.exitCode = res.exitCode;
-            item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
-            item.outputExcerpt = out.slice(-4000);
-          const needsAdmin = res.exitCode === 5 || res.exitCode === 740;
-
-          if (needsAdmin) {
-            item.status = 'failed';
-            item.error = 'Exige execução como Administrador.';
-            item.summary = item.error;
-          } else if (res.exitCode === 3) {
-            // Código 3 do chkdsk: volume em uso / não foi possível bloquear sem confirmação interativa
-            item.status = 'inconclusive';
-            item.summary = `O volume ${drive} está em uso pelo Windows e requer confirmação interativa no prompt nativo (execute "chkdsk ${drive} /f" em um terminal elevado para agendar no próximo boot).`;
-          } else if (res.exitCode === 0) {
-            item.status = 'scheduled-reboot';
-            item.summary = `Reparação do volume ${drive} agendada para a próxima reinicialização do Windows. Reinicie manualmente quando desejar.`;
-          } else {
-            item.status = 'failed';
-            item.error = `chkdsk /f encerrou com código ${res.exitCode}.`;
-            item.summary = item.error;
-          }
+            const winVol = await this.resolveWindowsVolume();
+            if (!winVol.valid || !winVol.drive) {
+              item.status = 'failed';
+              item.error = winVol.reason ?? 'Volume do Windows não confirmado para CHKDSK.';
+              item.summary = item.error;
+            } else if (expectedVolumeId && winVol.volumeId !== expectedVolumeId) {
+              item.status = 'failed';
+              item.error = 'O volume do Windows mudou desde a revisão. Atualize a prévia e faça nova revisão antes de executar o CHKDSK.';
+              item.summary = item.error;
+            } else {
+              const bootBefore = this.executor.readBootExecute
+                ? await this.executor.readBootExecute().catch(() => null)
+                : null;
+              const res = await runLong('chkdsk', [winVol.drive, '/f'], 60000);
+              const bootAfter = this.executor.readBootExecute
+                ? await this.executor.readBootExecute().catch(() => null)
+                : null;
+              const out = sanitizeOutput(`${res.stdout}\n${res.stderr}`);
+              item.exitCode = res.exitCode;
+              item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
+              item.outputExcerpt = out.slice(-4000);
+              const bootScheduleProven = hasChkdskBootScheduleChange(bootBefore, bootAfter);
+              const parsed = interpretChkdskResult({
+                mode: 'fix',
+                drive: winVol.drive,
+                exitCode: res.exitCode,
+                bootScheduleProven
+              });
+              item.status = parsed.status;
+              item.summary = parsed.summary;
+              item.error = parsed.error;
+            }
         } else if (item.id === 'flush-dns') {
           const dnsRes = await this.network.flushDns();
           item.exitCode = dnsRes.ok ? 0 : 1;
