@@ -101,6 +101,7 @@ import type {
   DuplicateRemovalBatchSummary,
   DuplicateRemovalExecutionResult,
   DuplicateRemovalMode,
+  DuplicateRemovalPreview,
   DuplicateRestoreItemResult,
   DuplicateScanConfig,
   DuplicateScanProgress
@@ -457,11 +458,14 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesOpenFile, { sessionId, filePath })),
     showInFolder: (sessionId: string, filePath: string): Promise<{ shown: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesShowInFolder, { sessionId, filePath })),
+    previewRemoval: (sessionId: string, fileIds: string[]): Promise<DuplicateRemovalPreview> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemovalPreview, { sessionId, fileIds })),
     remove: (args: {
       sessionId: string;
       fileIds: string[];
       mode: DuplicateRemovalMode;
       confirmed: true;
+      confirmDifferentContent?: boolean;
     }): Promise<DuplicateRemovalExecutionResult> => unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemove, args)),
     listRemovals: (): Promise<DuplicateRemovalBatchSummary[]> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.duplicatesRemovalsList)),

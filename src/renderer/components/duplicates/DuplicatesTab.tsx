@@ -7,6 +7,7 @@ import type {
   DuplicateGroup,
   DuplicatePageResult,
   DuplicateRemovalMode,
+  DuplicateRemovalPreview,
   DuplicateScanConfig,
   DuplicateScanProgress,
   DuplicateSortBy
@@ -144,6 +145,9 @@ export function DuplicatesTab() {
   const [previewFile, setPreviewFile] = useState<DuplicateFileEntry | null>(null);
   const [compareFiles, setCompareFiles] = useState<DuplicateFileEntry[] | null>(null);
   const [confirmMode, setConfirmMode] = useState<DuplicateRemovalMode | null>(null);
+  const [removalPreview, setRemovalPreview] = useState<DuplicateRemovalPreview | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [confirmDifferentContent, setConfirmDifferentContent] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -351,38 +355,44 @@ export function DuplicatesTab() {
     }
   };
 
-  const selectedSummary = useMemo(() => {
-    let totalBytes = 0;
-    const affectedGroups: Array<{
-      id: string;
-      primaryName: string;
-      contentMatch: DuplicateContentMatch;
-      removingCount: number;
-      remainingCount: number;
-      totalCount: number;
-    }> = [];
-    let hasDifferentContent = false;
-
+  const visibleSelectedStats = useMemo(() => {
+    let bytes = 0;
+    let count = 0;
     for (const g of visibleGroups) {
-      const selInGroup = g.files.filter((f) => selectedIds.has(f.id));
-      if (selInGroup.length === 0) continue;
-      for (const f of selInGroup) totalBytes += f.sizeBytes;
-      if (g.contentMatch === 'different') hasDifferentContent = true;
-      affectedGroups.push({
-        id: g.id,
-        primaryName: g.primaryName,
-        contentMatch: g.contentMatch,
-        removingCount: selInGroup.length,
-        remainingCount: g.files.length - selInGroup.length,
-        totalCount: g.files.length
-      });
+      for (const f of g.files) {
+        if (selectedIds.has(f.id)) {
+          bytes += f.sizeBytes;
+          count += 1;
+        }
+      }
     }
-
-    return { totalBytes, affectedGroups, hasDifferentContent };
+    return { bytes, count };
   }, [visibleGroups, selectedIds]);
+
+  const openConfirmDialog = async (mode: DuplicateRemovalMode) => {
+    if (!progress || selectedIds.size === 0) return;
+    setConfirmMode(mode);
+    setConfirmDifferentContent(false);
+    setRemovalPreview(null);
+    setLoadingPreview(true);
+    setError(null);
+    try {
+      const preview = await window.coreshift.duplicates.previewRemoval(
+        progress.sessionId,
+        Array.from(selectedIds)
+      );
+      setRemovalPreview(preview);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setConfirmMode(null);
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
 
   const handleConfirmRemoval = async () => {
     if (!progress || !confirmMode || selectedIds.size === 0) return;
+    if (removalPreview?.requiresContentConfirmation && !confirmDifferentContent) return;
     setRemoving(true);
     setError(null);
     try {
@@ -390,7 +400,8 @@ export function DuplicatesTab() {
         sessionId: progress.sessionId,
         fileIds: Array.from(selectedIds),
         mode: confirmMode,
-        confirmed: true
+        confirmed: true,
+        confirmDifferentContent: removalPreview?.requiresContentConfirmation ? confirmDifferentContent : undefined
       });
       const destLabel = confirmMode === 'quarantine' ? 'a quarentena do CoreShift' : 'a Lixeira do Windows';
       const parts: string[] = [
@@ -407,6 +418,8 @@ export function DuplicatesTab() {
       setNotice(parts.join(' '));
       setSelectedIds(new Set());
       setConfirmMode(null);
+      setRemovalPreview(null);
+      setConfirmDifferentContent(false);
       await fetchPage(progress.sessionId, page);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -558,7 +571,10 @@ export function DuplicatesTab() {
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
-                {pluralPt(selectedIds.size, 'arquivo marcado', 'arquivos marcados')} ({formatBytes(selectedSummary.totalBytes)})
+                {pluralPt(selectedIds.size, 'arquivo marcado', 'arquivos marcados')}
+                {selectedIds.size === visibleSelectedStats.count
+                  ? ` (${formatBytes(visibleSelectedStats.bytes)})`
+                  : ''}
               </span>
               {selectedIds.size > 0 && (
                 <>
@@ -566,7 +582,7 @@ export function DuplicatesTab() {
                     size="sm"
                     variant="primary"
                     icon={<Archive className="w-3.5 h-3.5" />}
-                    onClick={() => setConfirmMode('quarantine')}
+                    onClick={() => void openConfirmDialog('quarantine')}
                   >
                     Mover para a quarentena
                   </Button>
@@ -574,7 +590,7 @@ export function DuplicatesTab() {
                     size="sm"
                     variant="secondary"
                     icon={<Trash2 className="w-3.5 h-3.5" />}
-                    onClick={() => setConfirmMode('trash')}
+                    onClick={() => void openConfirmDialog('trash')}
                   >
                     Mover para a Lixeira
                   </Button>
@@ -739,41 +755,84 @@ export function DuplicatesTab() {
         }
         confirmLabel={confirmMode === 'quarantine' ? 'Mover para a quarentena' : 'Mover para a Lixeira'}
         confirmVariant={confirmMode === 'quarantine' ? 'primary' : 'danger'}
-        confirmLoading={removing}
-        onCancel={() => setConfirmMode(null)}
+        confirmLoading={removing || loadingPreview}
+        confirmDisabled={
+          loadingPreview ||
+          !removalPreview ||
+          (removalPreview.requiresContentConfirmation && !confirmDifferentContent)
+        }
+        onCancel={() => {
+          setConfirmMode(null);
+          setRemovalPreview(null);
+          setConfirmDifferentContent(false);
+        }}
         onConfirm={() => void handleConfirmRemoval()}
       >
         <div className="space-y-3 text-[12.5px]">
-          <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-1">
-            <div>
-              <strong>{pluralPt(selectedIds.size, 'arquivo selecionado', 'arquivos selecionados')}</strong> em{' '}
-              <strong>{pluralPt(selectedSummary.affectedGroups.length, 'grupo', 'grupos')}</strong>
-            </div>
-            <div className="text-[var(--text-secondary)]">
-              Espaço liberado estimado: <strong className="mono-num">{formatBytes(selectedSummary.totalBytes)}</strong>
-            </div>
-          </div>
+          {loadingPreview || !removalPreview ? (
+            <div className="text-[var(--text-secondary)]">Calculando resumo completo de todos os arquivos selecionados…</div>
+          ) : (
+            <>
+              {(() => {
+                const visibleGroupIds = new Set(visibleGroups.map((g) => g.id));
+                const offScreenGroups = removalPreview.affectedGroups.filter((g) => !visibleGroupIds.has(g.id));
+                const offScreenFiles = offScreenGroups.reduce((acc, g) => acc + g.removingCount, 0);
+                return (
+                  <>
+                    <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-1">
+                      <div>
+                        <strong>{pluralPt(removalPreview.totalSelectedFiles, 'arquivo selecionado', 'arquivos selecionados')}</strong> em{' '}
+                        <strong>{pluralPt(removalPreview.totalGroups, 'grupo', 'grupos')}</strong>
+                      </div>
+                      <div className="text-[var(--text-secondary)]">
+                        Espaço estimado: <strong className="mono-num">{formatBytes(removalPreview.totalBytes)}</strong>
+                      </div>
+                      {offScreenFiles > 0 && (
+                        <div className="text-[12px] text-[var(--warn)] font-medium">
+                          Inclui {pluralPt(offScreenFiles, 'arquivo', 'arquivos')} em{' '}
+                          {pluralPt(offScreenGroups.length, 'grupo', 'grupos')} fora da página ou filtro atual.
+                        </div>
+                      )}
+                    </div>
 
-          {selectedSummary.hasDifferentContent && (
-            <div className="rounded-[var(--radius-control)] border border-[var(--danger)] bg-[var(--risk-experimental-bg)] p-3 text-[12px] text-[var(--risk-experimental)] font-medium">
-              Atenção: há arquivos selecionados pertencentes a grupos marcados como &quot;Conteúdo diferente&quot;.
-              Confirme que você revisou cada arquivo antes de mover.
-            </div>
+                    {removalPreview.requiresContentConfirmation && (
+                      <div className="rounded-[var(--radius-control)] border border-[var(--danger)] bg-[var(--risk-experimental-bg)] p-3 space-y-2 text-[12px]">
+                        <div className="text-[var(--risk-experimental)] font-medium">
+                          Atenção: {pluralPt(removalPreview.filesWithoutIdenticalKeptCopy.length, 'arquivo selecionado não possui cópia idêntica mantida', 'arquivos selecionados não possuem cópia idêntica mantida')} no grupo (conteúdo diferente ou parcialmente idêntico).
+                        </div>
+                        <ul className="list-disc pl-5 space-y-0.5 text-[11.5px] text-[var(--text-secondary)] max-h-28 overflow-y-auto mono-num">
+                          {removalPreview.filesWithoutIdenticalKeptCopy.map((f) => (
+                            <li key={f.id} className="truncate" title={f.path}>
+                              {f.name} — {f.path}
+                            </li>
+                          ))}
+                        </ul>
+                        <Checkbox
+                          label="Confirmo que revisei esses arquivos sem cópia idêntica e desejo movê-los."
+                          checked={confirmDifferentContent}
+                          onChange={(e) => setConfirmDifferentContent(e.target.checked)}
+                        />
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Arquivos que permanecem em cada grupo
+                      </div>
+                      <ul className="list-disc pl-5 space-y-0.5 text-[12px] text-[var(--text-secondary)] max-h-40 overflow-y-auto">
+                        {removalPreview.affectedGroups.map((g) => (
+                          <li key={g.id}>
+                            <span className="font-medium text-[var(--text-primary)]">{g.primaryName}</span>: removendo{' '}
+                            {g.removingCount}, permanecem <strong>{g.remainingCount}</strong> de {g.totalCount}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </>
+                );
+              })()}
+            </>
           )}
-
-          <div className="space-y-1">
-            <div className="text-[12px] font-semibold text-[var(--text-primary)]">
-              Arquivos que permanecem em cada grupo
-            </div>
-            <ul className="list-disc pl-5 space-y-0.5 text-[12px] text-[var(--text-secondary)] max-h-40 overflow-y-auto">
-              {selectedSummary.affectedGroups.map((g) => (
-                <li key={g.id}>
-                  <span className="font-medium text-[var(--text-primary)]">{g.primaryName}</span>: removendo{' '}
-                  {g.removingCount}, permanecem <strong>{g.remainingCount}</strong> de {g.totalCount}
-                </li>
-              ))}
-            </ul>
-          </div>
         </div>
       </ConfirmDialog>
     </div>

@@ -34,11 +34,14 @@ export function updateDuplicateRemovalBatchPayload(
   sha256: string
 ): void {
   if (!db) throw new Error('Banco SQLite indisponível.');
-  db.prepare('UPDATE duplicate_removals SET payload_json = ?, sha256 = ? WHERE id = ?').run(
-    JSON.stringify(payload),
-    sha256,
-    id
-  );
+  db.prepare(
+    'UPDATE duplicate_removals SET label = ?, freed_bytes = ?, payload_json = ?, sha256 = ? WHERE id = ?'
+  ).run(payload.label.slice(0, 180), payload.freedBytes, JSON.stringify(payload), sha256, id);
+}
+
+export function deleteDuplicateRemovalBatch(db: SqliteDatabase | null, id: string): void {
+  if (!db) return;
+  db.prepare('DELETE FROM duplicate_removals WHERE id = ?').run(id);
 }
 
 export function listDuplicateRemovalBatchesRaw(db: SqliteDatabase | null, limit = 100): RawDuplicateRemovalRow[] {

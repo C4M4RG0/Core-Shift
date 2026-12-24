@@ -106,6 +106,7 @@ export const IPC_INVOKE = {
   duplicatesThumbnail: 'duplicates:thumbnail',
   duplicatesOpenFile: 'duplicates:open-file',
   duplicatesShowInFolder: 'duplicates:show-in-folder',
+  duplicatesRemovalPreview: 'duplicates:removal-preview',
   duplicatesRemove: 'duplicates:remove',
   duplicatesRemovalsList: 'duplicates:removals-list',
   duplicatesRemovalsGet: 'duplicates:removals-get',

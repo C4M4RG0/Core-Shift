@@ -755,12 +755,20 @@ export const duplicatesFileActionArgsSchema = z
   })
   .strict();
 
+export const duplicatesRemovalPreviewArgsSchema = z
+  .object({
+    sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
+    fileIds: z.array(z.string().min(1).max(64)).min(1).max(5000)
+  })
+  .strict();
+
 export const duplicatesRemoveArgsSchema = z
   .object({
     sessionId: z.string().min(4).max(80).regex(/^dup-[A-Za-z0-9-]+$/),
     fileIds: z.array(z.string().min(1).max(64)).min(1).max(5000),
     mode: z.enum(['quarantine', 'trash']),
-    confirmed: z.literal(true)
+    confirmed: z.literal(true),
+    confirmDifferentContent: z.boolean().optional()
   })
   .strict();
 

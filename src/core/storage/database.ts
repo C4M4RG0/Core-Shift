@@ -315,6 +315,9 @@ export class CoreDatabase {
   updateDuplicateRemovalBatchPayload(id: string, payload: DuplicateRemovalBatchPayload, sha256: string): void {
     dupRemRepo.updateDuplicateRemovalBatchPayload(this.db, id, payload, sha256);
   }
+  deleteDuplicateRemovalBatch(id: string): void {
+    dupRemRepo.deleteDuplicateRemovalBatch(this.db, id);
+  }
   listDuplicateRemovalBatchesRaw(limit = 100): dupRemRepo.RawDuplicateRemovalRow[] {
     return dupRemRepo.listDuplicateRemovalBatchesRaw(this.db, limit);
   }

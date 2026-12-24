@@ -411,6 +411,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     shell.showItemInFolder(filePath);
     return { shown: true };
   });
+  handle(IPC_INVOKE.duplicatesRemovalPreview, schemas.duplicatesRemovalPreviewArgsSchema, ({ sessionId, fileIds }) =>
+    deps.duplicatesRemoval.previewRemoval(sessionId, fileIds)
+  );
   handle(IPC_INVOKE.duplicatesRemove, schemas.duplicatesRemoveArgsSchema, (args) =>
     deps.duplicatesRemoval.removeSelected(args)
   );

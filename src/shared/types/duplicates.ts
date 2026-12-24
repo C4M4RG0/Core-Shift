@@ -178,6 +178,34 @@ export interface DuplicateRemovalBatchRecord extends DuplicateRemovalBatchSummar
   payload: DuplicateRemovalBatchPayload;
 }
 
+export interface DuplicateRemovalPreviewGroup {
+  id: string;
+  primaryName: string;
+  contentMatch: DuplicateContentMatch;
+  removingCount: number;
+  remainingCount: number;
+  totalCount: number;
+}
+
+export interface DuplicateRemovalUnmatchedFile {
+  id: string;
+  name: string;
+  path: string;
+  groupId: string;
+  groupPrimaryName: string;
+  contentMatch: DuplicateContentMatch;
+}
+
+export interface DuplicateRemovalPreview {
+  totalSelectedFiles: number;
+  totalGroups: number;
+  totalBytes: number;
+  skippedGuardCount: number;
+  affectedGroups: DuplicateRemovalPreviewGroup[];
+  filesWithoutIdenticalKeptCopy: DuplicateRemovalUnmatchedFile[];
+  requiresContentConfirmation: boolean;
+}
+
 export interface DuplicateRemovalExecutionResult {
   batchId: string | null;
   mode: DuplicateRemovalMode;

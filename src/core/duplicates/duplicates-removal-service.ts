@@ -7,12 +7,16 @@ import { enforceKeepOnePerGroup } from '@shared/lib/duplicate-selection';
 import { pluralPt } from '@shared/lib/plural-pt';
 import type {
   DuplicateFileEntry,
+  DuplicateGroup,
   DuplicateRemovalBatchPayload,
   DuplicateRemovalBatchRecord,
   DuplicateRemovalBatchSummary,
   DuplicateRemovalExecutionResult,
   DuplicateRemovalItemRecord,
   DuplicateRemovalMode,
+  DuplicateRemovalPreview,
+  DuplicateRemovalPreviewGroup,
+  DuplicateRemovalUnmatchedFile,
   DuplicateRestoreItemResult
 } from '@shared/types/duplicates';
 import { computeFullHash } from './content-hasher';
@@ -34,44 +38,204 @@ export class DuplicatesRemovalService {
   ) {}
 
   /**
+   * Calcula no processo principal o resumo completo de TODOS os arquivos selecionados
+   * (independente de paginação ou filtros na interface), incluindo grupos parcialmente
+   * idênticos e arquivos selecionados sem cópia idêntica entre os arquivos que ficam.
+   */
+  previewRemoval(sessionId: string, fileIds: readonly string[]): DuplicateRemovalPreview {
+    const groups = this.duplicates.getSessionGroups(sessionId);
+    if (!groups) {
+      throw new Error('Sessão de busca de duplicados não encontrada.');
+    }
+
+    const requestedSet = new Set(fileIds);
+    const { safeSelectedIds } = enforceKeepOnePerGroup(groups, requestedSet);
+    const skippedGuardCount = requestedSet.size - safeSelectedIds.size;
+
+    const affectedGroups: DuplicateRemovalPreviewGroup[] = [];
+    const filesWithoutIdenticalKeptCopy: DuplicateRemovalUnmatchedFile[] = [];
+    let totalSelectedFiles = 0;
+    let totalBytes = 0;
+
+    for (const g of groups) {
+      const selectedInGroup = g.files.filter((f) => safeSelectedIds.has(f.id));
+      if (selectedInGroup.length === 0) continue;
+
+      const keptInGroup = g.files.filter((f) => !safeSelectedIds.has(f.id));
+      const keptHashes = new Set(keptInGroup.map((k) => k.sha256).filter((h): h is string => Boolean(h)));
+
+      affectedGroups.push({
+        id: g.id,
+        primaryName: g.primaryName,
+        contentMatch: g.contentMatch,
+        removingCount: selectedInGroup.length,
+        remainingCount: keptInGroup.length,
+        totalCount: g.files.length
+      });
+
+      for (const f of selectedInGroup) {
+        totalSelectedFiles += 1;
+        totalBytes += f.sizeBytes;
+        const hasIdenticalKept = Boolean(f.sha256 && keptHashes.has(f.sha256));
+        if (!hasIdenticalKept) {
+          filesWithoutIdenticalKeptCopy.push({
+            id: f.id,
+            name: f.name,
+            path: f.path,
+            groupId: g.id,
+            groupPrimaryName: g.primaryName,
+            contentMatch: g.contentMatch
+          });
+        }
+      }
+    }
+
+    return {
+      totalSelectedFiles,
+      totalGroups: affectedGroups.length,
+      totalBytes,
+      skippedGuardCount,
+      affectedGroups,
+      filesWithoutIdenticalKeptCopy,
+      requiresContentConfirmation: filesWithoutIdenticalKeptCopy.length > 0
+    };
+  }
+
+  private async verifyAtLeastOneKeptCopy(
+    group: DuplicateGroup,
+    fileToMove: DuplicateFileEntry,
+    safeSelectedIds: ReadonlySet<string>,
+    keptHashCache: Map<string, { sizeBytes: number; mtimeMs: number; sha256: string }>
+  ): Promise<boolean> {
+    const keptCandidates = group.files.filter((f) => !safeSelectedIds.has(f.id));
+    if (keptCandidates.length === 0) return false;
+
+    const requiresSameHash = Boolean(
+      fileToMove.sha256 &&
+        group.files.some((other) => other.id !== fileToMove.id && other.sha256 === fileToMove.sha256)
+    );
+
+    for (const kept of keptCandidates) {
+      if (requiresSameHash && kept.sha256 !== fileToMove.sha256) continue;
+
+      let st;
+      try {
+        st = await lstat(kept.path);
+      } catch {
+        continue;
+      }
+      if (!st.isFile() || st.isSymbolicLink()) continue;
+      if (st.size !== kept.sizeBytes || Math.abs(st.mtimeMs - kept.mtimeMs) >= 1000) continue;
+
+      if (requiresSameHash && fileToMove.sha256) {
+        const cached = keptHashCache.get(kept.id);
+        let currentHash: string;
+        if (cached && cached.sizeBytes === st.size && Math.abs(cached.mtimeMs - st.mtimeMs) < 1) {
+          currentHash = cached.sha256;
+        } else {
+          try {
+            currentHash = await computeFullHash(kept.path);
+            keptHashCache.set(kept.id, { sizeBytes: st.size, mtimeMs: st.mtimeMs, sha256: currentHash });
+          } catch {
+            continue;
+          }
+        }
+        if (currentHash !== fileToMove.sha256) continue;
+      }
+
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
    * Move os duplicados selecionados para a quarentena do CoreShift (padrão) ou para a Lixeira.
    * Nunca realiza exclusão definitiva.
-   * Revalida tamanho, data de modificação e SHA-256 (quando calculado) antes de mover,
-   * e garante no processo principal que nenhum grupo fica sem arquivo.
+   * Revalida o arquivo a mover e pelo menos uma cópia mantida do grupo antes de cada movimento,
+   * exige confirmação específica para arquivos sem cópia idêntica mantida e grava o lote
+   * incrementalmente no SQLite a cada arquivo movido.
    */
   async removeSelected(params: {
     sessionId: string;
     fileIds: readonly string[];
     mode: DuplicateRemovalMode;
     confirmed: true;
+    confirmDifferentContent?: boolean;
   }): Promise<DuplicateRemovalExecutionResult> {
     const groups = this.duplicates.getSessionGroups(params.sessionId);
     if (!groups) {
       throw new Error('Sessão de busca de duplicados não encontrada.');
     }
 
+    const preview = this.previewRemoval(params.sessionId, params.fileIds);
+    if (preview.requiresContentConfirmation && params.confirmDifferentContent !== true) {
+      throw new Error(
+        'DIFFERENT_CONTENT_CONFIRMATION_REQUIRED: Confirmação específica obrigatória para mover arquivos sem cópia idêntica mantida no grupo.'
+      );
+    }
+
     const requestedSet = new Set(params.fileIds);
     const { safeSelectedIds, adjustedGroupIds } = enforceKeepOnePerGroup(groups, requestedSet);
     const skippedGuardCount = requestedSet.size - safeSelectedIds.size;
 
-    const fileMap = new Map<string, { groupId: string; file: DuplicateFileEntry }>();
+    const fileMap = new Map<string, { group: DuplicateGroup; file: DuplicateFileEntry }>();
     for (const g of groups) {
       for (const f of g.files) {
         if (safeSelectedIds.has(f.id)) {
-          fileMap.set(f.id, { groupId: g.id, file: f });
+          fileMap.set(f.id, { group: g, file: f });
         }
       }
     }
 
     const batchId = `dup-rem-${randomUUID()}`;
+    const createdAt = Date.now();
+    const modeLabel = params.mode === 'quarantine' ? 'Quarentena' : 'Lixeira';
     const movedItems: DuplicateRemovalItemRecord[] = [];
     const movedFileIds = new Set<string>();
     const skippedChanged: Array<{ path: string; reason: string }> = [];
     const errors: Array<{ path: string; error: string }> = [];
+    const keptHashCache = new Map<string, { sizeBytes: number; mtimeMs: number; sha256: string }>();
     let freedBytes = 0;
 
-    for (const { groupId, file } of fileMap.values()) {
-      // Revalidação anti-TOCTOU antes de mover
+    // Grava o lote ANTES do primeiro movimento para sobreviver a encerramento no meio da remoção
+    const buildPayload = (): DuplicateRemovalBatchPayload => ({
+      schemaVersion: 1,
+      createdAt,
+      label: `Duplicados (${modeLabel} · ${pluralPt(movedItems.length, 'arquivo', 'arquivos')})`,
+      mode: params.mode,
+      freedBytes,
+      items: [...movedItems]
+    });
+
+    let batchInserted = false;
+    if (fileMap.size > 0) {
+      const initialPayload = buildPayload();
+      const initialSha = computeDuplicateRemovalHash(initialPayload);
+      this.db.insertDuplicateRemovalBatch(
+        batchId,
+        createdAt,
+        initialPayload.label,
+        params.mode,
+        0,
+        initialPayload,
+        initialSha
+      );
+      batchInserted = true;
+    }
+
+    for (const { group, file } of fileMap.values()) {
+      // 1. Confere que pelo menos uma cópia mantida do grupo existe, é arquivo comum e está íntegra
+      const keptCopyOk = await this.verifyAtLeastOneKeptCopy(group, file, safeSelectedIds, keptHashCache);
+      if (!keptCopyOk) {
+        skippedChanged.push({
+          path: file.path,
+          reason: 'A cópia que seria mantida não existe mais ou foi alterada.'
+        });
+        continue;
+      }
+
+      // 2. Revalidação anti-TOCTOU do arquivo a mover
       let st;
       try {
         st = await lstat(file.path);
@@ -129,7 +293,7 @@ export class DuplicatesRemovalService {
 
         movedItems.push({
           id: `dup-item-${movedItems.length + 1}`,
-          groupId,
+          groupId: group.id,
           originalPath: file.path,
           fileName: file.name,
           sizeBytes: file.sizeBytes,
@@ -140,6 +304,13 @@ export class DuplicatesRemovalService {
         });
         movedFileIds.add(file.id);
         freedBytes += file.sizeBytes;
+
+        // Atualiza o lote imediatamente após cada arquivo movido mantendo SHA-256 íntegro
+        if (batchInserted) {
+          const updatedPayload = buildPayload();
+          const updatedSha = computeDuplicateRemovalHash(updatedPayload);
+          this.db.updateDuplicateRemovalBatchPayload(batchId, updatedPayload, updatedSha);
+        }
       } catch (err) {
         errors.push({
           path: file.path,
@@ -150,21 +321,7 @@ export class DuplicatesRemovalService {
 
     let persistedBatchId: string | null = null;
     if (movedItems.length > 0) {
-      const createdAt = Date.now();
-      const modeLabel = params.mode === 'quarantine' ? 'Quarentena' : 'Lixeira';
-      const label = `Duplicados (${modeLabel} · ${pluralPt(movedItems.length, 'arquivo', 'arquivos')})`;
-      const payload: DuplicateRemovalBatchPayload = {
-        schemaVersion: 1,
-        createdAt,
-        label,
-        mode: params.mode,
-        freedBytes,
-        items: movedItems
-      };
-      const sha256 = computeDuplicateRemovalHash(payload);
-      this.db.insertDuplicateRemovalBatch(batchId, createdAt, label, params.mode, freedBytes, payload, sha256);
       persistedBatchId = batchId;
-
       this.db.recordOperation({
         id: batchId,
         ts: createdAt,
@@ -181,6 +338,8 @@ export class DuplicatesRemovalService {
         skippedChanged: skippedChanged.length,
         adjustedGroups: adjustedGroupIds.length
       });
+    } else if (batchInserted) {
+      this.db.deleteDuplicateRemovalBatch(batchId);
     }
 
     return {
