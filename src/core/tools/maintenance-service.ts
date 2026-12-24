@@ -3,6 +3,7 @@ import type { HardwareCollector } from '@core/hardware/collector';
 import type { NetworkService } from '@core/network/network-service';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
+import { interpretSfcResult } from '@core/security/windows-exit-codes';
 import {
   ExecError,
   runBinary,
@@ -666,7 +667,12 @@ export class SystemMaintenanceService {
             item.outputExcerpt = out.slice(-4000);
             const needsAdmin = isElevationRequiredError(res.exitCode, out);
             const needsSource = /0x800f081f/i.test(out);
-            if (res.exitCode === 0 && !needsAdmin) {
+            if (res.exitCode === 3010 && !needsAdmin) {
+              dismSucceeded = true;
+              item.status = 'reboot-required';
+              item.summary =
+                'Repositório de componentes reparado com sucesso; reinicialização necessária para finalizar alterações.';
+            } else if (res.exitCode === 0 && !needsAdmin) {
               dismSucceeded = true;
               item.status = 'success';
               item.summary = 'Repositório de componentes reparado com sucesso.';
@@ -685,18 +691,10 @@ export class SystemMaintenanceService {
             item.exitCode = res.exitCode;
             item.terminationReason = res.terminationReason ?? (res.exitCode === 0 ? 'completed' : 'native-exit-code');
             item.outputExcerpt = out.slice(-4000);
-            const needsAdmin = isElevationRequiredError(res.exitCode, out);
-            if (res.exitCode === 3010) {
-              item.status = 'reboot-required';
-              item.summary = 'Reparo concluído; reinicialização necessária para finalizar alterações.';
-            } else if (res.exitCode === 0 && !needsAdmin) {
-              item.status = 'success';
-              item.summary = 'Verificação e reparo de arquivos protegidos concluídos.';
-            } else {
-              item.status = 'failed';
-              item.error = needsAdmin ? 'Exige execução como Administrador.' : `SFC encerrou com código ${res.exitCode}.`;
-              item.summary = item.error;
-            }
+            const parsedSfc = interpretSfcResult(res.exitCode, out);
+            item.status = parsedSfc.status;
+            item.summary = parsedSfc.summary;
+            item.error = parsedSfc.error;
           } else if (item.id === 'chkdsk-scan') {
             const winVol = await this.resolveWindowsVolume();
             if (!winVol.valid || !winVol.drive) {

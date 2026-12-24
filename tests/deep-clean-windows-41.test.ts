@@ -103,7 +103,7 @@ describe('Deep Clean — Rodada 4.1 (Resíduos do Windows e Ações Oficiais)', 
 
     const dismRes = await svc.runAction('dism-component-cleanup', true);
     expect(dismRes.ok).toBe(true);
-    expect(runner).toHaveBeenCalledWith('dism', ['/Online', '/Cleanup-Image', '/StartComponentCleanup'], 300000);
+    expect(runner).toHaveBeenCalledWith('dism', ['/Online', '/Cleanup-Image', '/StartComponentCleanup']);
 
     const binRes = await svc.runAction('recycle-bin-empty', true);
     expect(binRes.ok).toBe(true);

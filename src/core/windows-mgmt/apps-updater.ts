@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 import { isUacDeniedOrCanceledError } from '@core/security/elevation-error';
+import {
+  isWinGetAgreementsNotAccepted,
+  isWinGetRebootRequired,
+  isWinGetUpdateNotApplicable
+} from '@core/security/windows-exit-codes';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -11,8 +16,6 @@ import type {
 import { WINGET_OFFICIAL_URL } from './essentials-catalog';
 import { SystemWinGetAdapter, type WinGetAdapter } from './winget-adapter';
 import { WinGetQueueLock } from './winget-lock';
-
-const REBOOT_EXIT_CODES = new Set([3010, 1641, -1978335189]);
 
 export class AppsUpdaterService {
   private lastCandidates = new Map<string, AppUpgradeCandidate>();
@@ -222,124 +225,151 @@ export class AppsUpdaterService {
   }
 
   private async processQueue(): Promise<void> {
-    for (const item of this.queue.items) {
-      if (this.queue.stopAfterCurrent) {
-        item.status = 'not-started';
-        item.message = 'Não iniciado (fila interrompida a pedido do usuário).';
-        item.finishedAt = Date.now();
+    try {
+      for (const item of this.queue.items) {
+        if (this.queue.stopAfterCurrent) {
+          item.status = 'not-started';
+          item.message = 'Não iniciado (fila interrompida a pedido do usuário).';
+          item.finishedAt = Date.now();
+          this.emitChange();
+          continue;
+        }
+
+        item.startedAt = Date.now();
+        item.status = 'updating';
+        item.progressPct = null;
+        item.message = 'Revalidando oferta no WinGet antes de atualizar...';
         this.emitChange();
-        continue;
-      }
 
-      item.startedAt = Date.now();
-      item.status = 'updating';
-      item.progressPct = null;
-      item.message = 'Revalidando oferta no WinGet antes de atualizar...';
-      this.emitChange();
-
-      // Revalidação obrigatória antes de executar: se versão/fonte/identidade mudou, solicita nova revisão!
-      if (this.adapter.listUpgrades) {
-        const live = await this.adapter.listUpgrades();
-        if (live.status === 'ok') {
-          const match = live.items.find(
-            (x) => !x.idTruncated && x.wingetId.toLowerCase() === item.wingetId.toLowerCase()
-          );
-          if (!match) {
-            // Pode já ter sido atualizado por fora
-            const check = await this.adapter.isPackageInstalled(item.wingetId);
-            if (check.state === 'installed' && check.version === item.targetVersion) {
-              item.status = 'already-up-to-date';
-              item.actualVersionAfter = check.version;
-              item.exitCode = 0;
-              item.message = `Já atualizado para a versão ${check.version}.`;
-              item.finishedAt = Date.now();
-              this.recordHistory(item);
-              this.emitChange();
-              continue;
+        try {
+          // Revalidação obrigatória antes de executar: se versão/fonte/identidade mudou, solicita nova revisão!
+          if (this.adapter.listUpgrades) {
+            const live = await this.adapter.listUpgrades();
+            if (live.status === 'ok') {
+              const match = live.items.find(
+                (x) => !x.idTruncated && x.wingetId.toLowerCase() === item.wingetId.toLowerCase()
+              );
+              if (!match) {
+                // Pode já ter sido atualizado por fora
+                const check = await this.adapter.isPackageInstalled(item.wingetId);
+                if (check.state === 'installed' && check.version === item.targetVersion) {
+                  item.status = 'already-up-to-date';
+                  item.actualVersionAfter = check.version;
+                  item.exitCode = 0;
+                  item.message = `Já atualizado para a versão ${check.version}.`;
+                  item.finishedAt = Date.now();
+                  this.recordHistory(item);
+                  this.emitChange();
+                  continue;
+                }
+              } else if (
+                match.availableVersion !== item.targetVersion ||
+                (match.source ?? null) !== item.source ||
+                match.pinned
+              ) {
+                item.status = 'needs-review';
+                item.message = `A oferta mudou após a confirmação (nova versão disponível: ${match.availableVersion}, fonte: ${match.source ?? 'desconhecida'}). Faça uma nova busca e revisão antes de atualizar.`;
+                item.finishedAt = Date.now();
+                this.recordHistory(item);
+                this.emitChange();
+                continue;
+              }
             }
-          } else if (
-            match.availableVersion !== item.targetVersion ||
-            (match.source ?? null) !== item.source ||
-            match.pinned
-          ) {
-            item.status = 'needs-review';
-            item.message = `A oferta mudou após a confirmação (nova versão disponível: ${match.availableVersion}, fonte: ${match.source ?? 'desconhecida'}). Faça uma nova busca e revisão antes de atualizar.`;
+          }
+
+          if (!this.adapter.upgradePackage) {
+            item.status = 'failed';
+            item.message = 'Adaptador WinGet não suporta atualização.';
             item.finishedAt = Date.now();
             this.recordHistory(item);
             this.emitChange();
             continue;
           }
-        }
-      }
 
-      if (!this.adapter.upgradePackage) {
-        item.status = 'failed';
-        item.message = 'Adaptador WinGet não suporta atualização.';
-        item.finishedAt = Date.now();
-        this.recordHistory(item);
-        this.emitChange();
-        continue;
-      }
-
-      item.message = `Atualizando ${item.name} (${item.previousVersion} → ${item.targetVersion})...`;
-      this.emitChange();
-
-      const res = await this.adapter.upgradePackage(item.wingetId, item.source, (pct) => {
-        if (pct !== null && item.status === 'updating') {
-          item.progressPct = pct;
+          item.message = `Atualizando ${item.name} (${item.previousVersion} → ${item.targetVersion})...`;
           this.emitChange();
+
+          const res = await this.adapter.upgradePackage(item.wingetId, item.source, (pct) => {
+            if (pct !== null && item.status === 'updating') {
+              item.progressPct = pct;
+              this.emitChange();
+            }
+          });
+
+          item.exitCode = res.exitCode;
+          item.progressPct = null;
+          const combinedOut = `${res.stderr} ${res.stdout}`;
+
+          if (isWinGetRebootRequired(res.exitCode)) {
+            item.status = 'reboot-required';
+            item.message = `Atualização instalada; reinicialização necessária (código ${res.exitCode}).`;
+            item.finishedAt = Date.now();
+            this.recordHistory(item);
+            this.emitChange();
+            continue;
+          }
+
+          if (isWinGetUpdateNotApplicable(res.exitCode)) {
+            item.status = 'already-up-to-date';
+            item.message = 'O WinGet informou que esta atualização não é aplicável ou o aplicativo já está atualizado.';
+            item.finishedAt = Date.now();
+            this.recordHistory(item);
+            this.emitChange();
+            continue;
+          }
+
+          // Confirma versão posterior por nova consulta
+          item.message = 'Confirmando nova versão instalada...';
+          this.emitChange();
+          const post = await this.adapter.isPackageInstalled(item.wingetId);
+          item.actualVersionAfter = post.version;
+
+          if (res.exitCode === 0) {
+            if (
+              post.state === 'installed' &&
+              post.version &&
+              (post.version === item.targetVersion || post.version !== item.previousVersion)
+            ) {
+              item.status = 'updated';
+              item.message = `Atualizado com sucesso (${item.previousVersion} → ${post.version}).`;
+            } else {
+              item.status = 'inconclusive';
+              item.message =
+                'O WinGet retornou código 0, mas a nova consulta não confirmou alteração de versão. Verifique o aplicativo manualmente.';
+            }
+          } else {
+            const agreementsNeeded = isWinGetAgreementsNotAccepted(res.exitCode, combinedOut);
+            const uacDenied = isUacDeniedOrCanceledError(res.exitCode, combinedOut);
+            item.status = 'failed';
+            const snippet = `${res.stderr || res.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
+            item.message = agreementsNeeded
+              ? 'O WinGet exige aceite explícito dos termos do pacote/fonte antes de prosseguir.'
+              : uacDenied
+                ? `Atualização cancelada ou elevação (UAC) recusada (código ${res.exitCode}).`
+                : snippet
+                  ? `Falha na atualização (código ${res.exitCode}): ${snippet.slice(0, 220)}`
+                  : `Falha na atualização (código ${res.exitCode}).`;
+          }
+        } catch (err) {
+          item.status = 'failed';
+          item.message = `Erro inesperado ao atualizar: ${err instanceof Error ? err.message : String(err)}`;
         }
-      });
 
-      item.exitCode = res.exitCode;
-      item.progressPct = null;
-
-      if (REBOOT_EXIT_CODES.has(res.exitCode)) {
-        item.status = 'reboot-required';
-        item.message = `Atualização instalada; reinicialização necessária (código ${res.exitCode}).`;
         item.finishedAt = Date.now();
         this.recordHistory(item);
         this.emitChange();
-        continue;
       }
-
-      // Confirma versão posterior por nova consulta
-      item.message = 'Confirmando nova versão instalada...';
-      this.emitChange();
-      const post = await this.adapter.isPackageInstalled(item.wingetId);
-      item.actualVersionAfter = post.version;
-
-      if (res.exitCode === 0) {
-        if (
-          post.state === 'installed' &&
-          post.version &&
-          (post.version === item.targetVersion || post.version !== item.previousVersion)
-        ) {
-          item.status = 'updated';
-          item.message = `Atualizado com sucesso (${item.previousVersion} → ${post.version}).`;
-        } else {
-          item.status = 'inconclusive';
-          item.message =
-            'O WinGet retornou código 0, mas a nova consulta não confirmou alteração de versão. Verifique o aplicativo manualmente.';
+    } finally {
+      for (const item of this.queue.items) {
+        if (item.status === 'queued') {
+          item.status = 'not-started';
+          item.message = 'Não iniciado devido a encerramento antecipado da fila.';
+          item.finishedAt = Date.now();
         }
-      } else {
-        const uacDenied = isUacDeniedOrCanceledError(res.exitCode, `${res.stderr} ${res.stdout}`);
-        item.status = 'failed';
-        const snippet = `${res.stderr || res.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
-        item.message = uacDenied
-          ? `Atualização cancelada ou elevação (UAC) recusada (código ${res.exitCode}).`
-          : snippet
-            ? `Falha na atualização (código ${res.exitCode}): ${snippet.slice(0, 220)}`
-            : `Falha na atualização (código ${res.exitCode}).`;
       }
-
-      item.finishedAt = Date.now();
-      this.recordHistory(item);
+      this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
       this.emitChange();
     }
-
-    this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
-    this.emitChange();
   }
 
   private recordHistory(item: AppUpgradeQueueItemState): void {

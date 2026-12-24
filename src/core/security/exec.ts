@@ -33,7 +33,7 @@ export type AllowedBinary =
   | 'explorer'
   | 'icacls';
 
-export type LongAllowedBinary = 'dism' | 'sfc' | 'chkdsk';
+export type LongAllowedBinary = 'dism' | 'sfc' | 'chkdsk' | 'pnputil';
 
 export type ExecTerminationReason =
   | 'completed'
@@ -67,7 +67,7 @@ const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   icacls: ['System32', 'icacls.exe']
 };
 
-const LONG_ALLOWED_SET = new Set<string>(['dism', 'sfc', 'chkdsk']);
+const LONG_ALLOWED_SET = new Set<string>(['dism', 'sfc', 'chkdsk', 'pnputil']);
 
 export function resolveBinary(id: AllowedBinary): string {
   const parts = RELATIVE_PATHS[id];
@@ -246,7 +246,15 @@ export function runBinary(id: AllowedBinary, args: readonly string[], opts: Exec
     return Promise.reject(new ExecError('BINARY_MISSING', `Binário não encontrado: ${file}`));
   }
   const safeArgs = validateArgs(args);
-  const timeout = Math.min(Math.max(opts.timeoutMs ?? 15000, 500), 120000);
+  if (opts.timeoutMs !== undefined && opts.timeoutMs > 120000) {
+    return Promise.reject(
+      new ExecError(
+        'TIMEOUT_EXCEEDS_MAX',
+        `timeoutMs (${opts.timeoutMs} ms) excede o limite de 120000 ms de runBinary; utilize runLongBinary para comandos longos.`
+      )
+    );
+  }
+  const timeout = Math.max(opts.timeoutMs ?? 15000, 500);
   const maxBuffer = Math.min(opts.maxBufferBytes ?? 8 * 1024 * 1024, 64 * 1024 * 1024);
   const execFn = opts.execFileFn ?? execFile;
 

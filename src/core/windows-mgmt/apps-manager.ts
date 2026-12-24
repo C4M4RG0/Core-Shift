@@ -1,6 +1,6 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
-import { runBinary } from '@core/security/exec';
+import { runBinary, runLongBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -84,7 +84,7 @@ export class AppsManager {
         { timeoutMs: 30000, encoding: 'utf8' }
       ),
     private readonly dismExecutor: DismExecutor = (args) =>
-      runBinary('dism', args, { timeoutMs: 120000, encoding: 'oem' }),
+      runLongBinary('dism', args, { encoding: 'oem', expectedDurationMs: 120_000 }),
     private readonly debloatSnapshots?: DebloatSnapshotService
   ) {
     this.iconResolver = new AppIconResolver(extractFileIconPng);

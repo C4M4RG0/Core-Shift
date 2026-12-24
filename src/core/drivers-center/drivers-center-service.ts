@@ -18,7 +18,8 @@ import {
   verifySha256BeforeExecution
 } from '@core/security/verified-staging';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
-import { runBinary } from '@core/security/exec';
+import { runBinary, runLongBinary } from '@core/security/exec';
+import { downloadOfficialFileSafe } from '@core/security/safe-download';
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
@@ -128,59 +129,20 @@ export interface DriversCenterAdapters {
   openExternalUrl(url: string): Promise<void>;
 }
 
-function downloadWithValidatedRedirects(
+async function downloadWithValidatedRedirects(
   url: string,
   destPath: string,
   maxRedirects: number,
   onProgress?: (pct: number | null) => void
 ): Promise<void> {
-  if (!isOfficialDriverDownloadUrl(url)) {
-    return Promise.reject(new Error(`DOWNLOAD_HOST_BLOCKED: URL fora da allowlist oficial (${url}).`));
-  }
-
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { timeout: 30000 }, (res) => {
-      const status = res.statusCode ?? 0;
-      if (status >= 300 && status < 400 && res.headers.location) {
-        res.resume();
-        if (maxRedirects <= 0) {
-          reject(new Error('Número máximo de redirecionamentos excedido.'));
-          return;
-        }
-        const nextUrl = new URL(res.headers.location, url).toString();
-        if (!isOfficialDriverDownloadUrl(nextUrl)) {
-          reject(new Error(`REDIRECT_HOST_BLOCKED: Redirecionamento bloqueado (${nextUrl}).`));
-          return;
-        }
-        void downloadWithValidatedRedirects(nextUrl, destPath, maxRedirects - 1, onProgress).then(resolve, reject);
-        return;
+  await downloadOfficialFileSafe(url, destPath, {
+    maxRedirects,
+    onProgress: (pct) => onProgress?.(pct),
+    validateUrl: (u) => {
+      if (!isOfficialDriverDownloadUrl(u)) {
+        throw new Error(`DOWNLOAD_HOST_BLOCKED: URL fora da allowlist oficial (${u}).`);
       }
-
-      if (status !== 200) {
-        res.resume();
-        reject(new Error(`Servidor oficial retornou HTTP ${status}.`));
-        return;
-      }
-
-      const totalBytes = Number(res.headers['content-length'] ?? 0);
-      let received = 0;
-      const out = fs.createWriteStream(destPath);
-      res.on('data', (chunk: Buffer) => {
-        received += chunk.length;
-        if (totalBytes > 0) {
-          onProgress?.(Math.min(100, Math.round((received / totalBytes) * 100)));
-        }
-      });
-      res.pipe(out);
-      out.on('finish', () => out.close(() => resolve()));
-      out.on('error', (err) => {
-        out.close();
-        reject(err);
-      });
-    });
-
-    req.on('error', reject);
-    req.on('timeout', () => req.destroy(new Error('Tempo limite excedido no download oficial.')));
+    }
   });
 }
 
@@ -229,8 +191,11 @@ export function createDefaultDriversCenterAdapters(
     },
 
     async installInfDriver(infPath) {
-      // Usa PnPUtil documentado sem /force — deixa o Windows decidir pela classificação de compatibilidade
-      const res = await runBinary('pnputil', ['/add-driver', infPath, '/install'], { timeoutMs: 120000, encoding: 'oem' });
+      // Usa PnPUtil documentado sem /force via runLongBinary (sem encerramento forçado em 2 min)
+      const res = await runLongBinary('pnputil', ['/add-driver', infPath, '/install'], {
+        encoding: 'oem',
+        expectedDurationMs: 120_000
+      });
       // Códigos oficiais do PnPUtil (independentes do idioma):
       // 3010 = ERROR_SUCCESS_REBOOT_REQUIRED; 259 = ERROR_NO_MORE_ITEMS (driver já instalado / melhor correspondência)
       const rebootRequired = res.exitCode === 3010;
@@ -663,16 +628,33 @@ export class DriversCenterService {
     pairs: Array<{ dev: ResolvedDriverDevice; offer: DriverOffer }>,
     createRestorePoint: boolean
   ): Promise<void> {
-    if (createRestorePoint) {
-      const rp = await this.adapters.createRestorePoint();
-      this.queue = { ...this.queue, restorePointMessage: rp.message };
-      this.emitChange();
-    }
-
-    const stagingDir = await createRestrictedStagingDir('coreshift-drv');
+    let stagingDir: string | null = null;
     const runId = this.queue.runId ?? `drv-${Date.now()}`;
 
     try {
+      if (createRestorePoint) {
+        try {
+          const rp = await this.adapters.createRestorePoint();
+          this.queue = { ...this.queue, restorePointMessage: rp.message };
+          this.emitChange();
+        } catch (rpErr) {
+          const msg = `Falha ao criar ponto de restauração antes de instalar drivers: ${
+            rpErr instanceof Error ? rpErr.message : String(rpErr)
+          }. Instalação pausada por segurança.`;
+          this.queue = { ...this.queue, restorePointMessage: msg };
+          for (const item of this.queue.items) {
+            if (item.status === 'queued') {
+              item.status = 'not-started';
+              item.message = msg;
+              item.finishedAt = Date.now();
+            }
+          }
+          this.emitChange();
+          return;
+        }
+      }
+
+      stagingDir = await createRestrictedStagingDir('coreshift-drv');
       for (let idx = 0; idx < pairs.length; idx++) {
         const { dev, offer } = pairs[idx]!;
         const item = this.queue.items[idx]!;
@@ -918,7 +900,14 @@ export class DriversCenterService {
         this.emitChange();
       }
     } finally {
-      cleanupStagingDir(stagingDir);
+      if (stagingDir) cleanupStagingDir(stagingDir);
+      for (const item of this.queue.items) {
+        if (item.status === 'queued') {
+          item.status = 'not-started';
+          item.message = 'Não iniciado devido a encerramento antecipado da fila.';
+          item.finishedAt = Date.now();
+        }
+      }
       this.queue = { ...this.queue, running: false, finishedAt: Date.now() };
       this.emitChange();
     }

@@ -2,7 +2,8 @@ import { access, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
-import { runBinary, type AllowedBinary, type ExecResult } from '@core/security/exec';
+import { runBinary, runLongBinary, type AllowedBinary, type ExecResult } from '@core/security/exec';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   WindowsOfficialActionId,
@@ -18,8 +19,12 @@ export type OfficialCommandRunner = (
   timeoutMs?: number
 ) => Promise<ExecResult>;
 
-const defaultRunner: OfficialCommandRunner = (binary, args, timeoutMs = 180000) =>
-  runBinary(binary, args, { timeoutMs, encoding: binary === 'powershell' ? 'utf8' : 'oem' });
+const defaultRunner: OfficialCommandRunner = (binary, args, timeoutMs = 120000) => {
+  if (binary === 'dism') {
+    return runLongBinary('dism', args, { encoding: 'oem', expectedDurationMs: 120_000 });
+  }
+  return runBinary(binary, args, { timeoutMs: Math.min(timeoutMs, 120000), encoding: binary === 'powershell' ? 'utf8' : 'oem' });
+};
 
 /**
  * Mecanismos oficiais do Windows para resíduos de componentes, rollback e Lixeira (Rodada 4.1).
@@ -89,7 +94,11 @@ export class WindowsOfficialCleanupService {
 
     let res: ExecResult;
     if (actionId === 'dism-component-cleanup') {
-      res = await this.runner('dism', ['/Online', '/Cleanup-Image', '/StartComponentCleanup'], 300000);
+      res = await globalWindowsOpLock.withLock(
+        'deep-clean-dism',
+        'Limpeza de componentes do Windows (DISM /StartComponentCleanup)',
+        () => this.runner('dism', ['/Online', '/Cleanup-Image', '/StartComponentCleanup'])
+      );
     } else if (actionId === 'recycle-bin-empty') {
       res = await this.runner(
         'powershell',

@@ -189,7 +189,11 @@ describe('v2.1.2 Etapa 4 — Seleção padrão, validação de TEMP e histórico
     const exec2: MaintenanceExecutor = {
       async runCommand() {
         sfcCalls += 1;
-        return { exitCode: 0, stdout: 'OK', stderr: '' };
+        return {
+          exitCode: 0,
+          stdout: 'A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade.',
+          stderr: ''
+        };
       },
       async createRestorePoint() {
         return { status: 'created', message: 'OK' };

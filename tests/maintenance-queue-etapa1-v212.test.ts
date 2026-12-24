@@ -147,7 +147,14 @@ describe('v2.1.2 Etapa 1 — Fila de manutenção: SFC pós-DISM e reserva sínc
     const executor: MaintenanceExecutor = {
       async runCommand(binary, args) {
         calls.push(`${binary} ${args.join(' ')}`);
-        return { exitCode: 0, stdout: 'Operação concluída com êxito.', stderr: '' };
+        return {
+          exitCode: 0,
+          stdout:
+            binary === 'sfc'
+              ? 'A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade.'
+              : 'Operação concluída com êxito.',
+          stderr: ''
+        };
       },
       async createRestorePoint() {
         return { status: 'created', message: 'OK' };
@@ -198,7 +205,11 @@ describe('v2.1.2 Etapa 1 — Fila de manutenção: SFC pós-DISM e reserva sínc
     const executor: MaintenanceExecutor = {
       async runCommand(binary, args) {
         commands.push(`${binary} ${args.join(' ')}`);
-        return { exitCode: 0, stdout: 'OK', stderr: '' };
+        return {
+          exitCode: 0,
+          stdout: 'A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade.',
+          stderr: ''
+        };
       },
       async createRestorePoint() {
         restorePointCalls += 1;
@@ -252,7 +263,11 @@ describe('v2.1.2 Etapa 1 — Fila de manutenção: SFC pós-DISM e reserva sínc
     const executor: MaintenanceExecutor = {
       async runCommand(binary, args) {
         commands.push(`${binary} ${args.join(' ')}`);
-        return { exitCode: 0, stdout: 'OK', stderr: '' };
+        return {
+          exitCode: 0,
+          stdout: 'A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade.',
+          stderr: ''
+        };
       },
       async createRestorePoint() {
         attempt += 1;

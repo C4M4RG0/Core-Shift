@@ -223,118 +223,134 @@ export class EssentialsInstallerService {
   private async processQueue(): Promise<void> {
     let wingetBroken = false;
 
-    for (let i = 0; i < this.queue.items.length; i++) {
-      const item = this.queue.items[i]!;
+    try {
+      for (let i = 0; i < this.queue.items.length; i++) {
+        const item = this.queue.items[i]!;
 
-      // Se o usuário pediu para parar após o atual (ou WinGet ficou inoperante), marca restantes como não iniciados
-      if (this.queue.stopAfterCurrent || wingetBroken) {
-        item.status = 'not-started';
-        item.message = wingetBroken
-          ? 'Não iniciado porque o WinGet deixou de responder durante a fila.'
-          : 'Não iniciado (fila interrompida a pedido do usuário).';
-        item.finishedAt = Date.now();
-        this.emitChange();
-        continue;
-      }
-
-      item.startedAt = Date.now();
-      item.status = 'installing';
-      item.progressPct = null;
-      item.message = 'Verificando se já está instalado...';
-      this.emitChange();
-
-      // 1. Reconfere instalação antes de iniciar o pacote
-      const preCheck = await this.verifyPackageInstalled(item.id, item.wingetId, false);
-      if (preCheck.state === 'installed') {
-        item.status = 'already-installed';
-        item.progressPct = null;
-        item.exitCode = 0;
-        item.message = preCheck.version
-          ? `Já instalado (versão ${preCheck.version}).`
-          : 'Já instalado neste computador.';
-        item.finishedAt = Date.now();
-        this.recordHistory(item, 'skipped');
-        this.emitChange();
-        continue;
-      }
-
-      item.message = `Instalando via WinGet (${item.wingetId})...`;
-      this.emitChange();
-
-      // 2. Executa instalação oficial via WinGet
-      const res = await this.adapter.installPackage(item.wingetId, item.source, (pct) => {
-        if (pct !== null && item.status === 'installing') {
-          item.progressPct = pct;
+        // Se o usuário pediu para parar após o atual (ou WinGet ficou inoperante), marca restantes como não iniciados
+        if (this.queue.stopAfterCurrent || wingetBroken) {
+          item.status = 'not-started';
+          item.message = wingetBroken
+            ? 'Não iniciado porque o WinGet deixou de responder durante a fila.'
+            : 'Não iniciado (fila interrompida a pedido do usuário).';
+          item.finishedAt = Date.now();
           this.emitChange();
+          continue;
         }
-      });
 
-      item.exitCode = res.exitCode;
-
-      // Detecta se a própria ferramenta WinGet ficou indisponível (erro de spawn -1 / ENOENT)
-      if (res.exitCode === -1 && /ENOENT|WinGet/i.test(res.stderr)) {
-        wingetBroken = true;
-        item.status = 'failed';
+        item.startedAt = Date.now();
+        item.status = 'installing';
         item.progressPct = null;
-        item.message = res.stderr.trim() || 'WinGet indisponível durante a instalação.';
+        item.message = 'Verificando se já está instalado...';
+        this.emitChange();
+
+        try {
+          // 1. Reconfere instalação antes de iniciar o pacote
+          const preCheck = await this.verifyPackageInstalled(item.id, item.wingetId, false);
+          if (preCheck.state === 'installed') {
+            item.status = 'already-installed';
+            item.progressPct = null;
+            item.exitCode = 0;
+            item.message = preCheck.version
+              ? `Já instalado (versão ${preCheck.version}).`
+              : 'Já instalado neste computador.';
+            item.finishedAt = Date.now();
+            this.recordHistory(item, 'skipped');
+            this.emitChange();
+            continue;
+          }
+
+          item.message = `Instalando via WinGet (${item.wingetId})...`;
+          this.emitChange();
+
+          // 2. Executa instalação oficial via WinGet
+          const res = await this.adapter.installPackage(item.wingetId, item.source, (pct) => {
+            if (pct !== null && item.status === 'installing') {
+              item.progressPct = pct;
+              this.emitChange();
+            }
+          });
+
+          item.exitCode = res.exitCode;
+
+          // Detecta se a própria ferramenta WinGet ficou indisponível (erro de spawn -1 / ENOENT)
+          if (res.exitCode === -1 && /ENOENT|WinGet/i.test(res.stderr)) {
+            wingetBroken = true;
+            item.status = 'failed';
+            item.progressPct = null;
+            item.message = res.stderr.trim() || 'WinGet indisponível durante a instalação.';
+            item.finishedAt = Date.now();
+            this.recordHistory(item, 'failed');
+            this.emitChange();
+            continue;
+          }
+
+          // 2.5. Aguarda instaladores em 2 etapas (ex.: Adobe Reader MSI) para evitar conflito com o próximo item
+          const def = ESSENTIAL_CATALOG_BY_ID[item.id];
+          const postDelay = Math.round((def?.postInstallDelayMs ?? 0) * this.delayScale);
+          if (res.exitCode === 0 && postDelay > 0) {
+            item.message = `Aguardando conclusão do instalador em segundo plano (${Math.ceil(postDelay / 1000)}s)...`;
+            this.emitChange();
+            await new Promise((r) => setTimeout(r, postDelay));
+          }
+
+          // 3. Verificação posterior obrigatória do pacote (com fallback local + retry curto pós-instalação)
+          item.message = 'Confirmando instalação pelo WinGet e inventário do Windows...';
+          this.emitChange();
+          const postCheck = await this.verifyPackageInstalled(item.id, item.wingetId, res.exitCode === 0);
+
+          if (res.exitCode === 0 && postCheck.state === 'installed') {
+            item.status = 'installed';
+            item.progressPct = null;
+            item.message = postCheck.version
+              ? `Instalado e confirmado (versão ${postCheck.version}).`
+              : 'Instalado e confirmado pelo WinGet.';
+            this.recordHistory(item, 'success');
+          } else if (res.exitCode === 0 && postCheck.state !== 'installed') {
+            item.status = 'inconclusive';
+            item.progressPct = null;
+            item.message =
+              'O WinGet retornou código 0, mas a verificação posterior não confirmou o pacote instalado. Verifique o aplicativo manualmente.';
+            this.recordHistory(item, 'partial');
+          } else if (res.exitCode !== 0 && postCheck.state === 'installed') {
+            item.status = 'inconclusive';
+            item.progressPct = null;
+            item.message = `O instalador retornou código ${res.exitCode}, mas o pacote foi detectado após a execução.`;
+            this.recordHistory(item, 'partial');
+          } else {
+            item.status = 'failed';
+            item.progressPct = null;
+            const reason = (res.stderr || res.stdout || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
+            item.message = reason
+              ? `Falha na instalação (código ${res.exitCode}): ${reason.slice(0, 220)}`
+              : `Falha na instalação (código ${res.exitCode}).`;
+            this.recordHistory(item, 'failed');
+          }
+        } catch (err) {
+          item.status = 'failed';
+          item.progressPct = null;
+          item.message = `Erro inesperado na instalação: ${err instanceof Error ? err.message : String(err)}`;
+          this.recordHistory(item, 'failed');
+        }
+
         item.finishedAt = Date.now();
-        this.recordHistory(item, 'failed');
         this.emitChange();
-        continue;
       }
-
-      // 2.5. Aguarda instaladores em 2 etapas (ex.: Adobe Reader MSI) para evitar conflito com o próximo item
-      const def = ESSENTIAL_CATALOG_BY_ID[item.id];
-      const postDelay = Math.round((def?.postInstallDelayMs ?? 0) * this.delayScale);
-      if (res.exitCode === 0 && postDelay > 0) {
-        item.message = `Aguardando conclusão do instalador em segundo plano (${Math.ceil(postDelay / 1000)}s)...`;
-        this.emitChange();
-        await new Promise((r) => setTimeout(r, postDelay));
+    } finally {
+      for (const item of this.queue.items) {
+        if (item.status === 'queued') {
+          item.status = 'not-started';
+          item.message = 'Não iniciado devido a encerramento antecipado da fila.';
+          item.finishedAt = Date.now();
+        }
       }
-
-      // 3. Verificação posterior obrigatória do pacote (com fallback local + retry curto pós-instalação)
-      item.message = 'Confirmando instalação pelo WinGet e inventário do Windows...';
-      this.emitChange();
-      const postCheck = await this.verifyPackageInstalled(item.id, item.wingetId, res.exitCode === 0);
-
-      if (res.exitCode === 0 && postCheck.state === 'installed') {
-        item.status = 'installed';
-        item.progressPct = null;
-        item.message = postCheck.version
-          ? `Instalado e confirmado (versão ${postCheck.version}).`
-          : 'Instalado e confirmado pelo WinGet.';
-        this.recordHistory(item, 'success');
-      } else if (res.exitCode === 0 && postCheck.state !== 'installed') {
-        item.status = 'inconclusive';
-        item.progressPct = null;
-        item.message =
-          'O WinGet retornou código 0, mas a verificação posterior não confirmou o pacote instalado. Verifique o aplicativo manualmente.';
-        this.recordHistory(item, 'partial');
-      } else if (res.exitCode !== 0 && postCheck.state === 'installed') {
-        item.status = 'inconclusive';
-        item.progressPct = null;
-        item.message = `O instalador retornou código ${res.exitCode}, mas o pacote foi detectado após a execução.`;
-        this.recordHistory(item, 'partial');
-      } else {
-        item.status = 'failed';
-        item.progressPct = null;
-        const reason = (res.stderr || res.stdout || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
-        item.message = reason
-          ? `Falha na instalação (código ${res.exitCode}): ${reason.slice(0, 220)}`
-          : `Falha na instalação (código ${res.exitCode}).`;
-        this.recordHistory(item, 'failed');
-      }
-
-      item.finishedAt = Date.now();
+      this.queue = {
+        ...this.queue,
+        running: false,
+        finishedAt: Date.now()
+      };
       this.emitChange();
     }
-
-    this.queue = {
-      ...this.queue,
-      running: false,
-      finishedAt: Date.now()
-    };
-    this.emitChange();
   }
 
   private async verifyPackageInstalled(

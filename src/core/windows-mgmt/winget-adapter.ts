@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { runScriptJson } from '@core/security/powershell';
+import { isWinGetNoApplicationsFound } from '@core/security/windows-exit-codes';
 import type { EssentialPackageSource } from '@shared/types/essentials';
 
 export interface WinGetAvailability {
@@ -339,7 +340,7 @@ export function parseWinGetListOutput(
 
   if (
     /nenhum pacote instalado|no installed package found|no package found/i.test(combined) ||
-    exitCode === -1978335212
+    isWinGetNoApplicationsFound(exitCode)
   ) {
     return { state: 'not-installed', version: null };
   }
@@ -463,7 +464,8 @@ export class SystemWinGetAdapter implements WinGetAdapter {
 
     return new Promise((resolve) => {
       const child = spawn(exe, args, {
-        windowsHide: false
+        windowsHide: false,
+        stdio: ['ignore', 'pipe', 'pipe']
       });
 
       let stdout = '';

@@ -1,6 +1,6 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
-import { runBinary } from '@core/security/exec';
+import { runBinary, runLongBinary } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   DebloatCompareItemStatus,
@@ -153,7 +153,7 @@ export class DebloatRestoreService {
     private readonly presenceChecker: DebloatPresenceChecker,
     private readonly logger?: AppLogger,
     private readonly dismExecutor: DismExecutor = (args) =>
-      runBinary('dism', args, { timeoutMs: 180000, encoding: 'oem' }),
+      runLongBinary('dism', args, { encoding: 'oem', expectedDurationMs: 120_000 }),
     private readonly appxRegistrar: AppxManifestRegistrar = (manifestPath) =>
       runBinary(
         'powershell',

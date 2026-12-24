@@ -144,8 +144,16 @@ describe('v2.1.2 Etapa 2 — Execução longa sem SIGKILL em 2 min, motivos sepa
       return fake.child;
     }) as unknown as typeof import('node:child_process').execFile;
 
+    // Prazo acima de 120s é recusado explicitamente (nunca reduzido em silêncio)
+    await expect(
+      runBinary('ipconfig', ['/flushdns'], {
+        timeoutMs: 999_999,
+        execFileFn: fakeExecFile
+      })
+    ).rejects.toSatisfy((err: unknown) => err instanceof ExecError && err.code === 'TIMEOUT_EXCEEDS_MAX');
+
     const p = runBinary('ipconfig', ['/flushdns'], {
-      timeoutMs: 999_999, // deve ser limitado ao teto de 120s
+      timeoutMs: 120_000,
       execFileFn: fakeExecFile
     });
     const assertion = expect(p).rejects.toSatisfy((err: unknown) => {

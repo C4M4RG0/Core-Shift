@@ -4,6 +4,7 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { downloadOfficialFileSafe } from '@core/security/safe-download';
 import type { HardwareCollector } from '@core/hardware/collector';
 import {
   formatSignatureAuditNote,
@@ -119,62 +120,20 @@ export function createDefaultGpuAdapters(
   };
 }
 
-function downloadWithValidatedRedirects(
+async function downloadWithValidatedRedirects(
   url: string,
   destPath: string,
   maxRedirects: number,
   onProgress?: (pct: number | null) => void
 ): Promise<void> {
-  if (!isOfficialGpuDownloadUrl(url)) {
-    return Promise.reject(new Error(`DOWNLOAD_HOST_BLOCKED: URL fora da allowlist oficial (${url}).`));
-  }
-
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { timeout: 30000 }, (res) => {
-      const status = res.statusCode ?? 0;
-      if (status >= 300 && status < 400 && res.headers.location) {
-        res.resume();
-        if (maxRedirects <= 0) {
-          reject(new Error('Número máximo de redirecionamentos excedido.'));
-          return;
-        }
-        const nextUrl = new URL(res.headers.location, url).toString();
-        if (!isOfficialGpuDownloadUrl(nextUrl)) {
-          reject(new Error(`REDIRECT_HOST_BLOCKED: Redirecionamento para domínio não autorizado (${nextUrl}).`));
-          return;
-        }
-        void downloadWithValidatedRedirects(nextUrl, destPath, maxRedirects - 1, onProgress).then(resolve, reject);
-        return;
+  await downloadOfficialFileSafe(url, destPath, {
+    maxRedirects,
+    onProgress: (pct) => onProgress?.(pct),
+    validateUrl: (u) => {
+      if (!isOfficialGpuDownloadUrl(u)) {
+        throw new Error(`DOWNLOAD_HOST_BLOCKED: URL fora da allowlist oficial (${u}).`);
       }
-
-      if (status !== 200) {
-        res.resume();
-        reject(new Error(`Servidor oficial retornou HTTP ${status}.`));
-        return;
-      }
-
-      const totalBytes = Number(res.headers['content-length'] ?? 0);
-      let received = 0;
-      const out = fs.createWriteStream(destPath);
-      res.on('data', (chunk: Buffer) => {
-        received += chunk.length;
-        if (totalBytes > 0) {
-          onProgress?.(Math.min(100, Math.round((received / totalBytes) * 100)));
-        }
-      });
-      res.pipe(out);
-      out.on('finish', () => {
-        out.close(() => resolve());
-      });
-      out.on('error', (err) => {
-        out.close();
-        reject(err);
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => {
-      req.destroy(new Error('Tempo limite excedido ao baixar o instalador oficial.'));
-    });
+    }
   });
 }
 

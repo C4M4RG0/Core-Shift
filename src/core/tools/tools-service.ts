@@ -1,6 +1,6 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
-import { runBinary, spawnDetachedBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
+import { runBinary, runLongBinary, spawnDetachedBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   IntegrityCheckKind,
@@ -49,7 +49,10 @@ export class ToolsService {
       args = ['/Online', '/Cleanup-Image', '/ScanHealth'];
     }
 
-    const res = await this.runner(binary, args, { timeoutMs: 120000, encoding: 'oem' });
+    const res =
+      this.runner === runBinary
+        ? await runLongBinary(binary, args, { encoding: 'oem', expectedDurationMs: 120_000 })
+        : await this.runner(binary, args, { timeoutMs: 120000, encoding: 'oem' });
     const durationMs = Date.now() - started;
     const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
     const requiresAdmin = isElevationRequiredError(res.exitCode, output);
