@@ -21,10 +21,11 @@ export class NetworkService {
   constructor(
     private readonly logger?: AppLogger,
     private readonly fetcher: () => Promise<RawNetworkPayload> = () =>
-      runScriptJson<RawNetworkPayload>('network-info', {}, 15000)
+      runScriptJson<RawNetworkPayload>('network-info', {}, 25000)
   ) {}
 
   async getInfo(): Promise<NetworkInfoReport> {
+    let failReason: string | null = null;
     try {
       const raw = await this.fetcher();
       const adapters = Array.isArray(raw.adapters) ? raw.adapters : [];
@@ -32,17 +33,25 @@ export class NetworkService {
         return {
           collectedAt: Date.now(),
           hostname: raw.hostname || os.hostname(),
-          adapters
+          adapters,
+          isPartial: false,
+          partialReason: null
         };
       }
-    } catch {
-      // Fallback para os.networkInterfaces() abaixo
+      failReason = 'A consulta detalhada não retornou adaptadores; exibindo dados parciais (sem gateway e DNS).';
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger?.warn('network', `Coleta detalhada de rede falhou; usando dados parciais: ${msg}`);
+      failReason =
+        'A coleta detalhada de rede excedeu o tempo limite ou falhou; exibindo dados parciais (sem gateway e DNS).';
     }
 
     return {
       collectedAt: Date.now(),
       hostname: os.hostname(),
-      adapters: buildFallbackAdapters()
+      adapters: buildFallbackAdapters(),
+      isPartial: true,
+      partialReason: failReason
     };
   }
 

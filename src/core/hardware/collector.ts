@@ -1,8 +1,14 @@
+import { statfs } from 'node:fs/promises';
 import os from 'node:os';
 import { runBinary } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
 import type { CpuDetails, DisplayInfo, MemoryDetails, SystemInfo } from '@shared/types/system';
+
+export interface HardwareCollectorAdapters {
+  scriptRunner?: <T>(id: 'hardware-info', params?: Record<string, string | number | boolean>, timeoutMs?: number) => Promise<T>;
+  statfsFn?: (path: string) => Promise<{ bavail: number | bigint; bsize: number | bigint }>;
+}
 
 interface RawHardwarePayload {
   os: SystemInfo['os'];
@@ -21,12 +27,63 @@ export type DisplayProvider = () => DisplayInfo[];
 export class HardwareCollector {
   private cache: SystemInfo | null = null;
   private cachedPowerPlan: { guid: string | null; name: string | null } | null = null;
+  private cachedFreeSpace: { at: number; map: Record<string, number> } | null = null;
   private inflight: Promise<SystemInfo> | null = null;
+  private readonly scriptRunner: NonNullable<HardwareCollectorAdapters['scriptRunner']>;
+  private readonly statfsFn: NonNullable<HardwareCollectorAdapters['statfsFn']>;
 
   constructor(
     private readonly getDisplays: DisplayProvider,
-    private readonly logger?: AppLogger
-  ) {}
+    private readonly logger?: AppLogger,
+    adapters?: HardwareCollectorAdapters
+  ) {
+    this.scriptRunner = adapters?.scriptRunner ?? runScriptJson;
+    this.statfsFn = adapters?.statfsFn ?? ((p) => statfs(p));
+  }
+
+  invalidatePowerPlanCache(): void {
+    this.cachedPowerPlan = null;
+  }
+
+  /**
+   * Consulta leve e independente do espaço livre (GB) por unidade usando `fs.statfs`,
+   * com validade curta (padrão 15 s) para que alertas e telas nunca fiquem presos ao cache inicial.
+   */
+  async getVolumesFreeSpace(maxAgeMs = 15_000): Promise<Record<string, number>> {
+    const now = Date.now();
+    if (this.cachedFreeSpace && maxAgeMs > 0 && now - this.cachedFreeSpace.at < maxAgeMs) {
+      return { ...this.cachedFreeSpace.map };
+    }
+
+    const letters = new Set<string>();
+    if (this.cache?.volumes) {
+      for (const v of this.cache.volumes) {
+        if (/^[A-Za-z]:$/.test(v.letter)) letters.add(v.letter.toUpperCase());
+      }
+    }
+    const sysDrive = (process.env.SystemDrive || 'C:').trim().toUpperCase();
+    if (/^[A-Z]:$/.test(sysDrive)) letters.add(sysDrive);
+
+    const map: Record<string, number> = {};
+    for (const letter of letters) {
+      try {
+        const info = await this.statfsFn(`${letter}\\`);
+        const freeBytes = Number(info.bavail) * Number(info.bsize);
+        if (Number.isFinite(freeBytes) && freeBytes >= 0) {
+          map[letter] = Math.round((freeBytes / 1024 ** 3) * 10) / 10;
+          if (this.cache) {
+            const vol = this.cache.volumes.find((v) => v.letter.toUpperCase() === letter);
+            if (vol) vol.freeBytes = freeBytes;
+          }
+        }
+      } catch {
+        // unidade indisponível
+      }
+    }
+
+    this.cachedFreeSpace = { at: now, map };
+    return { ...map };
+  }
 
   async getSystemInfo(forceRefresh = false): Promise<SystemInfo> {
     if (!forceRefresh && this.cache) {
@@ -51,7 +108,7 @@ export class HardwareCollector {
   private async collect(): Promise<SystemInfo> {
     const start = Date.now();
     try {
-      const raw = await runScriptJson<RawHardwarePayload>('hardware-info', {}, 25000);
+      const raw = await this.scriptRunner<RawHardwarePayload>('hardware-info', {}, 25000);
       const nodeCpus = os.cpus();
       const info: SystemInfo = {
         os: {
@@ -150,7 +207,7 @@ export class HardwareCollector {
         collectionMs: Date.now() - start,
         warnings: [`Coleta detalhada indisponível: ${msg}`]
       };
-      this.cache = fallback;
+      // Nunca guarda fallback de emergência em cache para permitir recuperação na próxima chamada
       return fallback;
     }
   }

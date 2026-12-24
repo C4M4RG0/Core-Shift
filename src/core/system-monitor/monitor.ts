@@ -48,6 +48,9 @@ const EMPTY_PERF: PerfPayload = {
 export class SystemMonitor extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
   private sampler: ChildProcess | null = null;
+  private restartTimer: NodeJS.Timeout | null = null;
+  private stableTimer: NodeJS.Timeout | null = null;
+  private readonly intentionalStops = new WeakSet<ChildProcess>();
   private prevCpus: CpuTimesSnapshot[] = [];
   private latestPerf: PerfPayload = { ...EMPTY_PERF };
   private latestPerfAt = 0;
@@ -60,6 +63,7 @@ export class SystemMonitor extends EventEmitter {
   private backgroundAlertsEnabled = false;
   private visualSuspended = false;
   private onTiming?: (collector: string, durationMs: number, configuredIntervalMs: number) => void;
+  private readonly spawnSamplerFn: typeof spawnScript;
 
   constructor(
     options: {
@@ -67,6 +71,7 @@ export class SystemMonitor extends EventEmitter {
       maxHistory: number;
       enablePerfSampler?: boolean;
       onTiming?: (collector: string, durationMs: number, configuredIntervalMs: number) => void;
+      spawnSamplerFn?: typeof spawnScript;
     },
     private readonly logger?: AppLogger
   ) {
@@ -75,6 +80,7 @@ export class SystemMonitor extends EventEmitter {
     this.maxHistory = options.maxHistory;
     this.enablePerfSampler = options.enablePerfSampler ?? true;
     this.onTiming = options.onTiming;
+    this.spawnSamplerFn = options.spawnSamplerFn ?? spawnScript;
   }
 
   private readonly enablePerfSampler: boolean;
@@ -252,16 +258,25 @@ export class SystemMonitor extends EventEmitter {
   }
 
   private startSampler(): void {
-    if (this.visualSuspended) return;
+    if (this.visualSuspended || !this.running) return;
+    // Garante no máximo um amostrador ativo e cancela qualquer reinício pendente
+    this.stopSampler();
     try {
       const effective = this.getEffectiveIntervalMs() ?? this.intervalMs;
       const samplerInterval = Math.max(effective, 1000);
-      const child = spawnScript('perf-sampler', {
+      const child = this.spawnSamplerFn('perf-sampler', {
         IntervalMs: samplerInterval,
         OwnPid: process.pid
       });
       this.sampler = child;
       let buffer = '';
+
+      // Recupera as tentativas de reinício após 60 s de operação estável
+      this.stableTimer = setTimeout(() => {
+        if (this.sampler === child && this.running) {
+          this.restartCount = 0;
+        }
+      }, 60_000);
 
       child.stdout?.on('data', (chunk: Buffer) => {
         buffer += chunk.toString('utf8');
@@ -281,12 +296,25 @@ export class SystemMonitor extends EventEmitter {
       });
 
       child.on('exit', (code) => {
-        if (this.sampler === child) this.sampler = null;
-        if (this.running && this.restartCount < 3) {
+        const wasIntentional = this.intentionalStops.has(child);
+        const wasCurrent = this.sampler === child;
+        if (wasCurrent) {
+          this.sampler = null;
+          if (this.stableTimer) {
+            clearTimeout(this.stableTimer);
+            this.stableTimer = null;
+          }
+        }
+        // Só reinicia se o processo encerrado era o atual e não foi parado de propósito
+        if (wasCurrent && !wasIntentional && this.running && !this.visualSuspended && this.restartCount < 3) {
           this.restartCount += 1;
           this.logger?.warn('monitor', `Amostrador encerrou (código ${String(code)}); reiniciando`);
-          setTimeout(() => {
-            if (this.running) this.startSampler();
+          if (this.restartTimer) clearTimeout(this.restartTimer);
+          this.restartTimer = setTimeout(() => {
+            this.restartTimer = null;
+            if (this.running && !this.visualSuspended && !this.sampler) {
+              this.startSampler();
+            }
           }, 3000);
         }
       });
@@ -302,13 +330,23 @@ export class SystemMonitor extends EventEmitter {
   }
 
   private stopSampler(): void {
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    if (this.stableTimer) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
+    }
     if (!this.sampler) return;
+    const current = this.sampler;
+    this.intentionalStops.add(current);
+    this.sampler = null;
     try {
-      this.sampler.kill();
+      current.kill();
     } catch {
       // ignore
     }
-    this.sampler = null;
   }
 }
 

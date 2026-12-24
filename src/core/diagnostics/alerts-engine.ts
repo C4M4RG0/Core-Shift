@@ -319,20 +319,24 @@ export class AlertsService {
     const now = sample.t || Date.now();
 
     if (anyEnabled) {
-      // Atualiza volumes do cache no máximo a cada 60s
-      if (rules.some((r) => r.enabled && r.metric === 'disk_free_gb') && now - this.lastVolumesCheckAt > 60_000) {
+      // Atualiza espaço livre via consulta leve (validade curta de 15 s)
+      if (rules.some((r) => r.enabled && r.metric === 'disk_free_gb') && now - this.lastVolumesCheckAt > 15_000) {
         this.lastVolumesCheckAt = now;
         try {
-          const sys = await this.hardware.getSystemInfo(false);
-          const map: Record<string, number> = {};
-          for (const v of sys.volumes) {
-            if (v.freeBytes !== null && Number.isFinite(v.freeBytes)) {
-              map[v.letter.toUpperCase()] = Math.round((v.freeBytes / 1024 ** 3) * 10) / 10;
+          if (typeof this.hardware.getVolumesFreeSpace === 'function') {
+            this.cachedVolumesFreeGb = await this.hardware.getVolumesFreeSpace(15_000);
+          } else {
+            const sys = await this.hardware.getSystemInfo(false);
+            const map: Record<string, number> = {};
+            for (const v of sys.volumes) {
+              if (v.freeBytes !== null && Number.isFinite(v.freeBytes)) {
+                map[v.letter.toUpperCase()] = Math.round((v.freeBytes / 1024 ** 3) * 10) / 10;
+              }
             }
+            this.cachedVolumesFreeGb = map;
           }
-          this.cachedVolumesFreeGb = map;
         } catch {
-          // mantém cache anterior
+          // mantém leitura anterior
         }
       }
 
@@ -344,7 +348,14 @@ export class AlertsService {
         this.lastReliabilityCheckAt = now;
         try {
           const rep = await this.reliability.query({ days: 1, page: 1, pageSize: 10 });
-          this.cachedFailures24h = rep.totalEvents;
+          // Se as fontes falharam / ficaram indisponíveis sem eventos, marca sensor indisponível (nunca "0" resolvendo alerta)
+          const sources = Array.isArray(rep.sources) ? rep.sources : [];
+          const failedAllSources = sources.length > 0 && sources.every((s) => s.status !== 'ok');
+          const hasQueryFailure =
+            failedAllSources ||
+            (sources.some((s) => s.status === 'error' || s.status === 'unavailable' || s.status === 'access-denied') &&
+              rep.totalEvents === 0);
+          this.cachedFailures24h = hasQueryFailure ? null : rep.totalEvents;
         } catch {
           this.cachedFailures24h = null;
         }

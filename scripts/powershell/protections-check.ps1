@@ -158,9 +158,29 @@ try {
   })
 }
 
-# 4. Firewall do Windows
+# 4. Firewall do Windows (CIM direto sem carregar modulo pesado NetSecurity, com fallback via Registro)
 try {
-  $profiles = @(Get-NetFirewallProfile -ErrorAction Stop)
+  $profiles = @()
+  try {
+    $cimProfiles = @(Get-CimInstance -Namespace 'root/StandardCimv2' -ClassName 'MSFT_NetFirewallProfile' -Property Name,Enabled -OperationTimeoutSec 5 -ErrorAction Stop)
+    foreach ($p in $cimProfiles) {
+      $profiles += [PSCustomObject]@{ Name = [string]$p.Name; Enabled = ([int]$p.Enabled -eq 1 -or $p.Enabled -eq $true) }
+    }
+  } catch {
+    $regMap = @(
+      @{ Name = 'Domain'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\DomainProfile' },
+      @{ Name = 'Private'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\StandardProfile' },
+      @{ Name = 'Public'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile' }
+    )
+    foreach ($rm in $regMap) {
+      if (Test-Path $rm.Path) {
+        $ev = (Get-ItemProperty -Path $rm.Path -Name 'EnableFirewall' -ErrorAction SilentlyContinue).EnableFirewall
+        if ($null -ne $ev) {
+          $profiles += [PSCustomObject]@{ Name = $rm.Name; Enabled = ([int]$ev -eq 1) }
+        }
+      }
+    }
+  }
   if ($profiles.Count -eq 0) {
     $items.Add([PSCustomObject]@{
       id                 = 'firewall'
@@ -168,14 +188,14 @@ try {
       state              = 'unavailable'
       summary            = 'Nenhum perfil de firewall retornado.'
       details            = @()
-      source             = 'Get-NetFirewallProfile'
+      source             = 'MSFT_NetFirewallProfile (CIM)'
       windowsSettingsUri = 'windowsdefender://network'
     })
   } else {
     $allOn = $true
     $det = New-Object System.Collections.Generic.List[object]
     foreach ($p in $profiles) {
-      $isOn = ($p.Enabled -eq $true -or [string]$p.Enabled -eq 'True')
+      $isOn = [bool]$p.Enabled
       if (-not $isOn) { $allOn = $false }
       $det.Add([PSCustomObject]@{ label = "Perfil $($p.Name)"; value = if ($isOn) { 'Ativo' } else { 'Inativo' } })
     }
@@ -185,7 +205,7 @@ try {
       state              = if ($allOn) { 'enabled' } else { 'disabled' }
       summary            = if ($allOn) { 'Todos os perfis do Firewall do Windows estão ativos.' } else { 'Um ou mais perfis do Firewall do Windows estão inativos.' }
       details            = @($det.ToArray())
-      source             = 'Get-NetFirewallProfile'
+      source             = 'MSFT_NetFirewallProfile (CIM)'
       windowsSettingsUri = 'windowsdefender://network'
     })
   }

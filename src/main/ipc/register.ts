@@ -439,8 +439,16 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   // ==================== Gaming, Rede, Ferramentas, Benchmarks, WinGet e Drivers ====================
   handle(IPC_INVOKE.gamingStatus, schemas.emptyArgsSchema, () => deps.gaming.getStatus());
-  handle(IPC_INVOKE.gamingSetPowerPlan, schemas.gamingSetPowerPlanArgsSchema, ({ guid }) => deps.gaming.setPowerPlan(guid));
-  handle(IPC_INVOKE.gamingRestorePowerPlan, schemas.emptyArgsSchema, () => deps.gaming.restorePreviousPowerPlan());
+  handle(IPC_INVOKE.gamingSetPowerPlan, schemas.gamingSetPowerPlanArgsSchema, async ({ guid }) => {
+    const res = await deps.gaming.setPowerPlan(guid);
+    if (res.ok) deps.hardware.invalidatePowerPlanCache();
+    return res;
+  });
+  handle(IPC_INVOKE.gamingRestorePowerPlan, schemas.emptyArgsSchema, async () => {
+    const res = await deps.gaming.restorePreviousPowerPlan();
+    if (res.ok) deps.hardware.invalidatePowerPlanCache();
+    return res;
+  });
   handle(IPC_INVOKE.gamingSaveProfile, schemas.gamingSaveProfileArgsSchema, (i) => deps.gaming.saveGameProfile(i));
   handle(IPC_INVOKE.gamingDeleteProfile, schemas.gamingDeleteProfileArgsSchema, ({ gameId }) => ({
     deleted: deps.gaming.deleteGameProfile(gameId)

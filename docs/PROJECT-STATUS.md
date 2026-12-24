@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-24  
-> **Versão atual**: `3.0.0` (Etapas 1–4 concluídas sobre `v2.1.3` commit `e17103a`: quarentena fail-closed + validação de backups + rollback confiável; allowlist única de volumes + Winapp2 isolado + escala 100k + paginação/confirmações da Quarentena; `runLongBinary`, `downloadOfficialFileSafe`, filas com `try/finally` e tabela de códigos; ciclo de vida da janela + `ActiveOperationsRegistry` + IPC somente-escrita `clipboard:write-text` unificado)  
+> **Versão atual**: `3.0.0` (Etapas 1–5 concluídas sobre `v2.1.3` commit `e17103a`: quarentena fail-closed + validação de backups + rollback confiável; allowlist única de volumes + Winapp2 isolado + escala 100k + paginação/confirmações da Quarentena; `runLongBinary`, `downloadOfficialFileSafe`, filas com `try/finally` e tabela de códigos; ciclo de vida da janela + `ActiveOperationsRegistry` + IPC `clipboard:write-text`; monitor sem amostradores duplicados, espaço livre atualizado, recuperação pós-falha, confiabilidade `sensor-unavailable` e Rede/Proteções otimizados)  
 > **Schema SQLite**: versão `12` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`, `debloat_snapshots`, `duplicate_removals`, `maintenance_runs`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.

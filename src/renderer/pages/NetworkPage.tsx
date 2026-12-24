@@ -146,6 +146,16 @@ export function NetworkPage() {
 
       {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
       {notice && <Toast tone="safe" message={notice} onDismiss={() => setNotice(null)} />}
+      {report?.isPartial && (
+        <Toast
+          tone="moderate"
+          message="Leitura parcial de rede"
+          detail={
+            report.partialReason ??
+            'Algumas informações de adaptadores, DNS ou gateway não responderam a tempo. Clique em "Atualizar rede" para tentar novamente.'
+          }
+        />
+      )}
 
       <Panel padded={false} className="overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">

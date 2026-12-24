@@ -21,6 +21,8 @@ export interface NetworkInfoReport {
   collectedAt: number;
   hostname: string;
   adapters: NetworkAdapterInfo[];
+  isPartial?: boolean;
+  partialReason?: string | null;
 }
 
 export interface PingTestResult {
