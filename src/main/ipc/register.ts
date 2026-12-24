@@ -207,7 +207,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   // ==================== Gerenciamento do Windows, Deep Clean e Armazenamento ====================
   handle(IPC_INVOKE.processesList, schemas.emptyArgsSchema, () => deps.processes.list(250));
-  handle(IPC_INVOKE.processesTerminate, schemas.processTerminateArgsSchema, ({ pid, name }) => deps.processes.terminate(pid, name));
+  handle(IPC_INVOKE.processesTerminate, schemas.processTerminateArgsSchema, ({ pid, name, executablePath, startTimeIso }) =>
+    deps.processes.terminate(pid, name, { executablePath, startTimeIso })
+  );
   handle(IPC_INVOKE.servicesList, schemas.emptyArgsSchema, () => deps.services.list());
   handle(IPC_INVOKE.servicesControl, schemas.serviceControlArgsSchema, ({ name, action }) => deps.services.control(name, action));
   handle(IPC_INVOKE.startupList, schemas.emptyArgsSchema, () => deps.startup.list());
@@ -450,9 +452,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return res;
   });
   handle(IPC_INVOKE.gamingSaveProfile, schemas.gamingSaveProfileArgsSchema, (i) => deps.gaming.saveGameProfile(i));
-  handle(IPC_INVOKE.gamingDeleteProfile, schemas.gamingDeleteProfileArgsSchema, ({ gameId }) => ({
-    deleted: deps.gaming.deleteGameProfile(gameId)
-  }));
+  handle(IPC_INVOKE.gamingDeleteProfile, schemas.gamingDeleteProfileArgsSchema, ({ gameId, restoreGpuPreference }) =>
+    deps.gaming.deleteGameProfile(gameId, restoreGpuPreference ?? true)
+  );
 
   handle(IPC_INVOKE.networkInfo, schemas.emptyArgsSchema, () => deps.network.getInfo());
   handle(IPC_INVOKE.networkPing, schemas.networkPingArgsSchema, ({ target, count }) => deps.network.pingTest(target, count));

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { QuarantineManager } from '@core/deep-clean/quarantine-manager';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
@@ -133,28 +134,39 @@ export class DuplicatesRemovalService {
       return { ok: false, reason: missingReason };
     }
 
+    const targetPathKey = resolve(fileToMove.path).toLowerCase();
+    let targetSt: Awaited<ReturnType<typeof lstat>> | null = null;
+    try {
+      targetSt = await lstat(fileToMove.path, { bigint: true });
+    } catch {
+      targetSt = null;
+    }
+
     for (const kept of keptCandidates) {
       if (requiresSameHash && kept.sha256 !== fileToMove.sha256) continue;
+      // Recusa considerar como "cópia mantida" o próprio arquivo a ser movido
+      if (resolve(kept.path).toLowerCase() === targetPathKey) continue;
 
       let st;
       try {
-        st = await lstat(kept.path);
+        st = await lstat(kept.path, { bigint: true });
       } catch {
         continue;
       }
       if (!st.isFile() || st.isSymbolicLink()) continue;
-      if (st.size !== kept.sizeBytes || Math.abs(st.mtimeMs - kept.mtimeMs) >= 1000) continue;
+      if (targetSt && st.ino !== 0n && st.dev === targetSt.dev && st.ino === targetSt.ino) continue;
+      if (Number(st.size) !== kept.sizeBytes || Math.abs(Number(st.mtimeMs) - kept.mtimeMs) >= 1000) continue;
 
       const expectedHash = requiresSameHash ? fileToMove.sha256 : kept.sha256;
       if (expectedHash) {
         const cached = keptHashCache.get(kept.id);
         let currentHash: string;
-        if (cached && cached.sizeBytes === st.size && Math.abs(cached.mtimeMs - st.mtimeMs) < 1) {
+        if (cached && cached.sizeBytes === Number(st.size) && Math.abs(cached.mtimeMs - Number(st.mtimeMs)) < 1) {
           currentHash = cached.sha256;
         } else {
           try {
             currentHash = await computeFullHash(kept.path);
-            keptHashCache.set(kept.id, { sizeBytes: st.size, mtimeMs: st.mtimeMs, sha256: currentHash });
+            keptHashCache.set(kept.id, { sizeBytes: Number(st.size), mtimeMs: Number(st.mtimeMs), sha256: currentHash });
           } catch {
             continue;
           }
@@ -387,6 +399,42 @@ export class DuplicatesRemovalService {
     };
   }
 
+  /**
+   * Reconcilia o estado de cada item com o registro oficial da Quarentena (fonte única da verdade),
+   * para que itens restaurados ou expurgados pela tela do Deep Clean não fiquem pendentes em Duplicados.
+   */
+  private reconcileItemsWithQuarantine(items: readonly DuplicateRemovalItemRecord[]): DuplicateRemovalItemRecord[] {
+    return items.map((item) => {
+      if (item.mode !== 'quarantine' || !item.quarantineId) {
+        return item;
+      }
+      const qRow = this.db.getQuarantineItem(item.quarantineId);
+      if (!qRow) {
+        return {
+          ...item,
+          quarantineStatus: item.restoredAt !== null ? 'restored' : 'purged'
+        };
+      }
+      if (qRow.restoredAt !== null) {
+        return {
+          ...item,
+          restoredAt: item.restoredAt ?? qRow.restoredAt,
+          quarantineStatus: 'restored'
+        };
+      }
+      if (qRow.purgedAt !== null) {
+        return {
+          ...item,
+          quarantineStatus: 'purged'
+        };
+      }
+      return {
+        ...item,
+        quarantineStatus: 'quarantined'
+      };
+    });
+  }
+
   listBatches(limit = 100): DuplicateRemovalBatchSummary[] {
     const rows = this.db.listDuplicateRemovalBatchesRaw(limit);
     const out: DuplicateRemovalBatchSummary[] = [];
@@ -394,13 +442,14 @@ export class DuplicatesRemovalService {
       try {
         const payload = JSON.parse(row.payload_json) as DuplicateRemovalBatchPayload;
         const expected = computeDuplicateRemovalHash(payload);
+        const reconciled = this.reconcileItemsWithQuarantine(payload.items);
         out.push({
           id: row.id,
           createdAt: row.created_at,
           label: row.label,
           mode: row.mode,
-          itemCount: payload.items.length,
-          restoredCount: payload.items.filter((i) => i.restoredAt !== null).length,
+          itemCount: reconciled.length,
+          restoredCount: reconciled.filter((i) => i.restoredAt !== null || i.quarantineStatus === 'restored').length,
           freedBytes: row.freed_bytes,
           sha256: row.sha256,
           integrityOk: expected === row.sha256
@@ -428,17 +477,21 @@ export class DuplicatesRemovalService {
     try {
       const payload = JSON.parse(row.payload_json) as DuplicateRemovalBatchPayload;
       const expected = computeDuplicateRemovalHash(payload);
+      const reconciledItems = this.reconcileItemsWithQuarantine(payload.items);
       return {
         id: row.id,
         createdAt: row.created_at,
         label: row.label,
         mode: row.mode,
-        itemCount: payload.items.length,
-        restoredCount: payload.items.filter((i) => i.restoredAt !== null).length,
+        itemCount: reconciledItems.length,
+        restoredCount: reconciledItems.filter((i) => i.restoredAt !== null || i.quarantineStatus === 'restored').length,
         freedBytes: row.freed_bytes,
         sha256: row.sha256,
         integrityOk: expected === row.sha256,
-        payload
+        payload: {
+          ...payload,
+          items: reconciledItems
+        }
       };
     } catch {
       return null;

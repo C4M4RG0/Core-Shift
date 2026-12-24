@@ -306,6 +306,20 @@ export const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_maintenance_runs_started_at ON maintenance_runs(started_at DESC);
       `);
     }
+  },
+  {
+    version: 13,
+    name: 'app_kv_state',
+    up: (db) => {
+      db.exec(`
+        -- Estado persistente chave-valor (v3.0.0): plano de energia anterior, GPU anterior de perfis, modo anterior de serviços e ciência de alertas.
+        CREATE TABLE IF NOT EXISTS app_kv_state (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+    }
   }
 ];
 

@@ -1,10 +1,18 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
-import { runBinary } from '@core/security/exec';
+import { runBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
 import type { StartupEntry, StartupOrigin } from '@shared/types/management';
 
 const PROTECTED_STARTUP_NAMES = new Set(['securityhealth', 'windowsdefender', 'coreshift']);
+// eslint-disable-next-line no-control-regex
+const INVALID_STARTUP_NAME_CHARS = /[\x00-\x1F\x7F\\]/;
+
+export type StartupExecRunner = (
+  binary: AllowedBinary,
+  args: readonly string[],
+  options?: ExecOptions
+) => Promise<ExecResult>;
 
 export interface RawStartupEntry {
   name: string;
@@ -26,7 +34,8 @@ export class StartupManager {
   constructor(
     private readonly logger?: AppLogger,
     private readonly fetcher: () => Promise<{ items: RawStartupEntry[] }> = () =>
-      runScriptJson<{ items: RawStartupEntry[] }>('startup-list', {}, 15000)
+      runScriptJson<{ items: RawStartupEntry[] }>('startup-list', {}, 15000),
+    private readonly execFn: StartupExecRunner = runBinary
   ) {}
 
   async list(): Promise<StartupEntry[]> {
@@ -45,7 +54,7 @@ export class StartupManager {
   /**
    * Habilita ou desabilita um item de HKCU\...\Run usando o mecanismo oficial
    * `StartupApproved\Run` (mesmo usado pelo Gerenciador de Tarefas do Windows),
-   * sem apagar a entrada original.
+   * sem apagar a entrada original. Aceita nomes válidos do Windows inclusive com acentos.
    */
   async setEnabled(name: string, origin: StartupOrigin, enabled: boolean): Promise<{ ok: boolean }> {
     const prot = evaluateStartupProtection(name);
@@ -54,17 +63,17 @@ export class StartupManager {
     }
     if (origin !== 'hkcu-run') {
       throw new Error(
-        'A alteração automática na v0.3.0 suporta apenas itens de inicialização do usuário (HKCU\\...\\Run). Itens de máquina (HKLM) exigem elevação administrativa.'
+        'A alteração automática suporta apenas itens de inicialização do usuário (HKCU\\...\\Run). Itens de máquina (HKLM) ou pasta comum exigem elevação administrativa.'
       );
     }
-    if (!/^[A-Za-z0-9 _.\-()]+$/.test(name)) {
+    if (!name.trim() || name.length > 255 || INVALID_STARTUP_NAME_CHARS.test(name)) {
       throw new Error('Nome de item de inicialização inválido.');
     }
 
     // 12 bytes: 02 00... = habilitado; 03 00... = desabilitado
     const hexData = enabled ? '020000000000000000000000' : '030000000000000000000000';
     const key = 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
-    const res = await runBinary('reg', ['add', key, '/v', name, '/t', 'REG_BINARY', '/d', hexData, '/f'], {
+    const res = await this.execFn('reg', ['add', key, '/v', name, '/t', 'REG_BINARY', '/d', hexData, '/f'], {
       timeoutMs: 8000,
       encoding: 'oem'
     });

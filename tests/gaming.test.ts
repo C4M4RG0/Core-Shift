@@ -149,7 +149,8 @@ describe('Modo Gaming — análise de gargalo, preferências de GPU e perfis por
     expect(reg.store.has(`HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences::${exePath}`)).toBe(false);
 
     // Remover perfil do banco
-    expect(service.deleteGameProfile('steam:12345')).toBe(true);
+    const deletedRes = await service.deleteGameProfile('steam:12345');
+    expect(deletedRes.deleted).toBe(true);
     expect(db.listGameProfiles()).toHaveLength(0);
 
     db.close();

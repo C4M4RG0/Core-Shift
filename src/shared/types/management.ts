@@ -26,12 +26,13 @@ export interface ProcessEntry {
   cpuSeconds: number | null;
   workingSetBytes: number;
   status: string;
+  startTimeIso?: string | null;
   protected: boolean;
   protectedReason: string | null;
 }
 
 // ---------------- Serviços ----------------
-export type ServiceStartMode = 'Auto' | 'Manual' | 'Disabled' | 'Unknown';
+export type ServiceStartMode = 'Auto' | 'AutoDelayed' | 'Manual' | 'Disabled' | 'Unknown';
 
 export interface ServiceEntry {
   name: string;
@@ -43,9 +44,10 @@ export interface ServiceEntry {
   dependencies: string[];
   protected: boolean;
   protectedReason: string | null;
+  previousStartMode?: ServiceStartMode | null;
 }
 
-export type ServiceAction = 'start' | 'stop' | 'restart' | 'set-manual' | 'set-auto' | 'set-disabled';
+export type ServiceAction = 'start' | 'stop' | 'restart' | 'set-manual' | 'set-auto' | 'set-auto-delayed' | 'set-disabled';
 
 // ---------------- Inicialização ----------------
 export type StartupOrigin = 'hkcu-run' | 'hklm-run' | 'startup-folder' | 'scheduled-task';

@@ -98,17 +98,21 @@ describe('Etapa 4 — Services (parse PowerShell, erros/timeouts, ações sc.exe
     const startProt = await mgr.control('WinDefend', 'start');
     expect(startProt.ok).toBe(true);
 
-    // restart chama sc stop + sc start
+    // restart chama sc stop -> sc query (STOPPED) -> sc start -> sc query (RUNNING)
     runBinaryMock
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'STOP_PENDING', stderr: '' })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'START_PENDING', stderr: '' });
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '        STATE              : 1  STOPPED\r\n', stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'START_PENDING', stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '        STATE              : 4  RUNNING\r\n', stderr: '' });
     const restarted = await mgr.control('Spooler', 'restart');
     expect(restarted.ok).toBe(true);
     expect(runBinaryMock).toHaveBeenCalledWith('sc', ['stop', 'Spooler'], { timeoutMs: 10000, encoding: 'oem' });
     expect(runBinaryMock).toHaveBeenCalledWith('sc', ['start', 'Spooler'], { timeoutMs: 10000, encoding: 'oem' });
 
-    // Alteração de modo de inicialização
-    runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: '[SC] ChangeServiceConfig SUCCESS', stderr: '' });
+    // Alteração de modo de inicialização (consulta sc qc antes + sc config)
+    runBinaryMock
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '        START_TYPE         : 2   AUTO_START\r\n', stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '[SC] ChangeServiceConfig SUCCESS', stderr: '' });
     await mgr.control('Spooler', 'set-manual');
     expect(runBinaryMock).toHaveBeenLastCalledWith('sc', ['config', 'Spooler', 'start=', 'demand'], {
       timeoutMs: 10000,
@@ -116,7 +120,9 @@ describe('Etapa 4 — Services (parse PowerShell, erros/timeouts, ações sc.exe
     });
 
     // Falha sc.exe sem stdout/stderr devolve mensagem orientativa sobre privilégios
-    runBinaryMock.mockResolvedValueOnce({ exitCode: 5, stdout: '', stderr: '' });
+    runBinaryMock
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '        START_TYPE         : 3   DEMAND_START\r\n', stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 5, stdout: '', stderr: '' });
     await expect(mgr.control('Spooler', 'set-disabled')).rejects.toThrow(/privilégios administrativos/);
 
     // Falha sc.exe com saída explícita devolve a saída ao usuário

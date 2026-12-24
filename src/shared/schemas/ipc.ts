@@ -247,6 +247,8 @@ export const processTerminateArgsSchema = z
   .object({
     pid: z.number().int().min(5).max(4194304),
     name: z.string().min(1).max(120),
+    executablePath: z.string().max(512).nullable().optional(),
+    startTimeIso: z.string().max(64).nullable().optional(),
     confirmed: z.literal(true)
   })
   .strict();
@@ -254,7 +256,7 @@ export const processTerminateArgsSchema = z
 export const serviceControlArgsSchema = z
   .object({
     name: z.string().min(1).max(120).regex(/^[A-Za-z0-9_.\-$]+$/),
-    action: z.enum(['start', 'stop', 'restart', 'set-manual', 'set-auto', 'set-disabled']),
+    action: z.enum(['start', 'stop', 'restart', 'set-manual', 'set-auto', 'set-auto-delayed', 'set-disabled']),
     confirmed: z.literal(true)
   })
   .strict();
@@ -498,7 +500,8 @@ export const gamingSaveProfileArgsSchema = z
 
 export const gamingDeleteProfileArgsSchema = z
   .object({
-    gameId: z.string().min(2).max(160)
+    gameId: z.string().min(2).max(160),
+    restoreGpuPreference: z.boolean().optional()
   })
   .strict();
 

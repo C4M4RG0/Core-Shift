@@ -93,16 +93,29 @@ export function createInventoryPresenceChecker(apps: AppsManager): DebloatPresen
       if (!inv.provisionedAccessible) {
         return { present: null, detail: 'Execute como Administrador para verificar pacotes provisionados.' };
       }
-      const found = inv.items.find(
+      const foundProvisioned = inv.items.find(
         (i) =>
-          (i.scope === 'appx-provisioned' || i.scope === 'appx-user') &&
+          i.scope === 'appx-provisioned' &&
           i.status === 'present' &&
           (i.systemIdentifier.toLowerCase() === sysLower ||
             (i.packageFullName?.toLowerCase() ?? '') === targetLower)
       );
-      return found
-        ? { present: true, detail: 'Pacote presente novamente no sistema.' }
-        : { present: false, detail: 'Pacote não encontrado no sistema.' };
+      if (foundProvisioned) {
+        return { present: true, detail: 'Pacote provisionado presente novamente no sistema.' };
+      }
+      const foundUserOnly = inv.items.find(
+        (i) =>
+          i.scope === 'appx-user' &&
+          i.status === 'present' &&
+          (i.systemIdentifier.toLowerCase() === sysLower ||
+            (i.packageFullName?.toLowerCase() ?? '') === targetLower)
+      );
+      return {
+        present: false,
+        detail: foundUserOnly
+          ? 'Pacote presente apenas no usuário atual, mas ainda ausente como pacote provisionado do sistema.'
+          : 'Pacote provisionado não encontrado no sistema.'
+      };
     }
 
     if (item.scope === 'optional-feature') {

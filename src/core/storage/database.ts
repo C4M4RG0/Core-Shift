@@ -349,6 +349,32 @@ export class CoreDatabase {
     return maintRunsRepo.listMaintenanceRuns(this.db, limit);
   }
 
+  // ---------------- Estado persistente chave-valor (schema v13) ----------------
+  getKvState<T = unknown>(key: string): T | null {
+    if (!this.db) return null;
+    try {
+      const row = this.db.prepare('SELECT value_json FROM app_kv_state WHERE key = ?').get(key) as
+        | { value_json: string }
+        | undefined;
+      if (!row) return null;
+      return JSON.parse(row.value_json) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  setKvState(key: string, value: unknown): void {
+    if (!this.db) return;
+    this.db
+      .prepare('INSERT OR REPLACE INTO app_kv_state (key, value_json, updated_at) VALUES (?, ?, ?)')
+      .run(key, JSON.stringify(value), Date.now());
+  }
+
+  deleteKvState(key: string): void {
+    if (!this.db) return;
+    this.db.prepare('DELETE FROM app_kv_state WHERE key = ?').run(key);
+  }
+
   close(): void {
     try {
       this.db?.close();

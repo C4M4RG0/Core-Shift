@@ -112,6 +112,7 @@ export interface DuplicateScanProgress {
   totalReclaimableBytes: number;
   skippedHardLinks: number;
   skippedReparsePoints: number;
+  skippedCloudOnly?: number;
   inaccessibleCount: number;
   memoryLimitHit: boolean;
   error: string | null;
@@ -151,6 +152,7 @@ export interface DuplicateRemovalItemRecord {
   mode: DuplicateRemovalMode;
   quarantineId: string | null;
   restoredAt: number | null;
+  quarantineStatus?: 'quarantined' | 'restored' | 'purged' | null;
 }
 
 export interface DuplicateRemovalBatchPayload {

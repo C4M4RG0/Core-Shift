@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
 $list = New-Object System.Collections.Generic.List[object]
+$avList = New-Object System.Collections.Generic.List[object]
 $depMap = @{}
 try {
   foreach ($s in @(Get-Service -ErrorAction SilentlyContinue)) {
@@ -12,12 +13,25 @@ try {
   }
 } catch {}
 
+# Antivirus registrados no SecurityCenter2 (somente leitura)
+try {
+  $avs = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec 5 -ErrorAction SilentlyContinue)
+  foreach ($av in $avs) {
+    if ($av.displayName) {
+      $avList.Add([PSCustomObject]@{
+        displayName            = [string]$av.displayName
+        pathToSignedProductExe = if ($av.pathToSignedProductExe) { [string]$av.pathToSignedProductExe } else { $null }
+      })
+    }
+  }
+} catch {}
+
 try {
   $svcs = @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec 15 -ErrorAction Stop | Sort-Object -Property DisplayName)
   foreach ($s in $svcs) {
     $name = [string]$s.Name
     $mode = switch ([string]$s.StartMode) {
-      'Auto'     { 'Auto' }
+      'Auto'     { if ($s.DelayedAutoStart -eq $true) { 'AutoDelayed' } else { 'Auto' } }
       'Manual'   { 'Manual' }
       'Disabled' { 'Disabled' }
       default    { 'Unknown' }
@@ -35,5 +49,8 @@ try {
   }
 } catch {}
 
-$out = [PSCustomObject]@{ services = @($list.ToArray()) }
+$out = [PSCustomObject]@{
+  services          = @($list.ToArray())
+  antivirusProducts = @($avList.ToArray())
+}
 [Console]::Out.Write(($out | ConvertTo-Json -Depth 5 -Compress))

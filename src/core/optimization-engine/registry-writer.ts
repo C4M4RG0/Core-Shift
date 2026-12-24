@@ -1,6 +1,11 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
-import { parseRegQueryOutput } from '@core/optimization-engine/registry-reader';
+import {
+  isValidRegistryKey,
+  isValidRegistryValueName,
+  parseRegQueryOutput,
+  type RegistryQueryRunner
+} from '@core/optimization-engine/registry-reader';
 import type { RegistryData, RegistryHive, RegistryValueType } from '@shared/types/optimization';
 
 export type SupportedRegistryWriteType = 'REG_DWORD' | 'REG_SZ' | 'REG_EXPAND_SZ';
@@ -28,18 +33,9 @@ export interface RegistryWriter {
   deleteKey?(hive: RegistryHive, key: string): Promise<RegistryWriteResult>;
 }
 
-const VALID_KEY_PATTERN = /^[A-Za-z0-9 _\\.\-{}()]+$/;
-// Permite ':' e '\' para suportar caminhos de executáveis em DirectX\UserGpuPreferences
-const VALID_NAME_PATTERN = /^[A-Za-z0-9 _\\:.\-{}()]+$/;
-
-/**
- * Escritor controlado de Registro do Windows via `reg.exe add` e `reg.exe delete`.
- * - Nunca usa `shell: true`.
- * - Valida estritamente hive, caminho, nome e tipo.
- * - Só é invocado pelo OptimizationEngine após a criação obrigatória de snapshot.
- * - Verifica existência previamente via `reg query` (código de saída), sem depender de mensagens traduzidas.
- */
 export class WindowsRegistryWriter implements RegistryWriter {
+  constructor(private readonly runner: RegistryQueryRunner = runBinary) {}
+
   async write(
     hive: RegistryHive,
     key: string,
@@ -48,7 +44,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
     value: RegistryData
   ): Promise<RegistryWriteResult> {
     const isDefaultValue = valueName === '';
-    if (!VALID_KEY_PATTERN.test(key) || (!isDefaultValue && !VALID_NAME_PATTERN.test(valueName))) {
+    if (!isValidRegistryKey(key) || !isValidRegistryValueName(valueName)) {
       return { ok: false, error: 'Caminho ou nome de valor do Registro inválido.' };
     }
     if (valueType === 'REG_DWORD' && (typeof value !== 'number' || !Number.isInteger(value) || value < 0)) {
@@ -60,7 +56,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
       const args = isDefaultValue
         ? ['add', fullPath, '/ve', '/t', valueType, '/d', String(value), '/f']
         : ['add', fullPath, '/v', valueName, '/t', valueType, '/d', String(value), '/f'];
-      const res = await runBinary('reg', args, { timeoutMs: 8000, encoding: 'oem' });
+      const res = await this.runner('reg', args, { timeoutMs: 8000, encoding: 'oem' });
       if (res.exitCode !== 0) {
         return {
           ok: false,
@@ -75,7 +71,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
 
   async deleteValue(hive: RegistryHive, key: string, valueName: string): Promise<RegistryWriteResult> {
     const isDefaultValue = valueName === '';
-    if (!VALID_KEY_PATTERN.test(key) || (!isDefaultValue && !VALID_NAME_PATTERN.test(valueName))) {
+    if (!isValidRegistryKey(key) || !isValidRegistryValueName(valueName)) {
       return { ok: false, error: 'Caminho ou nome de valor do Registro inválido.' };
     }
     const fullPath = `${hive}\\${key}`;
@@ -84,7 +80,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
       const queryArgs = isDefaultValue
         ? ['query', fullPath, '/ve']
         : ['query', fullPath, '/v', valueName];
-      const existing = await runBinary('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
+      const existing = await this.runner('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
       if (existing.exitCode !== 0) {
         return { ok: true };
       }
@@ -95,7 +91,7 @@ export class WindowsRegistryWriter implements RegistryWriter {
       const args = isDefaultValue
         ? ['delete', fullPath, '/ve', '/f']
         : ['delete', fullPath, '/v', valueName, '/f'];
-      const res = await runBinary('reg', args, { timeoutMs: 8000, encoding: 'oem' });
+      const res = await this.runner('reg', args, { timeoutMs: 8000, encoding: 'oem' });
       if (res.exitCode !== 0) {
         return {
           ok: false,
@@ -110,18 +106,18 @@ export class WindowsRegistryWriter implements RegistryWriter {
 
   async deleteKey(hive: RegistryHive, key: string): Promise<RegistryWriteResult> {
     const segments = key.split('\\').filter(Boolean);
-    if (!VALID_KEY_PATTERN.test(key) || segments.length < 4) {
+    if (!isValidRegistryKey(key) || segments.length < 4) {
       return { ok: false, error: 'Chave do Registro não elegível para exclusão.' };
     }
     const fullPath = `${hive}\\${key}`;
     try {
       // Consulta prévia por código de saída: se a chave já não existe, a reversão é considerada concluída
-      const existing = await runBinary('reg', ['query', fullPath], { timeoutMs: 5000, encoding: 'oem' });
+      const existing = await this.runner('reg', ['query', fullPath], { timeoutMs: 5000, encoding: 'oem' });
       if (existing.exitCode !== 0) {
         return { ok: true };
       }
 
-      const res = await runBinary('reg', ['delete', fullPath, '/f'], { timeoutMs: 8000, encoding: 'oem' });
+      const res = await this.runner('reg', ['delete', fullPath, '/f'], { timeoutMs: 8000, encoding: 'oem' });
       if (res.exitCode !== 0) {
         return {
           ok: false,

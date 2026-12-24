@@ -137,6 +137,27 @@ interface ActiveSession {
   allowedFilePaths: Set<string>;
 }
 
+export type CloudOnlyCheckFn = (filePath: string) => Promise<boolean>;
+
+/**
+ * Verificação leve para arquivos OneDrive somente-na-nuvem (placeholder) sem baixar o conteúdo.
+ * Só executa consulta de atributos no Windows quando o caminho pertence a um diretório OneDrive.
+ */
+async function defaultIsCloudOnlyFile(filePath: string): Promise<boolean> {
+  if (process.platform !== 'win32') return false;
+  if (!/\\onedrive(?:[^\\]*)\\/i.test(filePath)) return false;
+  try {
+    const { runBinary } = await import('@core/security/exec');
+    const res = await runBinary('attrib', [filePath], { timeoutMs: 3000, encoding: 'oem' });
+    if (res.exitCode !== 0) return false;
+    // Flag 'O' (Offline) ou 'U' (Unpinned / recall on data access) antes do caminho indica arquivo só-na-nuvem
+    const prefix = res.stdout.slice(0, 22).toUpperCase();
+    return prefix.includes('O') || prefix.includes('U');
+  } catch {
+    return false;
+  }
+}
+
 export class DuplicatesService {
   private readonly sessions = new Map<string, ActiveSession>();
   private readonly listeners = new Set<(progress: DuplicateScanProgress) => void>();
@@ -148,7 +169,8 @@ export class DuplicatesService {
     private readonly lstatFn: (p: string, opts: { bigint: true }) => Promise<Awaited<ReturnType<typeof lstat>>> = (
       p,
       opts
-    ) => lstat(p, opts)
+    ) => lstat(p, opts),
+    private readonly isCloudOnlyFn: CloudOnlyCheckFn = defaultIsCloudOnlyFile
   ) {}
 
   subscribeProgress(listener: (progress: DuplicateScanProgress) => void): () => void {
@@ -199,17 +221,69 @@ export class DuplicatesService {
       const remaining = g.files.filter((f) => !removedFileIds.has(f.id));
       if (remaining.length >= 2) {
         const totalBytes = remaining.reduce((acc, f) => acc + f.sizeBytes, 0);
+        const latestDateMs = remaining.reduce((max, f) => Math.max(max, f.comparedDateMs), 0);
+
+        // Recalcula subgrupos de conteúdo idêntico a partir dos arquivos remanescentes
+        const byHash = new Map<string, DuplicateFileEntry[]>();
+        for (const f of remaining) {
+          if (!f.sha256) continue;
+          const bucket = byHash.get(f.sha256);
+          if (bucket) bucket.push(f);
+          else byHash.set(f.sha256, [f]);
+        }
+        const contentSubgroups = Array.from(byHash.entries())
+          .filter(([, list]) => list.length >= 2)
+          .map(([sha256, list]) => ({
+            sha256,
+            fileIds: list.map((f) => f.id),
+            sizeBytes: list[0]!.sizeBytes
+          }));
+
+        let contentMatch = g.contentMatch;
+        let reclaimableBytes = 0;
+        let autoSelectable = false;
+        const allHaveHash = remaining.every((f) => Boolean(f.sha256));
+        if (allHaveHash) {
+          if (contentSubgroups.length === 1 && contentSubgroups[0]!.fileIds.length === remaining.length) {
+            contentMatch = 'identical';
+            reclaimableBytes = (remaining.length - 1) * contentSubgroups[0]!.sizeBytes;
+            autoSelectable = true;
+          } else if (contentSubgroups.length > 0) {
+            contentMatch = 'partial';
+            reclaimableBytes = contentSubgroups.reduce(
+              (acc, sg) => acc + (sg.fileIds.length - 1) * sg.sizeBytes,
+              0
+            );
+            autoSelectable = true;
+          } else {
+            contentMatch = 'different';
+            reclaimableBytes = 0;
+            autoSelectable = false;
+          }
+        } else {
+          // Sem hash (critério de conteúdo desligado): mantém estimativa baseada nos remanescentes
+          const maxFileSize = remaining.reduce((max, f) => Math.max(max, f.sizeBytes), 0);
+          reclaimableBytes = Math.max(0, totalBytes - maxFileSize);
+          autoSelectable = false;
+        }
+
         nextGroups.push({
           ...g,
           files: remaining,
           fileCount: remaining.length,
-          totalBytes
+          totalBytes,
+          latestDateMs,
+          contentSubgroups,
+          contentMatch,
+          reclaimableBytes,
+          autoSelectable
         });
       }
     }
     sess.groups = nextGroups;
     sess.progress.totalGroups = nextGroups.length;
     sess.progress.matchedFiles = nextGroups.reduce((acc, g) => acc + g.fileCount, 0);
+    sess.progress.totalReclaimableBytes = nextGroups.reduce((acc, g) => acc + g.reclaimableBytes, 0);
   }
 
   cancelScan(sessionId?: string): boolean {
@@ -240,6 +314,7 @@ export class DuplicatesService {
       totalReclaimableBytes: 0,
       skippedHardLinks: 0,
       skippedReparsePoints: 0,
+      skippedCloudOnly: 0,
       inaccessibleCount: 0,
       memoryLimitHit: false,
       error: null
@@ -291,6 +366,7 @@ export class DuplicatesService {
       totalReclaimableBytes: 0,
       skippedHardLinks: 0,
       skippedReparsePoints: 0,
+      skippedCloudOnly: 0,
       inaccessibleCount: 0,
       memoryLimitHit: false,
       error: null
@@ -396,6 +472,8 @@ export class DuplicatesService {
     }
 
     const seenInodes = new Set<string>();
+    const seenPaths = new Set<string>();
+    const seenDirs = new Set<string>();
     const files: DuplicateFileEntry[] = [];
     const stack: string[] = [...roots];
     let lastEmitTs = Date.now();
@@ -404,6 +482,9 @@ export class DuplicatesService {
       // ==================== Fase 1: Enumeração segura ====================
       while (stack.length > 0 && !signal.aborted) {
         const dirPath = stack.pop()!;
+        const dirKey = resolve(dirPath).toLowerCase();
+        if (seenDirs.has(dirKey)) continue;
+        seenDirs.add(dirKey);
         if (isExcludedPath(dirPath, excludedLower)) continue;
 
         let entries;
@@ -453,6 +534,19 @@ export class DuplicatesService {
           }
 
           if (!st.isFile()) continue;
+
+          // Deduplicação por caminho canônico (protege contra pastas sobrepostas mesmo quando ino === 0n)
+          const canonicalPathKey = resolve(fullPath).toLowerCase();
+          if (seenPaths.has(canonicalPathKey)) {
+            continue;
+          }
+          seenPaths.add(canonicalPathKey);
+
+          // Pula arquivos OneDrive somente-na-nuvem sem baixar o conteúdo
+          if (await this.isCloudOnlyFn(fullPath)) {
+            progress.skippedCloudOnly = (progress.skippedCloudOnly ?? 0) + 1;
+            continue;
+          }
 
           // Detecção de hard link (mesmo volume + mesmo inode -> não contar como duplicado!)
           if (st.ino !== 0n) {

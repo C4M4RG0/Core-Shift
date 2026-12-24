@@ -26,6 +26,7 @@ export type AllowedBinary =
   | 'ping'
   | 'ipconfig'
   | 'fsutil'
+  | 'attrib'
   | 'sfc'
   | 'dism'
   | 'chkdsk'
@@ -59,6 +60,7 @@ const RELATIVE_PATHS: Record<AllowedBinary, string[]> = {
   ping: ['System32', 'PING.EXE'],
   ipconfig: ['System32', 'ipconfig.exe'],
   fsutil: ['System32', 'fsutil.exe'],
+  attrib: ['System32', 'attrib.exe'],
   sfc: ['System32', 'sfc.exe'],
   dism: ['System32', 'dism.exe'],
   chkdsk: ['System32', 'chkdsk.exe'],

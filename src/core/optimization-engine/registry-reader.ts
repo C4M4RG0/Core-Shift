@@ -13,8 +13,28 @@ export type RegistryQueryRunner = (
   options?: ExecOptions
 ) => Promise<ExecResult>;
 
-const VALID_KEY_PATTERN = /^[A-Za-z0-9 _\\.\-{}()]+$/;
-const VALID_NAME_PATTERN = /^[A-Za-z0-9 _.\-{}()]+$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS_RX = /[\x00-\x1F\x7F]/;
+
+/**
+ * Regra unificada de validação de chave e nome de valor do Registro do Windows
+ * (compartilhada entre leitor e escritor).
+ * Aceita qualquer nome válido no Windows (incluindo apóstrofo, `&`, acentos, `:` e `\` em caminhos de executáveis),
+ * bloqueando apenas caracteres de controle, caminhos vazios ou malformados. Nunca usa `shell: true`.
+ */
+export function isValidRegistryKey(key: string): boolean {
+  if (!key || key.length > 1024) return false;
+  if (CONTROL_CHARS_RX.test(key)) return false;
+  if (key.startsWith('\\') || key.endsWith('\\') || key.includes('\\\\')) return false;
+  return true;
+}
+
+export function isValidRegistryValueName(valueName: string): boolean {
+  if (valueName === '') return true;
+  if (valueName.length > 16383) return false;
+  if (CONTROL_CHARS_RX.test(valueName)) return false;
+  return true;
+}
 
 const ACCESS_DENIED_RX = /\b(?:acesso negado|access is denied|0x80070005)\b/i;
 const NOT_FOUND_RX =
@@ -50,7 +70,7 @@ export class WindowsRegistryReader implements RegistryReader {
 
   async read(hive: RegistryHive, key: string, valueName: string): Promise<RegistryReadResult> {
     const isDefaultValue = valueName === '';
-    if (!VALID_KEY_PATTERN.test(key) || (!isDefaultValue && !VALID_NAME_PATTERN.test(valueName))) {
+    if (!isValidRegistryKey(key) || !isValidRegistryValueName(valueName)) {
       return { exists: false, type: null, value: null, error: 'Caminho ou nome de valor inválido' };
     }
 

@@ -94,15 +94,28 @@ describe('Etapa 4 — Processes (parse PowerShell, erros/timeouts, encerramento 
     await expect(mgr.terminate(5000, 'LSASS')).rejects.toThrow(/PROCESS_PROTECTED/);
     await expect(mgr.terminate(process.pid, 'node')).rejects.toThrow(/PROCESS_PROTECTED/);
 
-    runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: 'SUCCESS', stderr: '' });
+    const liveNotepad = JSON.stringify({
+      pid: 9876,
+      name: 'notepad',
+      executablePath: 'C:\\Windows\\System32\\notepad.exe',
+      startTimeIso: '2026-12-24T12:00:00.000Z'
+    });
+
+    runBinaryMock
+      .mockResolvedValueOnce({ exitCode: 0, stdout: liveNotepad, stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'SUCCESS', stderr: '' });
     const ok = await mgr.terminate(9876, 'notepad');
     expect(ok.terminated).toBe(true);
     expect(ok.message).toContain('9876');
 
-    runBinaryMock.mockResolvedValueOnce({ exitCode: 128, stdout: '', stderr: 'ERRO: O processo não foi encontrado.' });
+    runBinaryMock
+      .mockResolvedValueOnce({ exitCode: 0, stdout: liveNotepad, stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 128, stdout: '', stderr: 'ERRO: O processo não foi encontrado.' });
     await expect(mgr.terminate(9876, 'notepad')).rejects.toThrow(/não foi encontrado/);
 
-    runBinaryMock.mockResolvedValueOnce({ exitCode: 5, stdout: '', stderr: '' });
+    runBinaryMock
+      .mockResolvedValueOnce({ exitCode: 0, stdout: liveNotepad, stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 5, stdout: '', stderr: '' });
     await expect(mgr.terminate(9876, 'notepad')).rejects.toThrow(/código 5/);
   });
 

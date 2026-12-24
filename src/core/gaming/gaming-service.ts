@@ -1,5 +1,5 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
-import { runBinary } from '@core/security/exec';
+import { runBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
 import { runScriptJson } from '@core/security/powershell';
 import type { RegistryReader } from '@core/optimization-engine/registry-reader';
 import type { RegistryWriter } from '@core/optimization-engine/registry-writer';
@@ -19,6 +19,20 @@ export { analyzeBottleneck } from '@shared/lib/bottleneck';
 const UUID_RX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const GPU_PREF_KEY = 'Software\\Microsoft\\DirectX\\UserGpuPreferences';
 const ALL_PLATFORMS: readonly GamePlatform[] = ['steam', 'epic', 'xbox', 'gog', 'ea', 'ubisoft', 'battlenet'];
+const KV_PREV_POWER_PLAN = 'gaming.previous_power_plan_guid';
+const kvPrevGpuPrefKey = (gameId: string) => `gaming.prev_gpu_pref:${gameId}`;
+
+export type GamingBinaryRunner = (
+  binary: AllowedBinary,
+  args: readonly string[],
+  options?: ExecOptions
+) => Promise<ExecResult>;
+
+interface SavedGpuPrefState {
+  executablePath: string;
+  existed: boolean;
+  rawValue: string | null;
+}
 
 export interface RawGamesDetectPayload {
   games: Array<{
@@ -32,6 +46,31 @@ export interface RawGamesDetectPayload {
   powerPlans: PowerPlanOption[];
 }
 
+/**
+ * Mescla apenas o token `GpuPreference=N;` preservando todas as demais opções
+ * já gravadas pelo Windows em `DirectX\UserGpuPreferences` (ex.: `AutoHDREnable`,
+ * `DirectXUserGlobalSettings=SwapEffectUpgradeEnable=1;`).
+ * Retorna `null` apenas quando o modo é `default` e não restam outras opções.
+ */
+export function mergeGpuPreferenceValue(
+  existingRaw: string | null | undefined,
+  mode: GpuPreferenceMode
+): string | null {
+  const tokens = (existingRaw ?? '')
+    .split(';')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0 && !/^GpuPreference=\d+$/i.test(t));
+
+  if (mode === 'high-performance') {
+    tokens.push('GpuPreference=2');
+  } else if (mode === 'power-saving') {
+    tokens.push('GpuPreference=1');
+  }
+
+  if (tokens.length === 0) return null;
+  return `${tokens.join(';')};`;
+}
+
 export class GamingService {
   private previousPowerPlanGuid: string | null = null;
 
@@ -41,8 +80,23 @@ export class GamingService {
     private readonly registryWriter: RegistryWriter,
     private readonly logger?: AppLogger,
     private readonly fetcher: () => Promise<RawGamesDetectPayload> = () =>
-      runScriptJson<RawGamesDetectPayload>('games-detect', {}, 25000)
-  ) {}
+      runScriptJson<RawGamesDetectPayload>('games-detect', {}, 25000),
+    private readonly execFn: GamingBinaryRunner = runBinary
+  ) {
+    const persisted = this.db.getKvState<string>(KV_PREV_POWER_PLAN);
+    if (typeof persisted === 'string' && UUID_RX.test(persisted)) {
+      this.previousPowerPlanGuid = persisted;
+    }
+  }
+
+  private setPreviousPowerPlanGuid(guid: string | null): void {
+    this.previousPowerPlanGuid = guid;
+    if (guid) {
+      this.db.setKvState(KV_PREV_POWER_PLAN, guid);
+    } else {
+      this.db.deleteKvState(KV_PREV_POWER_PLAN);
+    }
+  }
 
   async getStatus(): Promise<GamingStatusReport> {
     const [gm, dvr, hags, raw] = await Promise.all([
@@ -109,10 +163,10 @@ export class GamingService {
     const status = await this.getStatus();
     const currentGuid = status.activePowerPlanGuid;
     if (currentGuid && currentGuid.toLowerCase() !== guid.toLowerCase() && !this.previousPowerPlanGuid) {
-      this.previousPowerPlanGuid = currentGuid;
+      this.setPreviousPowerPlanGuid(currentGuid);
     }
 
-    const res = await runBinary('powercfg', ['/setactive', guid], { timeoutMs: 8000, encoding: 'oem' });
+    const res = await this.execFn('powercfg', ['/setactive', guid], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
       throw new Error(sanitizeConsoleOutput(res.stderr) || `powercfg retornou código ${res.exitCode}.`);
     }
@@ -122,14 +176,14 @@ export class GamingService {
 
   async restorePreviousPowerPlan(): Promise<{ ok: boolean; restoredGuid: string }> {
     if (!this.previousPowerPlanGuid) {
-      throw new Error('Nenhum plano de energia anterior registrado nesta sessão.');
+      throw new Error('Nenhum plano de energia anterior registrado.');
     }
     const target = this.previousPowerPlanGuid;
-    const res = await runBinary('powercfg', ['/setactive', target], { timeoutMs: 8000, encoding: 'oem' });
+    const res = await this.execFn('powercfg', ['/setactive', target], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) {
       throw new Error(sanitizeConsoleOutput(res.stderr) || `Falha ao restaurar plano de energia (código ${res.exitCode}).`);
     }
-    this.previousPowerPlanGuid = null;
+    this.setPreviousPowerPlanGuid(null);
     this.logger?.info('gaming', `Plano de energia anterior restaurado (${target})`);
     return { ok: true, restoredGuid: target };
   }
@@ -146,18 +200,28 @@ export class GamingService {
       updatedAt: Date.now()
     };
 
-    // Aplica preferência oficial de GPU do Windows quando houver caminho .exe válido
-    if (profile.executablePath && /^[A-Za-z]:\\[^<>:"|?*]+\.exe$/i.test(profile.executablePath)) {
+    // Aplica preferência oficial de GPU do Windows quando houver caminho .exe válido,
+    // preservando outras opções do Windows e salvando o valor anterior para restauração.
+    if (profile.executablePath && /^[A-Za-z]:\\[^<>:"|?*\x00-\x1F]+\.exe$/i.test(profile.executablePath)) {
+      const current = await this.registryReader.read('HKCU', GPU_PREF_KEY, profile.executablePath);
+      const currentRaw = current.exists && typeof current.value === 'string' ? current.value : null;
+
+      // Salva o valor anterior apenas na primeira gravação (ou se o executável mudou)
+      const prevKey = kvPrevGpuPrefKey(profile.gameId);
+      const existingPrev = this.db.getKvState<SavedGpuPrefState>(prevKey);
+      if (!existingPrev || existingPrev.executablePath.toLowerCase() !== profile.executablePath.toLowerCase()) {
+        this.db.setKvState(prevKey, {
+          executablePath: profile.executablePath,
+          existed: current.exists,
+          rawValue: currentRaw
+        } satisfies SavedGpuPrefState);
+      }
+
+      const merged = mergeGpuPreferenceValue(currentRaw, profile.gpuPreference);
       const regRes =
-        profile.gpuPreference === 'default'
+        merged === null
           ? await this.registryWriter.deleteValue('HKCU', GPU_PREF_KEY, profile.executablePath)
-          : await this.registryWriter.write(
-              'HKCU',
-              GPU_PREF_KEY,
-              profile.executablePath,
-              'REG_SZ',
-              profile.gpuPreference === 'high-performance' ? 'GpuPreference=2;' : 'GpuPreference=1;'
-            );
+          : await this.registryWriter.write('HKCU', GPU_PREF_KEY, profile.executablePath, 'REG_SZ', merged);
       if (!regRes.ok) {
         throw new Error(regRes.error || 'Falha ao atualizar preferência oficial de GPU no Registro.');
       }
@@ -168,8 +232,39 @@ export class GamingService {
     return profile;
   }
 
-  deleteGameProfile(gameId: string): boolean {
-    return this.db.deleteGameProfile(gameId);
+  async deleteGameProfile(
+    gameId: string,
+    restoreGpuPreference = true
+  ): Promise<{ deleted: boolean; gpuRestored: boolean }> {
+    const prevKey = kvPrevGpuPrefKey(gameId);
+    const savedPrev = this.db.getKvState<SavedGpuPrefState>(prevKey);
+    const deleted = this.db.deleteGameProfile(gameId);
+
+    let gpuRestored = false;
+    if (restoreGpuPreference && savedPrev) {
+      const regRes =
+        savedPrev.existed && savedPrev.rawValue !== null
+          ? await this.registryWriter.write(
+              'HKCU',
+              GPU_PREF_KEY,
+              savedPrev.executablePath,
+              'REG_SZ',
+              savedPrev.rawValue
+            )
+          : await this.registryWriter.deleteValue('HKCU', GPU_PREF_KEY, savedPrev.executablePath);
+      if (regRes.ok) {
+        gpuRestored = true;
+        this.db.deleteKvState(prevKey);
+      } else {
+        this.logger?.warn('gaming', `Não foi possível restaurar preferência de GPU anterior para ${gameId}`, {
+          error: regRes.error
+        });
+      }
+    } else if (!restoreGpuPreference && savedPrev) {
+      this.db.deleteKvState(prevKey);
+    }
+
+    return { deleted, gpuRestored };
   }
 }
 
