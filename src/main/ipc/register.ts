@@ -212,6 +212,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   );
   handle(IPC_INVOKE.servicesList, schemas.emptyArgsSchema, () => deps.services.list());
   handle(IPC_INVOKE.servicesControl, schemas.serviceControlArgsSchema, ({ name, action }) => deps.services.control(name, action));
+  handle(IPC_INVOKE.servicesRestoreMode, schemas.serviceRestoreModeArgsSchema, ({ name }) =>
+    deps.services.restorePreviousStartMode(name)
+  );
   handle(IPC_INVOKE.startupList, schemas.emptyArgsSchema, () => deps.startup.list());
   handle(IPC_INVOKE.startupToggle, schemas.startupToggleArgsSchema, ({ name, origin, enabled }) =>
     deps.startup.setEnabled(name, origin, enabled)

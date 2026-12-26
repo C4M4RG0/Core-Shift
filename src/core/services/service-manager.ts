@@ -151,9 +151,33 @@ export function evaluateServiceProtection(
   return { protected: false, reason: null };
 }
 
+const SC_STATE_BY_CODE: Record<string, string> = {
+  '1': 'STOPPED',
+  '2': 'START_PENDING',
+  '3': 'STOP_PENDING',
+  '4': 'RUNNING',
+  '5': 'CONTINUE_PENDING',
+  '6': 'PAUSE_PENDING',
+  '7': 'PAUSED'
+};
+
+/**
+ * Lê o estado retornado por `sc query` sem depender do rótulo traduzido (`STATE` / `ESTADO` / `ZUSTAND`),
+ * usando o número e a constante fixa Win32 (`1  STOPPED`, `4  RUNNING`, etc.).
+ */
 export function parseScState(stdout: string): string {
-  const match = stdout.match(/STATE\s*:\s*\d+\s+([A-Z_]+)/i);
-  return match ? match[1]!.toUpperCase() : 'UNKNOWN';
+  const match = stdout.match(
+    /:\s*([1-7])\s+(STOPPED|START_PENDING|STOP_PENDING|RUNNING|CONTINUE_PENDING|PAUSE_PENDING|PAUSED)\b/i
+  );
+  if (match) {
+    return match[2]!.toUpperCase();
+  }
+  const codeOnly = stdout.match(/:\s*([1-7])\s+\S+/);
+  const mapped = codeOnly ? SC_STATE_BY_CODE[codeOnly[1]!] : undefined;
+  if (mapped) {
+    return mapped;
+  }
+  return 'UNKNOWN';
 }
 
 export function parseScStartMode(stdout: string): { scArg: 'auto' | 'delayed-auto' | 'demand' | 'disabled'; label: ServiceStartMode } | null {
@@ -231,13 +255,35 @@ export class ServiceManager {
     if (!VALID_SERVICE_NAME.test(serviceName)) {
       throw new Error('Nome de serviço inválido.');
     }
-    const prot = evaluateServiceProtection(
-      serviceName,
-      { name: serviceName, displayName: serviceName, pathName: null },
-      this.lastAntivirusProducts
-    );
-    if (prot.protected && action !== 'start') {
-      throw new Error(`SERVICE_PROTECTED: ${prot.reason}`);
+
+    // 1. Verifica proteção estática (núcleo/segurança do Windows)
+    const staticProt = evaluateServiceProtection(serviceName);
+    if (staticProt.protected && action !== 'start') {
+      throw new Error(`SERVICE_PROTECTED: ${staticProt.reason}`);
+    }
+
+    // 2. Para qualquer ação além de 'start', revalida metadados atuais + antivírus registrados no processo principal (fail-closed)
+    if (action !== 'start') {
+      let raw: RawServicesPayload;
+      try {
+        raw = await this.fetcher();
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `SERVICE_PROTECTION_UNVERIFIED: Não foi possível confirmar se "${serviceName}" é um serviço de antivírus protegido (${detail}). Ação recusada por segurança.`
+        );
+      }
+      const avProducts = raw.antivirusProducts ?? [];
+      this.lastAntivirusProducts = avProducts;
+      const liveSvc = (raw.services ?? []).find((s) => s.name.toLowerCase() === serviceName.toLowerCase());
+      const liveProt = evaluateServiceProtection(
+        serviceName,
+        liveSvc ?? { name: serviceName, displayName: serviceName, pathName: null },
+        avProducts
+      );
+      if (liveProt.protected) {
+        throw new Error(`SERVICE_PROTECTED: ${liveProt.reason}`);
+      }
     }
 
     if (action === 'restart') {
@@ -252,23 +298,30 @@ export class ServiceManager {
 
       const stopped = await this.waitForState(serviceName, 'STOPPED');
       if (!stopped.reached) {
+        // A parada foi aceita mas não confirmou STOPPED no prazo: consulta de novo e tenta religar o serviço
+        const currentCheck = await this.queryServiceState(serviceName);
+        if (currentCheck !== 'RUNNING') {
+          await this.execFn('sc', ['start', serviceName], { timeoutMs: 10000, encoding: 'oem' }).catch(() => {});
+        }
+        const finalState = await this.queryServiceState(serviceName);
         throw new Error(
-          `O serviço ${serviceName} não atingiu o estado STOPPED dentro do prazo (estado atual: ${stopped.lastState}).`
+          `O serviço ${serviceName} não confirmou parada (STOPPED) dentro do prazo; foi feita tentativa de religá-lo (estado final: ${finalState}).`
         );
       }
 
       const startRes = await this.execFn('sc', ['start', serviceName], { timeoutMs: 10000, encoding: 'oem' });
       if (startRes.exitCode !== 0) {
+        const finalState = await this.queryServiceState(serviceName);
         throw new Error(
           sanitizeConsoleOutput(startRes.stdout || startRes.stderr) ||
-            `O serviço ${serviceName} foi parado, mas falhou ao iniciar novamente (código ${startRes.exitCode}).`
+            `O serviço ${serviceName} foi parado, mas falhou ao iniciar novamente (código ${startRes.exitCode}; estado final: ${finalState}).`
         );
       }
 
       const started = await this.waitForState(serviceName, 'RUNNING');
       if (!started.reached) {
         throw new Error(
-          `O serviço ${serviceName} não confirmou o estado RUNNING após reiniciar (estado atual: ${started.lastState}).`
+          `O serviço ${serviceName} não confirmou o estado RUNNING após reiniciar (estado final: ${started.lastState}).`
         );
       }
 
@@ -318,7 +371,11 @@ export class ServiceManager {
     }
 
     if (isStartModeChange && previousMode && this.db) {
-      this.db.setKvState(kvPrevServiceModeKey(serviceName), previousMode);
+      // Preserva o modo ORIGINAL apenas na primeira mudança (duas mudanças seguidas não sobrescrevem o original)
+      const prevKey = kvPrevServiceModeKey(serviceName);
+      if (!this.db.getKvState(prevKey)) {
+        this.db.setKvState(prevKey, previousMode);
+      }
       this.db.recordOperation({
         id: `svc-mode-${Date.now()}-${serviceName}`,
         ts: Date.now(),

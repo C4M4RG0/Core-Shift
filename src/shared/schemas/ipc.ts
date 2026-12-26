@@ -261,6 +261,13 @@ export const serviceControlArgsSchema = z
   })
   .strict();
 
+export const serviceRestoreModeArgsSchema = z
+  .object({
+    name: z.string().min(1).max(120).regex(/^[A-Za-z0-9_.\-$]+$/),
+    confirmed: z.literal(true)
+  })
+  .strict();
+
 export const startupToggleArgsSchema = z
   .object({
     name: z.string().min(1).max(120),

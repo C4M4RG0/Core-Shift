@@ -85,7 +85,20 @@ describe('Etapa 4 — Services (parse PowerShell, erros/timeouts, ações sc.exe
   });
 
   it('valida nome do serviço, protege críticos (permitindo apenas start), executa ações sc.exe e reporta erro ao usuário', async () => {
-    const mgr = new ServiceManager();
+    const mgr = new ServiceManager(undefined, async () => ({
+      services: [
+        {
+          name: 'Spooler',
+          displayName: 'Print Spooler',
+          state: 'Running',
+          startMode: 'Auto',
+          pathName: 'C:\\Windows\\System32\\spoolsv.exe',
+          description: null,
+          dependencies: []
+        }
+      ],
+      antivirusProducts: []
+    }));
 
     // Nome inválido com injeção
     await expect(mgr.control('Spooler & calc', 'stop')).rejects.toThrow(/Nome de serviço inválido/);

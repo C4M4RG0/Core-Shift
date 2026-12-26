@@ -1,12 +1,14 @@
-# Matriz Completa de Testes e Canais IPC — CoreShift v3.0.0
+# Matriz Completa de Testes e Canais IPC — CoreShift v3.0.1
 
-Este documento lista **todos os canais IPC** (`IPC_INVOKE` e `IPC_EVENTS`) definidos em `src/shared/constants/ipc-channels.ts` (157 canais `invoke` + 15 canais `event` = **172 canais**).
+Este documento lista **todos os canais IPC** (`IPC_INVOKE` e `IPC_EVENTS`) definidos em `src/shared/constants/ipc-channels.ts` (158 canais `invoke` + 15 canais `event` = **173 canais**).
 
 A integridade desta matriz é verificada automaticamente por `tests/final-proof-etapa8-v300.test.ts`: qualquer canal adicionado ao app que fique fora desta tabela faz a suíte falhar.
 
+> **Idiomas testados (`tests/fixtures/windows-cli-outputs.ts`)**: `reg.exe`, `sc.exe`, `sfc.exe` e `winget` são cobertos com saídas reais em **PT-BR** e **EN-US** (incluindo decodificação OEM/UTF-16LE e sonda independente de idioma para terceiros idiomas no Registro).
+
 > **Nota sobre VM**: Itens marcados na coluna *Somente em VM* dependem de execução real em Windows com privilégios administrativos (DISM, SFC, CHKDSK, PnPUtil, WinGet, Registro real, `sc.exe`, `powercfg`, discos USB físicos) e **não** são declarados como provados em hardware real quando validados apenas via mocks/simulação.
 
-## Canais `invoke` (157)
+## Canais `invoke` (158)
 
 | Canal IPC | Função | Tela / Módulo | Risco | Testes que cobrem | Casos de falha / borda | Somente em VM |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -60,7 +62,8 @@ A integridade desta matriz é verificada automaticamente por `tests/final-proof-
 | `processes:list` | Lista processos ativos com `startTimeIso` | Processos | Leitura | `tests/processes-expanded.test.ts` | JSON inválido, timeout, erro script | `Get-Process` real |
 | `processes:terminate` | Encerra processo após revalidar PID | Processos | Alteração de sistema | `tests/processes-expanded.test.ts`, `tests/etapa6-gaming-services-startup-duplicates-debloat-v300.test.ts` | Processo protegido, PID reutilizado (`PID_REUSED`), PID encerrado, falha `taskkill` | `taskkill` real |
 | `services:list` | Lista serviços + antivírus `SecurityCenter2` | Serviços | Leitura | `tests/services-expanded.test.ts`, `tests/etapa6-gaming-services-startup-duplicates-debloat-v300.test.ts` | Erro WMI, timeout, antivírus terceiro protegido | `Win32_Service` / `SecurityCenter2` real |
-| `services:control` | Controla serviço (`start`, `stop`, `restart`, modos) | Serviços | Alteração de sistema | `tests/services-expanded.test.ts`, `tests/etapa6-gaming-services-startup-duplicates-debloat-v300.test.ts` | Protegidos (`gpsvc`, `KeyIso`, `VaultSvc`, `BDESVC`, `EFS`), `restart` lento/falho/não volta, salva modo anterior (`AutoDelayed`), sem Admin | `sc.exe` real |
+| `services:control` | Controla serviço (`start`, `stop`, `restart`, modos) | Serviços | Alteração de sistema | `tests/services-expanded.test.ts`, `tests/etapa6-gaming-services-startup-duplicates-debloat-v300.test.ts`, `tests/services-i18n-and-protection-etapa5-v301.test.ts` | Protegidos (`gpsvc`, `KeyIso`, `VaultSvc`, `BDESVC`, `EFS`, antivírus no main fail-closed), `restart` PT-BR/EN-US + tentativa de religar, preserva modo original (`AutoDelayed`), sem Admin | `sc.exe` real |
+| `services:restore-mode` | Restaura modo original de inicialização de serviço | Serviços | Alteração de sistema | `tests/services-i18n-and-protection-etapa5-v301.test.ts` | Sem modo anterior salvo, restaura `delayed-auto` e limpa registro | `sc.exe config` real |
 | `startup:list` | Lista inicialização (64/32-bit, pastas usuário/comum) | Inicialização | Leitura | `tests/management.test.ts`, `tests/release-audit.test.ts` | `StartupApproved` real para pastas e Run32 | Registro/pastas reais |
 | `startup:toggle` | Habilita/desabilita item de `HKCU\...\Run` | Inicialização | Alteração de sistema | `tests/management.test.ts`, `tests/etapa6-gaming-services-startup-duplicates-debloat-v300.test.ts` | Item protegido, HKLM bloqueado, nomes com acento, falha `reg.exe` | Registro real |
 | `apps:list` | Lista apps Win32 e Appx/MSIX | Aplicativos | Leitura | `tests/apps-metadata-and-icons.test.ts` | Fallback de nome amigável | Registro/Appx reais |

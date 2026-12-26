@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, RefreshCw, Shield, Sliders, StopCircle } from 'lucide-react';
+import { Play, RefreshCw, RotateCcw, Shield, Sliders, StopCircle } from 'lucide-react';
 import { translateAppError } from '@shared/lib/error-translator';
 import type { ServiceAction, ServiceEntry } from '@shared/types/management';
+
+type PendingServiceAction =
+  | { svc: ServiceEntry; kind: 'control'; action: ServiceAction }
+  | { svc: ServiceEntry; kind: 'restore-mode' };
+
+const START_MODE_OPTIONS: Array<{ value: '' | ServiceAction; label: string }> = [
+  { value: '', label: 'Alterar modo…' },
+  { value: 'set-auto', label: 'Automático' },
+  { value: 'set-auto-delayed', label: 'Automático (Atrasado)' },
+  { value: 'set-manual', label: 'Manual' },
+  { value: 'set-disabled', label: 'Desativado' }
+];
 
 const SERVICE_ACTION_LABELS: Record<ServiceAction, string> = {
   start: 'Iniciar serviço',
@@ -37,7 +49,7 @@ export function ServicesPage() {
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [loading, setLoading] = useState(false);
-  const [pendingAction, setPendingAction] = useState<{ svc: ServiceEntry; action: ServiceAction } | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingServiceAction | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,7 +83,10 @@ export function ServicesPage() {
     setError(null);
     setMessage(null);
     try {
-      const res = await window.coreshift.management.controlService(pendingAction.svc.name, pendingAction.action);
+      const res =
+        pendingAction.kind === 'restore-mode'
+          ? await window.coreshift.management.restoreServiceMode(pendingAction.svc.name)
+          : await window.coreshift.management.controlService(pendingAction.svc.name, pendingAction.action);
       setMessage(res.message);
       setPendingAction(null);
       await load();
@@ -122,8 +137,13 @@ export function ServicesPage() {
         <Panel className="border-[var(--warn)]">
           <div className="flex items-center justify-between flex-wrap gap-3 text-[12.5px]">
             <div>
-              Confirmar ação <strong>{SERVICE_ACTION_LABELS[pendingAction.action] ?? pendingAction.action}</strong> no serviço{' '}
-              <strong>{pendingAction.svc.displayName}</strong> ({pendingAction.svc.name})?
+              Confirmar ação{' '}
+              <strong>
+                {pendingAction.kind === 'restore-mode'
+                  ? `Restaurar modo original (${pendingAction.svc.previousStartMode ?? 'anterior'})`
+                  : SERVICE_ACTION_LABELS[pendingAction.action] ?? pendingAction.action}
+              </strong>{' '}
+              no serviço <strong>{pendingAction.svc.displayName}</strong> ({pendingAction.svc.name})?
               {pendingAction.svc.dependencies.length > 0 && (
                 <span className="text-[var(--text-secondary)]">
                   {' '}
@@ -210,20 +230,54 @@ export function ServicesPage() {
                         size="sm"
                         variant="secondary"
                         icon={<Play className="w-3 h-3" />}
-                        onClick={() => setPendingAction({ svc: s, action: 'start' })}
+                        onClick={() => setPendingAction({ svc: s, kind: 'control', action: 'start' })}
                       >
                         Iniciar serviço
                       </Button>
                     ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={s.protected}
+                          disabledReason={s.protected ? s.protectedReason ?? 'Serviço protegido do sistema' : undefined}
+                          icon={<StopCircle className="w-3 h-3" />}
+                          onClick={() => setPendingAction({ svc: s, kind: 'control', action: 'stop' })}
+                        >
+                          Parar serviço
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={s.protected}
+                          disabledReason={s.protected ? s.protectedReason ?? 'Serviço protegido do sistema' : undefined}
+                          icon={<RefreshCw className="w-3 h-3" />}
+                          onClick={() => setPendingAction({ svc: s, kind: 'control', action: 'restart' })}
+                        >
+                          Reiniciar
+                        </Button>
+                      </>
+                    )}
+                    {!s.protected && (
+                      <Select
+                        label="Modo"
+                        aria-label={`Alterar modo de inicialização de ${s.displayName}`}
+                        value=""
+                        onChange={(e) => {
+                          const val = e.target.value as '' | ServiceAction;
+                          if (val) setPendingAction({ svc: s, kind: 'control', action: val });
+                        }}
+                        options={START_MODE_OPTIONS}
+                      />
+                    )}
+                    {s.previousStartMode && (
                       <Button
                         size="sm"
-                        variant="secondary"
-                        disabled={s.protected}
-                        disabledReason={s.protected ? s.protectedReason ?? 'Serviço protegido do sistema' : undefined}
-                        icon={<StopCircle className="w-3 h-3" />}
-                        onClick={() => setPendingAction({ svc: s, action: 'stop' })}
+                        variant="ghost"
+                        icon={<RotateCcw className="w-3 h-3" />}
+                        onClick={() => setPendingAction({ svc: s, kind: 'restore-mode' })}
                       >
-                        Parar serviço
+                        Restaurar modo original ({s.previousStartMode})
                       </Button>
                     )}
                   </div>

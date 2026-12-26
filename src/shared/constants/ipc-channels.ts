@@ -54,6 +54,7 @@ export const IPC_INVOKE = {
   processesTerminate: 'processes:terminate',
   servicesList: 'services:list',
   servicesControl: 'services:control',
+  servicesRestoreMode: 'services:restore-mode',
   startupList: 'startup:list',
   startupToggle: 'startup:toggle',
   appsList: 'apps:list',

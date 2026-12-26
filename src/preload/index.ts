@@ -313,6 +313,8 @@ const api = {
     listServices: (): Promise<ServiceEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.servicesList)),
     controlService: (name: string, action: ServiceAction): Promise<{ ok: boolean; message: string }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.servicesControl, { name, action, confirmed: true })),
+    restoreServiceMode: (name: string): Promise<{ ok: boolean; restoredMode: string; message: string }> =>
+      unwrap(ipcRenderer.invoke(IPC_INVOKE.servicesRestoreMode, { name, confirmed: true })),
     listStartup: (): Promise<StartupEntry[]> => unwrap(ipcRenderer.invoke(IPC_INVOKE.startupList)),
     toggleStartup: (name: string, origin: StartupOrigin, enabled: boolean): Promise<{ ok: boolean }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.startupToggle, { name, origin, enabled, confirmed: true })),
