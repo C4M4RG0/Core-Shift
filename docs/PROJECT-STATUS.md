@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-26  
-> **Versão atual**: `3.0.1` (Etapas 1–2 concluídas sobre `v3.0.0` commit `f8bd87e`: corrigida regressão crítica do `reg.exe` em Windows pt-BR + sonda independente de idioma via `.NET Microsoft.Win32.Registry`; corrigidos todos os códigos HRESULT oficiais do WinGet e mensagens reais do SFC em PT-BR/EN-US com UTF-16LE e código 0 vazio como inconclusivo)  
+> **Versão atual**: `3.0.1` (Etapas 1–3 concluídas sobre `v3.0.0` commit `f8bd87e`: corrigida regressão crítica do `reg.exe` em Windows pt-BR + sonda independente de idioma; corrigidos todos os códigos HRESULT oficiais do WinGet e mensagens reais do SFC em PT-BR/EN-US; corrigidas exclusões `ExcludeKey` do Winapp2 acima/igual/abaixo da raiz com normalização canônica e fronteira de pasta)  
 > **Schema SQLite**: versão `13` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`, `debloat_snapshots`, `duplicate_removals`, `maintenance_runs`, `app_kv_state`)
 
 Este documento permite que outro engenheiro ou agente de IA retome o desenvolvimento imediatamente sem reconstruir o histórico completo da conversa.
