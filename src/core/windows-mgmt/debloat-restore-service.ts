@@ -1,6 +1,7 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, runLongBinary } from '@core/security/exec';
+import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   DebloatCompareItemStatus,
@@ -503,9 +504,15 @@ export class DebloatRestoreService {
         const res = await this.wingetAdapter.installPackage(recipe.msStoreId!, 'msstore', undefined, {
           acceptSourceAgreements: true
         });
-        if (res.exitCode !== 0) {
-          const errText = sanitizeConsoleOutput([res.stderr, res.stdout].filter(Boolean).join(' '));
-          throw new Error(errText || `winget retornou código ${res.exitCode}.`);
+        const combinedOut = sanitizeConsoleOutput([res.stderr, res.stdout].filter(Boolean).join(' '));
+        const wgInfo = interpretWinGetExitCode(res.exitCode, combinedOut);
+        if (wgInfo.kind === 'reboot-required' || wgInfo.kind === 'reboot-initiated') {
+          this.logger?.info('debloat', `Pacote reinstalado via msstore (reinicialização pendente): ${recipe.msStoreId}`);
+          return { rebootRequired: true };
+        }
+        if (wgInfo.isFailure) {
+          const msg = wgInfo.kind !== 'unknown-error' ? wgInfo.message : combinedOut || `winget retornou código ${res.exitCode}.`;
+          throw new Error(msg);
         }
         this.logger?.info('debloat', `Pacote reinstalado via msstore: ${recipe.msStoreId}`);
         return { rebootRequired: false };

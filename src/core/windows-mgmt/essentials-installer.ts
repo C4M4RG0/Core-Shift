@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -272,6 +273,8 @@ export class EssentialsInstallerService {
           });
 
           item.exitCode = res.exitCode;
+          const combinedOut = `${res.stderr} ${res.stdout}`;
+          const wgInfo = interpretWinGetExitCode(res.exitCode, combinedOut);
 
           // Detecta se a própria ferramenta WinGet ficou indisponível (erro de spawn -1 / ENOENT)
           if (res.exitCode === -1 && /ENOENT|WinGet/i.test(res.stderr)) {
@@ -279,6 +282,36 @@ export class EssentialsInstallerService {
             item.status = 'failed';
             item.progressPct = null;
             item.message = res.stderr.trim() || 'WinGet indisponível durante a instalação.';
+            item.finishedAt = Date.now();
+            this.recordHistory(item, 'failed');
+            this.emitChange();
+            continue;
+          }
+
+          if (wgInfo.kind === 'already-installed' || wgInfo.kind === 'newer-version-installed') {
+            item.status = 'already-installed';
+            item.progressPct = null;
+            item.message = wgInfo.message;
+            item.finishedAt = Date.now();
+            this.recordHistory(item, 'skipped');
+            this.emitChange();
+            continue;
+          }
+
+          if (wgInfo.kind === 'reboot-required' || wgInfo.kind === 'reboot-initiated') {
+            item.status = 'installed';
+            item.progressPct = null;
+            item.message = `${wgInfo.message} (código ${res.exitCode}).`;
+            item.finishedAt = Date.now();
+            this.recordHistory(item, 'success');
+            this.emitChange();
+            continue;
+          }
+
+          if (wgInfo.kind === 'failed-reboot-required' || wgInfo.kind === 'agreements-required' || wgInfo.kind === 'cancelled' || wgInfo.kind === 'no-applicable-installer') {
+            item.status = 'failed';
+            item.progressPct = null;
+            item.message = `${wgInfo.message} (código ${res.exitCode}).`;
             item.finishedAt = Date.now();
             this.recordHistory(item, 'failed');
             this.emitChange();

@@ -1,10 +1,6 @@
 import crypto from 'node:crypto';
 import { isUacDeniedOrCanceledError } from '@core/security/elevation-error';
-import {
-  isWinGetAgreementsNotAccepted,
-  isWinGetRebootRequired,
-  isWinGetUpdateNotApplicable
-} from '@core/security/windows-exit-codes';
+import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -299,19 +295,24 @@ export class AppsUpdaterService {
           item.exitCode = res.exitCode;
           item.progressPct = null;
           const combinedOut = `${res.stderr} ${res.stdout}`;
+          const wgInfo = interpretWinGetExitCode(res.exitCode, combinedOut);
 
-          if (isWinGetRebootRequired(res.exitCode)) {
+          if (wgInfo.kind === 'reboot-required' || wgInfo.kind === 'reboot-initiated') {
             item.status = 'reboot-required';
-            item.message = `Atualização instalada; reinicialização necessária (código ${res.exitCode}).`;
+            item.message = `${wgInfo.message} (código ${res.exitCode}).`;
             item.finishedAt = Date.now();
             this.recordHistory(item);
             this.emitChange();
             continue;
           }
 
-          if (isWinGetUpdateNotApplicable(res.exitCode)) {
+          if (
+            wgInfo.kind === 'already-up-to-date' ||
+            wgInfo.kind === 'newer-version-installed' ||
+            wgInfo.kind === 'already-installed'
+          ) {
             item.status = 'already-up-to-date';
-            item.message = 'O WinGet informou que esta atualização não é aplicável ou o aplicativo já está atualizado.';
+            item.message = wgInfo.message;
             item.finishedAt = Date.now();
             this.recordHistory(item);
             this.emitChange();
@@ -338,17 +339,17 @@ export class AppsUpdaterService {
                 'O WinGet retornou código 0, mas a nova consulta não confirmou alteração de versão. Verifique o aplicativo manualmente.';
             }
           } else {
-            const agreementsNeeded = isWinGetAgreementsNotAccepted(res.exitCode, combinedOut);
             const uacDenied = isUacDeniedOrCanceledError(res.exitCode, combinedOut);
             item.status = 'failed';
             const snippet = `${res.stderr || res.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' — ');
-            item.message = agreementsNeeded
-              ? 'O WinGet exige aceite explícito dos termos do pacote/fonte antes de prosseguir.'
-              : uacDenied
-                ? `Atualização cancelada ou elevação (UAC) recusada (código ${res.exitCode}).`
-                : snippet
-                  ? `Falha na atualização (código ${res.exitCode}): ${snippet.slice(0, 220)}`
-                  : `Falha na atualização (código ${res.exitCode}).`;
+            item.message =
+              wgInfo.kind !== 'unknown-error'
+                ? `${wgInfo.message} (código ${res.exitCode}).`
+                : uacDenied
+                  ? `Atualização cancelada ou elevação (UAC) recusada (código ${res.exitCode}).`
+                  : snippet
+                    ? `Falha na atualização (código ${res.exitCode}): ${snippet.slice(0, 220)}`
+                    : `Falha na atualização (código ${res.exitCode}).`;
           }
         } catch (err) {
           item.status = 'failed';
