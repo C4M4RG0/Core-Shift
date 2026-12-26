@@ -1,6 +1,7 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, runLongBinary, spawnDetachedBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   IntegrityCheckKind,
@@ -34,50 +35,61 @@ export class ToolsService {
    * Nunca modifica arquivos do sistema automaticamente.
    */
   async runIntegrityCheck(kind: IntegrityCheckKind): Promise<IntegrityCheckResult> {
-    const started = Date.now();
-    let binary: 'sfc' | 'dism';
-    let args: string[];
+    const label =
+      kind === 'sfc-verify'
+        ? 'Verificação SFC (/verifyonly)'
+        : kind === 'dism-check'
+          ? 'Verificação DISM (/CheckHealth)'
+          : 'Verificação DISM (/ScanHealth)';
+    const lockHandle = globalWindowsOpLock.acquire(`tools:${kind}`, label);
+    try {
+      const started = Date.now();
+      let binary: 'sfc' | 'dism';
+      let args: string[];
 
-    if (kind === 'sfc-verify') {
-      binary = 'sfc';
-      args = ['/verifyonly'];
-    } else if (kind === 'dism-check') {
-      binary = 'dism';
-      args = ['/Online', '/Cleanup-Image', '/CheckHealth'];
-    } else {
-      binary = 'dism';
-      args = ['/Online', '/Cleanup-Image', '/ScanHealth'];
+      if (kind === 'sfc-verify') {
+        binary = 'sfc';
+        args = ['/verifyonly'];
+      } else if (kind === 'dism-check') {
+        binary = 'dism';
+        args = ['/Online', '/Cleanup-Image', '/CheckHealth'];
+      } else {
+        binary = 'dism';
+        args = ['/Online', '/Cleanup-Image', '/ScanHealth'];
+      }
+
+      const res =
+        this.runner === runBinary
+          ? await runLongBinary(binary, args, { encoding: 'oem', expectedDurationMs: 120_000 })
+          : await this.runner(binary, args, { timeoutMs: 120000, encoding: 'oem' });
+      const durationMs = Date.now() - started;
+      const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
+      const requiresAdmin = isElevationRequiredError(res.exitCode, output);
+      const ok = res.exitCode === 0 && !requiresAdmin;
+
+      let summary: string;
+      if (requiresAdmin) {
+        summary = 'Esta verificação exige que o CoreShift seja executado como Administrador.';
+      } else if (ok) {
+        summary = 'Verificação concluída sem erros críticos reportados pelo utilitário do Windows.';
+      } else {
+        summary = `Verificação finalizada com código ${res.exitCode}. Revise a saída detalhada abaixo.`;
+      }
+
+      this.logger?.info('tools', `Integridade (${kind}): exit=${res.exitCode}, requiresAdmin=${requiresAdmin}, ${durationMs}ms`);
+      return {
+        kind,
+        ok,
+        requiresAdmin,
+        exitCode: res.exitCode,
+        summary,
+        output: output.slice(0, 12000),
+        durationMs,
+        checkedAt: Date.now()
+      };
+    } finally {
+      lockHandle.release();
     }
-
-    const res =
-      this.runner === runBinary
-        ? await runLongBinary(binary, args, { encoding: 'oem', expectedDurationMs: 120_000 })
-        : await this.runner(binary, args, { timeoutMs: 120000, encoding: 'oem' });
-    const durationMs = Date.now() - started;
-    const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
-    const requiresAdmin = isElevationRequiredError(res.exitCode, output);
-    const ok = res.exitCode === 0 && !requiresAdmin;
-
-    let summary: string;
-    if (requiresAdmin) {
-      summary = 'Esta verificação exige que o CoreShift seja executado como Administrador.';
-    } else if (ok) {
-      summary = 'Verificação concluída sem erros críticos reportados pelo utilitário do Windows.';
-    } else {
-      summary = `Verificação finalizada com código ${res.exitCode}. Revise a saída detalhada abaixo.`;
-    }
-
-    this.logger?.info('tools', `Integridade (${kind}): exit=${res.exitCode}, requiresAdmin=${requiresAdmin}, ${durationMs}ms`);
-    return {
-      kind,
-      ok,
-      requiresAdmin,
-      exitCode: res.exitCode,
-      summary,
-      output: output.slice(0, 12000),
-      durationMs,
-      checkedAt: Date.now()
-    };
   }
 
   /**

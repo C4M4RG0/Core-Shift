@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { isUacDeniedOrCanceledError } from '@core/security/elevation-error';
 import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -155,61 +156,71 @@ export class AppsUpdaterService {
         'QUEUE_ALREADY_RUNNING: Já existe uma fila do WinGet em andamento (Instalar essenciais ou Atualizar aplicativos).'
       );
     }
-    if (!Array.isArray(offerTokens) || offerTokens.length === 0) {
-      this.queueLock.release('app-updates');
-      throw new Error('EMPTY_SELECTION: Selecione ao menos um aplicativo elegível para atualizar.');
-    }
-
-    const selected: AppUpgradeCandidate[] = [];
-    const seen = new Set<string>();
-    for (const token of offerTokens) {
-      if (seen.has(token)) continue;
-      seen.add(token);
-      const cand = this.lastCandidates.get(token);
-      if (!cand) {
-        this.queueLock.release('app-updates');
-        throw new Error(`OFFER_NOT_FOUND: Oferta "${token}" não existe na última busca. Faça uma nova busca.`);
+    let lockHandle: { release: () => void } | null = null;
+    let handoffToLoop = false;
+    try {
+      lockHandle = globalWindowsOpLock.acquire('app-updates', 'Atualizar aplicativos (WinGet)');
+      if (!Array.isArray(offerTokens) || offerTokens.length === 0) {
+        throw new Error('EMPTY_SELECTION: Selecione ao menos um aplicativo elegível para atualizar.');
       }
-      if (!cand.eligible) {
-        this.queueLock.release('app-updates');
-        throw new Error(
-          `OFFER_INELIGIBLE: "${cand.name}" não está elegível (${cand.ineligibleReason ?? 'bloqueado'}).`
-        );
+
+      const selected: AppUpgradeCandidate[] = [];
+      const seen = new Set<string>();
+      for (const token of offerTokens) {
+        if (seen.has(token)) continue;
+        seen.add(token);
+        const cand = this.lastCandidates.get(token);
+        if (!cand) {
+          throw new Error(`OFFER_NOT_FOUND: Oferta "${token}" não existe na última busca. Faça uma nova busca.`);
+        }
+        if (!cand.eligible) {
+          throw new Error(
+            `OFFER_INELIGIBLE: "${cand.name}" não está elegível (${cand.ineligibleReason ?? 'bloqueado'}).`
+          );
+        }
+        selected.push(cand);
       }
-      selected.push(cand);
+
+      const now = Date.now();
+      this.queue = {
+        runId: `upgrun-${now}-${crypto.randomBytes(3).toString('hex')}`,
+        running: true,
+        stopAfterCurrent: false,
+        startedAt: now,
+        finishedAt: null,
+        items: selected.map((c) => ({
+          offerToken: c.offerToken,
+          name: c.name,
+          wingetId: c.wingetId,
+          source: c.source,
+          previousVersion: c.installedVersion,
+          targetVersion: c.availableVersion,
+          actualVersionAfter: null,
+          status: 'queued',
+          progressPct: null,
+          message: 'Aguardando na fila.',
+          exitCode: null,
+          startedAt: null,
+          finishedAt: null
+        }))
+      };
+      this.emitChange();
+
+      handoffToLoop = true;
+      const acquiredLock = lockHandle;
+      this.activeRunPromise = this.processQueue().finally(() => {
+        this.activeRunPromise = null;
+        this.queueLock.release('app-updates');
+        acquiredLock.release();
+      });
+
+      return this.getQueueState();
+    } finally {
+      if (!handoffToLoop) {
+        this.queueLock.release('app-updates');
+        lockHandle?.release();
+      }
     }
-
-    const now = Date.now();
-    this.queue = {
-      runId: `upgrun-${now}-${crypto.randomBytes(3).toString('hex')}`,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: now,
-      finishedAt: null,
-      items: selected.map((c) => ({
-        offerToken: c.offerToken,
-        name: c.name,
-        wingetId: c.wingetId,
-        source: c.source,
-        previousVersion: c.installedVersion,
-        targetVersion: c.availableVersion,
-        actualVersionAfter: null,
-        status: 'queued',
-        progressPct: null,
-        message: 'Aguardando na fila.',
-        exitCode: null,
-        startedAt: null,
-        finishedAt: null
-      }))
-    };
-    this.emitChange();
-
-    this.activeRunPromise = this.processQueue().finally(() => {
-      this.activeRunPromise = null;
-      this.queueLock.release('app-updates');
-    });
-
-    return this.getQueueState();
   }
 
   requestStopAfterCurrent(): AppUpgradeQueueState {

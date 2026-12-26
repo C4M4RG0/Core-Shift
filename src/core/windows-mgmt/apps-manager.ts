@@ -1,6 +1,7 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, runLongBinary } from '@core/security/exec';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import { runScriptJson } from '@core/security/powershell';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -261,65 +262,77 @@ export class AppsManager {
       throw new Error('Já existe uma fila de remoção de aplicativos em andamento.');
     }
 
-    const seen = new Set<string>();
-    const uniqueTargets: DebloatBatchTarget[] = [];
-    for (const t of targets) {
-      const key = t.packageFullName.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      uniqueTargets.push(t);
-    }
-
-    if (uniqueTargets.length === 0) {
-      throw new Error('Selecione ao menos um pacote elegível para remoção.');
-    }
-
-    const eligibleSnapshotItems: DebloatSnapshotItem[] = [];
-    for (const t of uniqueTargets) {
-      const prot = evaluateAppProtection(t.name, 'store-appx');
-      const cat = matchDebloatCatalogByAppx(t.name);
-      if (prot.protected || cat?.protected) continue;
-      eligibleSnapshotItems.push(
-        buildSnapshotItemForAppxUser(this.lastInventoryByKey, t.name, t.packageFullName, t.displayName)
-      );
-    }
-
-    if (eligibleSnapshotItems.length > 0) {
-      const batchLabel =
-        eligibleSnapshotItems.length === 1
-          ? `Debloat: ${eligibleSnapshotItems[0]!.displayName}`
-          : `Debloat em lote (${eligibleSnapshotItems.length} itens)`;
-      recordPreRemovalSnapshot(this.debloatSnapshots, this.logger, batchLabel, 'batch', eligibleSnapshotItems);
-    }
-
     const runId = `debloat-${Date.now()}`;
-    this.queueState = {
-      runId,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: Date.now(),
-      finishedAt: null,
-      items: uniqueTargets.map((t) => {
-        const cat = matchDebloatCatalogByAppx(t.name);
-        return {
-          name: t.name,
-          packageFullName: t.packageFullName,
-          displayName: t.displayName,
-          status: 'queued',
-          message: null,
-          reinstallGuide: cat?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null),
-          startedAt: null,
-          finishedAt: null
-        };
-      })
-    };
-    this.emitQueueState();
+    const lockHandle = globalWindowsOpLock.acquire(`debloat-batch:${runId}`, 'Remoção em lote (Debloat)');
+    let handoffToLoop = false;
+    try {
+      const seen = new Set<string>();
+      const uniqueTargets: DebloatBatchTarget[] = [];
+      for (const t of targets) {
+        const key = t.packageFullName.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        uniqueTargets.push(t);
+      }
 
-    void this.runDebloatQueueLoop(onFinished);
-    return this.getDebloatQueueState();
+      if (uniqueTargets.length === 0) {
+        throw new Error('Selecione ao menos um pacote elegível para remoção.');
+      }
+
+      const eligibleSnapshotItems: DebloatSnapshotItem[] = [];
+      for (const t of uniqueTargets) {
+        const prot = evaluateAppProtection(t.name, 'store-appx');
+        const cat = matchDebloatCatalogByAppx(t.name);
+        if (prot.protected || cat?.protected) continue;
+        eligibleSnapshotItems.push(
+          buildSnapshotItemForAppxUser(this.lastInventoryByKey, t.name, t.packageFullName, t.displayName)
+        );
+      }
+
+      if (eligibleSnapshotItems.length > 0) {
+        const batchLabel =
+          eligibleSnapshotItems.length === 1
+            ? `Debloat: ${eligibleSnapshotItems[0]!.displayName}`
+            : `Debloat em lote (${eligibleSnapshotItems.length} itens)`;
+        recordPreRemovalSnapshot(this.debloatSnapshots, this.logger, batchLabel, 'batch', eligibleSnapshotItems);
+      }
+
+      this.queueState = {
+        runId,
+        running: true,
+        stopAfterCurrent: false,
+        startedAt: Date.now(),
+        finishedAt: null,
+        items: uniqueTargets.map((t) => {
+          const cat = matchDebloatCatalogByAppx(t.name);
+          return {
+            name: t.name,
+            packageFullName: t.packageFullName,
+            displayName: t.displayName,
+            status: 'queued',
+            message: null,
+            reinstallGuide: cat?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null),
+            startedAt: null,
+            finishedAt: null
+          };
+        })
+      };
+      this.emitQueueState();
+
+      handoffToLoop = true;
+      void this.runDebloatQueueLoop(lockHandle, onFinished);
+      return this.getDebloatQueueState();
+    } finally {
+      if (!handoffToLoop) {
+        lockHandle.release();
+      }
+    }
   }
 
-  private async runDebloatQueueLoop(onFinished?: (finalState: DebloatQueueState) => void): Promise<void> {
+  private async runDebloatQueueLoop(
+    lockHandle: { release: () => void },
+    onFinished?: (finalState: DebloatQueueState) => void
+  ): Promise<void> {
     try {
       for (const item of this.queueState.items) {
         if (this.queueState.stopAfterCurrent) {
@@ -361,6 +374,7 @@ export class AppsManager {
     } finally {
       this.queueState.running = false;
       this.queueState.finishedAt = Date.now();
+      lockHandle.release();
       const finalSnap = this.getDebloatQueueState();
       this.emitQueueState();
       onFinished?.(finalSnap);

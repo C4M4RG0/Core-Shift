@@ -2,6 +2,7 @@ import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, runLongBinary } from '@core/security/exec';
 import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { AppLogger } from '@core/storage/logger';
 import type {
   DebloatCompareItemStatus,
@@ -279,71 +280,81 @@ export class DebloatRestoreService {
       throw new Error('Já existe uma fila de restauração do Debloat em andamento.');
     }
 
-    const record = this.snapshots.getSnapshot(params.snapshotId);
-    if (!record) {
-      throw new Error('Snapshot de Debloat não encontrado.');
-    }
-    if (!record.integrityOk) {
-      throw new Error('SNAPSHOT_INTEGRITY_INVALID: A integridade SHA-256 deste snapshot é inválida; restauração bloqueada.');
-    }
-
-    const selectedItems = params.itemId
-      ? record.payload.items.filter((i) => i.id === params.itemId)
-      : [...record.payload.items];
-
-    if (selectedItems.length === 0) {
-      throw new Error('Nenhum item correspondente encontrado neste snapshot.');
-    }
-
-    for (const item of selectedItems) {
-      const check = validateDebloatRestoreItem(item);
-      if (!check.valid) {
-        throw new Error(`INVALID_SNAPSHOT_TARGET: ${check.reason ?? 'Identificador técnico inválido.'}`);
-      }
-    }
-
-    const needsMsStore = selectedItems.some((i) => i.restorationRecipe.kind === 'winget-msstore');
-    if (needsMsStore) {
-      if (params.acceptMsStoreTerms === true) {
-        this.msstoreTermsAccepted = true;
-      }
-      if (!this.msstoreTermsAccepted) {
-        throw new Error(
-          'MSSTORE_TERMS_REQUIRED: O winget exige aceitar os termos de uso da origem msstore antes de reinstalar aplicativos da Microsoft Store.'
-        );
-      }
-    }
-
     const runId = `debloat-restore-${Date.now()}`;
-    this.queueState = {
-      runId,
-      snapshotId: record.id,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: Date.now(),
-      finishedAt: null,
-      items: selectedItems.map((i) => ({
-        itemId: i.id,
-        displayName: i.displayName,
-        scope: i.scope,
-        restorationClass: i.restorationClass,
-        status: 'queued',
-        message: null,
-        manualGuide: i.restorationRecipe.manualGuide ?? null,
-        rebootRequired: false,
-        startedAt: null,
-        finishedAt: null
-      }))
-    };
-    this.emitQueueState();
+    const lockHandle = globalWindowsOpLock.acquire(`debloat-restore:${runId}`, 'Restauração do Debloat');
+    let handoffToLoop = false;
+    try {
+      const record = this.snapshots.getSnapshot(params.snapshotId);
+      if (!record) {
+        throw new Error('Snapshot de Debloat não encontrado.');
+      }
+      if (!record.integrityOk) {
+        throw new Error('SNAPSHOT_INTEGRITY_INVALID: A integridade SHA-256 deste snapshot é inválida; restauração bloqueada.');
+      }
 
-    void this.runRestoreLoop(record.id, selectedItems, onFinished);
-    return this.getQueueState();
+      const selectedItems = params.itemId
+        ? record.payload.items.filter((i) => i.id === params.itemId)
+        : [...record.payload.items];
+
+      if (selectedItems.length === 0) {
+        throw new Error('Nenhum item correspondente encontrado neste snapshot.');
+      }
+
+      for (const item of selectedItems) {
+        const check = validateDebloatRestoreItem(item);
+        if (!check.valid) {
+          throw new Error(`INVALID_SNAPSHOT_TARGET: ${check.reason ?? 'Identificador técnico inválido.'}`);
+        }
+      }
+
+      const needsMsStore = selectedItems.some((i) => i.restorationRecipe.kind === 'winget-msstore');
+      if (needsMsStore) {
+        if (params.acceptMsStoreTerms === true) {
+          this.msstoreTermsAccepted = true;
+        }
+        if (!this.msstoreTermsAccepted) {
+          throw new Error(
+            'MSSTORE_TERMS_REQUIRED: O winget exige aceitar os termos de uso da origem msstore antes de reinstalar aplicativos da Microsoft Store.'
+          );
+        }
+      }
+
+      this.queueState = {
+        runId,
+        snapshotId: record.id,
+        running: true,
+        stopAfterCurrent: false,
+        startedAt: Date.now(),
+        finishedAt: null,
+        items: selectedItems.map((i) => ({
+          itemId: i.id,
+          displayName: i.displayName,
+          scope: i.scope,
+          restorationClass: i.restorationClass,
+          status: 'queued',
+          message: null,
+          manualGuide: i.restorationRecipe.manualGuide ?? null,
+          rebootRequired: false,
+          startedAt: null,
+          finishedAt: null
+        }))
+      };
+      this.emitQueueState();
+
+      handoffToLoop = true;
+      void this.runRestoreLoop(record.id, selectedItems, lockHandle, onFinished);
+      return this.getQueueState();
+    } finally {
+      if (!handoffToLoop) {
+        lockHandle.release();
+      }
+    }
   }
 
   private async runRestoreLoop(
     snapshotId: string,
     selectedItems: DebloatSnapshotItem[],
+    lockHandle: { release: () => void },
     onFinished?: (finalState: DebloatRestoreQueueState) => void
   ): Promise<void> {
     const byId = new Map(selectedItems.map((i) => [i.id, i]));
@@ -422,6 +433,7 @@ export class DebloatRestoreService {
     } finally {
       this.queueState.running = false;
       this.queueState.finishedAt = Date.now();
+      lockHandle.release();
       const finalSnap = this.getQueueState();
       this.emitQueueState();
       onFinished?.(finalSnap);

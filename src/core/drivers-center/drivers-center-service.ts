@@ -20,6 +20,7 @@ import {
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary, runLongBinary } from '@core/security/exec';
 import { downloadOfficialFileSafe } from '@core/security/safe-download';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
@@ -562,66 +563,77 @@ export class DriversCenterService {
       throw new Error('EMPTY_SELECTION: Selecione ao menos uma oferta elegível.');
     }
 
-    const resolvedPairs: Array<{ dev: ResolvedDriverDevice; offer: DriverOffer }> = [];
-    for (const sel of req.selections) {
-      const dev = this.lastDevicesById.get(sel.deviceId);
-      if (!dev) {
-        throw new Error(`DEVICE_NOT_RESOLVED: Dispositivo ${sel.deviceId} não está na lista atual.`);
-      }
-      if (dev.category === 'storage') {
-        throw new Error('STORAGE_BLOCKED: Controladores de armazenamento/boot não entram na fila automática.');
-      }
-      const offer = dev.offers.find((o) => o.offerId === sel.offerId);
-      if (!offer) {
-        throw new Error(`OFFER_NOT_RESOLVED: Oferta ${sel.offerId} não pertence ao dispositivo.`);
-      }
-      if (offer.kind === 'firmware') {
-        throw new Error('FIRMWARE_BLOCKED: Gravação de firmware não entra na fila automática.');
-      }
-      if (!offer.selectable) {
-        throw new Error(`OFFER_NOT_SELECTABLE: A oferta "${offer.title}" não é elegível para instalação assistida.`);
-      }
-      resolvedPairs.push({ dev, offer });
-    }
-
     const now = Date.now();
-    this.queue = {
-      runId: `drv-${now}-${crypto.randomBytes(3).toString('hex')}`,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: now,
-      finishedAt: null,
-      restorePointMessage: null,
-      items: resolvedPairs.map(({ dev, offer }) => ({
-        deviceId: dev.deviceId,
-        instanceId: dev.instanceId,
-        deviceName: dev.displayName,
-        offerId: offer.offerId,
-        offerTitle: offer.title,
-        kind: offer.kind,
-        delivery: offer.delivery,
-        previousVersion: dev.driverVersion,
-        previousInf: dev.driverInfName,
-        targetVersion: offer.proposedVersion,
-        confirmedVersionAfter: null,
-        backupExported: false,
-        backupPath: null,
-        backupDetail: null,
-        status: 'queued',
-        progressPct: null,
-        message: null,
-        fallbackManualUrl: null,
-        startedAt: null,
-        finishedAt: null
-      }))
-    };
-    this.emitChange();
+    const runId = `drv-${now}-${crypto.randomBytes(3).toString('hex')}`;
+    const lockHandle = globalWindowsOpLock.acquire(`drivers-center:${runId}`, 'Instalação de drivers');
+    let handoffToLoop = false;
+    try {
+      const resolvedPairs: Array<{ dev: ResolvedDriverDevice; offer: DriverOffer }> = [];
+      for (const sel of req.selections) {
+        const dev = this.lastDevicesById.get(sel.deviceId);
+        if (!dev) {
+          throw new Error(`DEVICE_NOT_RESOLVED: Dispositivo ${sel.deviceId} não está na lista atual.`);
+        }
+        if (dev.category === 'storage') {
+          throw new Error('STORAGE_BLOCKED: Controladores de armazenamento/boot não entram na fila automática.');
+        }
+        const offer = dev.offers.find((o) => o.offerId === sel.offerId);
+        if (!offer) {
+          throw new Error(`OFFER_NOT_RESOLVED: Oferta ${sel.offerId} não pertence ao dispositivo.`);
+        }
+        if (offer.kind === 'firmware') {
+          throw new Error('FIRMWARE_BLOCKED: Gravação de firmware não entra na fila automática.');
+        }
+        if (!offer.selectable) {
+          throw new Error(`OFFER_NOT_SELECTABLE: A oferta "${offer.title}" não é elegível para instalação assistida.`);
+        }
+        resolvedPairs.push({ dev, offer });
+      }
 
-    this.activeRunPromise = this.runQueueLoop(resolvedPairs, req.createRestorePoint).finally(() => {
-      this.activeRunPromise = null;
-    });
+      this.queue = {
+        runId,
+        running: true,
+        stopAfterCurrent: false,
+        startedAt: now,
+        finishedAt: null,
+        restorePointMessage: null,
+        items: resolvedPairs.map(({ dev, offer }) => ({
+          deviceId: dev.deviceId,
+          instanceId: dev.instanceId,
+          deviceName: dev.displayName,
+          offerId: offer.offerId,
+          offerTitle: offer.title,
+          kind: offer.kind,
+          delivery: offer.delivery,
+          previousVersion: dev.driverVersion,
+          previousInf: dev.driverInfName,
+          targetVersion: offer.proposedVersion,
+          confirmedVersionAfter: null,
+          backupExported: false,
+          backupPath: null,
+          backupDetail: null,
+          status: 'queued',
+          progressPct: null,
+          message: null,
+          fallbackManualUrl: null,
+          startedAt: null,
+          finishedAt: null
+        }))
+      };
+      this.emitChange();
 
-    return this.getQueueState();
+      handoffToLoop = true;
+      this.activeRunPromise = this.runQueueLoop(resolvedPairs, req.createRestorePoint).finally(() => {
+        this.activeRunPromise = null;
+        lockHandle.release();
+      });
+
+      return this.getQueueState();
+    } finally {
+      if (!handoffToLoop) {
+        lockHandle.release();
+      }
+    }
   }
 
   private async runQueueLoop(

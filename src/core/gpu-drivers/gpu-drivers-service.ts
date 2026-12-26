@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { downloadOfficialFileSafe } from '@core/security/safe-download';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { HardwareCollector } from '@core/hardware/collector';
 import {
   formatSignatureAuditNote,
@@ -231,60 +232,70 @@ export class GpuDriversService {
       throw new Error('INSTALL_ALREADY_RUNNING: Já existe uma instalação de driver de vídeo em andamento.');
     }
 
-    if (!this.lastReports.has(gpuId)) {
-      await this.getStatus(false);
-    }
-
-    const gpuReport = this.lastReports.get(gpuId);
-    if (!gpuReport) {
-      throw new Error(`GPU_NOT_FOUND: Adaptador "${gpuId}" não encontrado no inventário atual.`);
-    }
-
-    const offer = gpuReport.offers.find((o) => o.offerId === offerId);
-    if (!offer) {
-      throw new Error(`OFFER_NOT_FOUND: Oferta "${offerId}" não disponível para esta GPU.`);
-    }
-
-    // Ação: abrir NVIDIA App instalado localmente
-    if (offer.kind === 'open-nvidia-app') {
-      if (!gpuReport.software.executablePath) {
-        throw new Error('Executável do NVIDIA App não encontrado localmente.');
-      }
-      await this.adapters.launchLocalApp(gpuReport.software.executablePath);
-      this.logger?.info('gpu-drivers', `NVIDIA App aberto pelo usuário para ${gpuReport.name}`);
-      return this.getJobState();
-    }
-
-    // Ação manual: abrir página oficial no navegador
-    const pkg = this.lastPackages.get(`${gpuId}::${offerId}`);
-    if (offer.kind === 'open-official-page' || !pkg?.downloadUrl) {
-      await this.adapters.openExternalUrl(offer.officialPageUrl);
-      this.logger?.info('gpu-drivers', `Página oficial aberta para ${gpuReport.name}: ${offer.officialPageUrl}`);
-      return this.getJobState();
-    }
-
-    // Fluxo assistido com download validado + Authenticode + execução interativa
     const jobId = `gpudrv-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-    this.job = {
-      jobId,
-      gpuId,
-      offerId,
-      gpuName: gpuReport.name,
-      offerTitle: offer.title,
-      status: 'downloading',
-      progressPct: null,
-      message: `Baixando instalador oficial de ${pkg.sourceLabel}...`,
-      startedAt: Date.now(),
-      finishedAt: null,
-      officialFallbackUrl: offer.officialPageUrl
-    };
-    this.emitJob();
+    const lockHandle = globalWindowsOpLock.acquire(`gpu-drivers:${jobId}`, 'Instalação de driver de vídeo');
+    let handoffToJob = false;
+    try {
+      if (!this.lastReports.has(gpuId)) {
+        await this.getStatus(false);
+      }
 
-    this.activeJobPromise = this.executeAssistedInstall(gpuReport, pkg).finally(() => {
-      this.activeJobPromise = null;
-    });
+      const gpuReport = this.lastReports.get(gpuId);
+      if (!gpuReport) {
+        throw new Error(`GPU_NOT_FOUND: Adaptador "${gpuId}" não encontrado no inventário atual.`);
+      }
 
-    return this.getJobState();
+      const offer = gpuReport.offers.find((o) => o.offerId === offerId);
+      if (!offer) {
+        throw new Error(`OFFER_NOT_FOUND: Oferta "${offerId}" não disponível para esta GPU.`);
+      }
+
+      // Ação: abrir NVIDIA App instalado localmente
+      if (offer.kind === 'open-nvidia-app') {
+        if (!gpuReport.software.executablePath) {
+          throw new Error('Executável do NVIDIA App não encontrado localmente.');
+        }
+        await this.adapters.launchLocalApp(gpuReport.software.executablePath);
+        this.logger?.info('gpu-drivers', `NVIDIA App aberto pelo usuário para ${gpuReport.name}`);
+        return this.getJobState();
+      }
+
+      // Ação manual: abrir página oficial no navegador
+      const pkg = this.lastPackages.get(`${gpuId}::${offerId}`);
+      if (offer.kind === 'open-official-page' || !pkg?.downloadUrl) {
+        await this.adapters.openExternalUrl(offer.officialPageUrl);
+        this.logger?.info('gpu-drivers', `Página oficial aberta para ${gpuReport.name}: ${offer.officialPageUrl}`);
+        return this.getJobState();
+      }
+
+      // Fluxo assistido com download validado + Authenticode + execução interativa
+      this.job = {
+        jobId,
+        gpuId,
+        offerId,
+        gpuName: gpuReport.name,
+        offerTitle: offer.title,
+        status: 'downloading',
+        progressPct: null,
+        message: `Baixando instalador oficial de ${pkg.sourceLabel}...`,
+        startedAt: Date.now(),
+        finishedAt: null,
+        officialFallbackUrl: offer.officialPageUrl
+      };
+      this.emitJob();
+
+      handoffToJob = true;
+      this.activeJobPromise = this.executeAssistedInstall(gpuReport, pkg).finally(() => {
+        this.activeJobPromise = null;
+        lockHandle.release();
+      });
+
+      return this.getJobState();
+    } finally {
+      if (!handoffToJob) {
+        lockHandle.release();
+      }
+    }
   }
 
   private async executeAssistedInstall(

@@ -63,7 +63,7 @@ import {
   syncNativeThemeSource
 } from '@main/windows/main-window';
 import { ActiveOperationsRegistry } from '@main/windows/active-operations';
-import { confirmCloseDuringActiveOperations } from '@main/windows/close-guard';
+import { CloseConfirmationCoordinator } from '@main/windows/close-guard';
 import { ensureMainWindowVisible, shouldQuitOnAllWindowsClosed } from '@main/windows/window-lifecycle';
 import { AppTray } from '@main/tray';
 
@@ -96,6 +96,7 @@ let recreateMainWindowFn: (() => BrowserWindow) | null = null;
 let closeToTrayGetter: () => boolean = () => false;
 let appTray: AppTray | null = null;
 let isQuitting = false;
+const closeCoordinator = new CloseConfirmationCoordinator();
 let db: CoreDatabase | null = null;
 let monitor: SystemMonitor | null = null;
 let alertsService: AlertsService | null = null;
@@ -537,9 +538,11 @@ app.whenReady().then(() => {
       startMinimized: false,
       shouldCloseToTray: () => settings.get().closeToTray,
       isQuitting: () => isQuitting,
+      confirmClose: (win) => closeCoordinator.confirmExitAttempt(win, () => activeOps.getActiveOperations()),
       getActiveOperations: () => activeOps.getActiveOperations(),
       onCloseCancelled: () => {
         isQuitting = false;
+        closeCoordinator.reset();
       }
     });
     attachWindowListeners(created);
@@ -598,7 +601,7 @@ app.whenReady().then(() => {
       }
     },
     onQuit: () => {
-      if (!confirmCloseDuringActiveOperations(mainWindow, () => activeOps.getActiveOperations())) {
+      if (!closeCoordinator.confirmExitAttempt(mainWindow, () => activeOps.getActiveOperations())) {
         return;
       }
       isQuitting = true;
@@ -607,13 +610,12 @@ app.whenReady().then(() => {
   });
   appTray.init();
 
-  // No desligamento/encerramento externo (before-quit sem confirmação prévia), protege operações ativas
+  // No desligamento/encerramento externo (before-quit sem confirmação prévia), protege operações ativas sem perguntar duas vezes
   app.on('before-quit', (event) => {
-    if (!isQuitting && activeOps.hasActiveOperations()) {
-      if (!confirmCloseDuringActiveOperations(mainWindow, () => activeOps.getActiveOperations())) {
-        event.preventDefault();
-        return;
-      }
+    if (!closeCoordinator.confirmExitAttempt(mainWindow, () => activeOps.getActiveOperations())) {
+      event.preventDefault();
+      isQuitting = false;
+      return;
     }
     isQuitting = true;
   });

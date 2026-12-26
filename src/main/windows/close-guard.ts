@@ -60,3 +60,39 @@ export function confirmCloseDuringMaintenance(
     showMessageBoxSyncFn
   );
 }
+
+/**
+ * Coordenador único de confirmação de saída por tentativa de fechamento.
+ * Garante que o aviso de operações ativas seja exibido EXATAMENTE UMA VEZ
+ * por tentativa (ao fechar pelo X, sair pela bandeja ou desligar o Windows),
+ * sem repetir a pergunta entre `win.on('close')` e `app.on('before-quit')`.
+ * Se o usuário cancelar, a próxima tentativa volta a perguntar.
+ */
+export class CloseConfirmationCoordinator {
+  private confirmedForCurrentAttempt = false;
+
+  isConfirmed(): boolean {
+    return this.confirmedForCurrentAttempt;
+  }
+
+  reset(): void {
+    this.confirmedForCurrentAttempt = false;
+  }
+
+  confirmExitAttempt(
+    win: BrowserWindow | null,
+    getActiveOperations: () => readonly string[],
+    showMessageBoxSyncFn?: ShowMessageBoxSyncFn
+  ): boolean {
+    if (this.confirmedForCurrentAttempt) {
+      return true;
+    }
+    const ok = confirmCloseDuringActiveOperations(win, getActiveOperations, showMessageBoxSyncFn);
+    if (ok) {
+      this.confirmedForCurrentAttempt = true;
+    } else {
+      this.confirmedForCurrentAttempt = false;
+    }
+    return ok;
+  }
+}

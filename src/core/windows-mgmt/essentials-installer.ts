@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -148,67 +149,77 @@ export class EssentialsInstallerService {
         'QUEUE_ALREADY_RUNNING: Já existe uma fila do WinGet em andamento (Instalar essenciais ou Atualizar aplicativos).'
       );
     }
-    if (!Array.isArray(ids) || ids.length === 0) {
-      this.queueLock.release('essentials');
-      throw new Error('EMPTY_SELECTION: Selecione ao menos um aplicativo do catálogo.');
-    }
-
-    // Valida contra catálogo fechado e remove duplicatas mantendo ordem
-    const uniqueValidIds: EssentialAppId[] = [];
-    for (const rawId of ids) {
-      const def = ESSENTIAL_CATALOG_BY_ID[rawId as EssentialAppId];
-      if (!def) {
-        this.queueLock.release('essentials');
-        throw new Error(`CATALOG_ID_NOT_ALLOWED: Aplicativo "${rawId}" não faz parte do catálogo autorizado.`);
+    let lockHandle: { release: () => void } | null = null;
+    let handoffToLoop = false;
+    try {
+      lockHandle = globalWindowsOpLock.acquire('essentials', 'Instalar essenciais (WinGet)');
+      if (!Array.isArray(ids) || ids.length === 0) {
+        throw new Error('EMPTY_SELECTION: Selecione ao menos um aplicativo do catálogo.');
       }
-      if (!uniqueValidIds.includes(def.id)) {
-        uniqueValidIds.push(def.id);
+
+      // Valida contra catálogo fechado e remove duplicatas mantendo ordem
+      const uniqueValidIds: EssentialAppId[] = [];
+      for (const rawId of ids) {
+        const def = ESSENTIAL_CATALOG_BY_ID[rawId as EssentialAppId];
+        if (!def) {
+          throw new Error(`CATALOG_ID_NOT_ALLOWED: Aplicativo "${rawId}" não faz parte do catálogo autorizado.`);
+        }
+        if (!uniqueValidIds.includes(def.id)) {
+          uniqueValidIds.push(def.id);
+        }
       }
-    }
 
-    // Confirma que o WinGet está disponível antes de iniciar a fila
-    const avail = await this.adapter.checkAvailability();
-    if (!avail.available) {
-      this.queueLock.release('essentials');
-      throw new Error(
-        `WINGET_UNAVAILABLE: ${avail.error ?? 'Instalador de Aplicativo (WinGet) não encontrado.'}`
-      );
-    }
+      // Confirma que o WinGet está disponível antes de iniciar a fila
+      const avail = await this.adapter.checkAvailability();
+      if (!avail.available) {
+        throw new Error(
+          `WINGET_UNAVAILABLE: ${avail.error ?? 'Instalador de Aplicativo (WinGet) não encontrado.'}`
+        );
+      }
 
-    const now = Date.now();
-    const runId = `ess-${now}-${crypto.randomBytes(3).toString('hex')}`;
-    const queueItems: EssentialQueueItemState[] = uniqueValidIds.map((id) => {
-      const def = ESSENTIAL_CATALOG_BY_ID[id];
-      return {
-        id: def.id,
-        name: def.name,
-        wingetId: def.wingetId,
-        source: def.source,
-        status: 'queued',
-        progressPct: null,
-        message: 'Aguardando na fila.',
-        exitCode: null,
-        startedAt: null,
-        finishedAt: null
+      const now = Date.now();
+      const runId = `ess-${now}-${crypto.randomBytes(3).toString('hex')}`;
+      const queueItems: EssentialQueueItemState[] = uniqueValidIds.map((id) => {
+        const def = ESSENTIAL_CATALOG_BY_ID[id];
+        return {
+          id: def.id,
+          name: def.name,
+          wingetId: def.wingetId,
+          source: def.source,
+          status: 'queued',
+          progressPct: null,
+          message: 'Aguardando na fila.',
+          exitCode: null,
+          startedAt: null,
+          finishedAt: null
+        };
+      });
+
+      this.queue = {
+        runId,
+        running: true,
+        stopAfterCurrent: false,
+        startedAt: now,
+        finishedAt: null,
+        items: queueItems
       };
-    });
+      this.emitChange();
 
-    this.queue = {
-      runId,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: now,
-      finishedAt: null,
-      items: queueItems
-    };
-    this.emitChange();
+      handoffToLoop = true;
+      const acquiredLock = lockHandle;
+      this.activeRunPromise = this.processQueue().finally(() => {
+        this.activeRunPromise = null;
+        this.queueLock.release('essentials');
+        acquiredLock.release();
+      });
 
-    this.activeRunPromise = this.processQueue().finally(() => {
-      this.activeRunPromise = null;
-      this.queueLock.release('essentials');
-    });
-
-    return this.getQueueState();
+      return this.getQueueState();
+    } finally {
+      if (!handoffToLoop) {
+        this.queueLock.release('essentials');
+        lockHandle?.release();
+      }
+    }
   }
 
   requestStopAfterCurrent(): EssentialQueueState {

@@ -29,6 +29,7 @@ export interface CreateMainWindowOptions {
   startMinimized: boolean;
   shouldCloseToTray: () => boolean;
   isQuitting: () => boolean;
+  confirmClose?: (win: BrowserWindow) => boolean;
   isMaintenanceRunning?: () => boolean;
   getActiveOperations?: () => readonly string[];
   onCloseCancelled?: () => void;
@@ -81,6 +82,13 @@ export function createMainWindow(opts: CreateMainWindowOptions): BrowserWindow {
     if (!opts.isQuitting() && opts.shouldCloseToTray()) {
       event.preventDefault();
       win.hide();
+      return;
+    }
+    if (opts.confirmClose) {
+      if (!opts.confirmClose(win)) {
+        event.preventDefault();
+        opts.onCloseCancelled?.();
+      }
       return;
     }
     if (opts.getActiveOperations) {

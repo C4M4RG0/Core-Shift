@@ -3,6 +3,7 @@ import type { HardwareCollector } from '@core/hardware/collector';
 import type { NetworkService } from '@core/network/network-service';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import { interpretSfcResult } from '@core/security/windows-exit-codes';
 import {
   ExecError,
@@ -373,88 +374,98 @@ export class SystemMaintenanceService {
     // Ordenação canônica garantindo DISM antes do SFC
     const orderedOps = CANONICAL_ORDER.filter((id) => opSet.has(id));
 
-    // Reserva imediata e síncrona da fila ANTES de qualquer await (impede duas filas simultâneas)
+    // Reserva imediata e síncrona da trava global e da fila ANTES de qualquer await
     const now = Date.now();
     const runId = `maint-${now}-${crypto.randomBytes(3).toString('hex')}`;
-    this.queue = {
-      runId,
-      running: true,
-      stopAfterCurrent: false,
-      startedAt: now,
-      finishedAt: null,
-      restorePoint: req.createRestorePoint
-        ? { status: 'creating', message: 'Criando ponto de restauração do Windows…' }
-        : { status: 'not-requested', message: '' },
-      items: orderedOps.map((id) => ({
-        id,
-        title: OP_TITLES[id],
-        status: 'queued',
-        progressPct: null,
-        startedAt: null,
-        finishedAt: null,
-        durationMs: null,
-        exitCode: null,
-        summary: req.createRestorePoint ? 'Aguardando criação do ponto de restauração.' : 'Na fila.',
-        outputExcerpt: null,
-        error: null
-      }))
-    };
-    this.emitChange();
-
-    // Cria ponto de restauração antes de iniciar, se solicitado (com liberação garantida em erro/exceção)
-    let restorePoint: RestorePointResult = { status: 'not-requested', message: '' };
-    if (req.createRestorePoint) {
-      try {
-        restorePoint = await this.executor.createRestorePoint();
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        restorePoint = {
-          status: 'failed',
-          message: `Não foi possível criar o ponto de restauração: ${sanitizeConsoleOutput(detail, 220)}`
-        };
-      }
-      if (
-        (restorePoint.status === 'failed' || restorePoint.status === 'unavailable') &&
-        !req.continueIfRestorePointFails
-      ) {
-        this.queue = {
-          runId,
-          running: false,
-          stopAfterCurrent: false,
-          startedAt: now,
-          finishedAt: Date.now(),
-          restorePoint,
-          items: orderedOps.map((id) => ({
-            id,
-            title: OP_TITLES[id],
-            status: 'not-started',
-            progressPct: null,
-            startedAt: null,
-            finishedAt: null,
-            durationMs: null,
-            exitCode: null,
-            summary: 'Aguardando decisão após falha/indisponibilidade do ponto de restauração.',
-            outputExcerpt: null,
-            error: null
-          }))
-        };
-        this.emitChange();
-        return this.getQueueState();
-      }
-
+    const lockHandle = globalWindowsOpLock.acquire(`maintenance:${runId}`, 'Manutenção do sistema');
+    let handoffToLoop = false;
+    try {
       this.queue = {
-        ...this.queue,
-        restorePoint,
-        items: this.queue.items.map((item) => ({ ...item, summary: 'Na fila.' }))
+        runId,
+        running: true,
+        stopAfterCurrent: false,
+        startedAt: now,
+        finishedAt: null,
+        restorePoint: req.createRestorePoint
+          ? { status: 'creating', message: 'Criando ponto de restauração do Windows…' }
+          : { status: 'not-requested', message: '' },
+        items: orderedOps.map((id) => ({
+          id,
+          title: OP_TITLES[id],
+          status: 'queued',
+          progressPct: null,
+          startedAt: null,
+          finishedAt: null,
+          durationMs: null,
+          exitCode: null,
+          summary: req.createRestorePoint ? 'Aguardando criação do ponto de restauração.' : 'Na fila.',
+          outputExcerpt: null,
+          error: null
+        }))
       };
       this.emitChange();
+
+      // Cria ponto de restauração antes de iniciar, se solicitado (com liberação garantida em erro/exceção)
+      let restorePoint: RestorePointResult = { status: 'not-requested', message: '' };
+      if (req.createRestorePoint) {
+        try {
+          restorePoint = await this.executor.createRestorePoint();
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          restorePoint = {
+            status: 'failed',
+            message: `Não foi possível criar o ponto de restauração: ${sanitizeConsoleOutput(detail, 220)}`
+          };
+        }
+        if (
+          (restorePoint.status === 'failed' || restorePoint.status === 'unavailable') &&
+          !req.continueIfRestorePointFails
+        ) {
+          this.queue = {
+            runId,
+            running: false,
+            stopAfterCurrent: false,
+            startedAt: now,
+            finishedAt: Date.now(),
+            restorePoint,
+            items: orderedOps.map((id) => ({
+              id,
+              title: OP_TITLES[id],
+              status: 'not-started',
+              progressPct: null,
+              startedAt: null,
+              finishedAt: null,
+              durationMs: null,
+              exitCode: null,
+              summary: 'Aguardando decisão após falha/indisponibilidade do ponto de restauração.',
+              outputExcerpt: null,
+              error: null
+            }))
+          };
+          this.emitChange();
+          return this.getQueueState();
+        }
+
+        this.queue = {
+          ...this.queue,
+          restorePoint,
+          items: this.queue.items.map((item) => ({ ...item, summary: 'Na fila.' }))
+        };
+        this.emitChange();
+      }
+
+      handoffToLoop = true;
+      this.activeRunPromise = this.processQueue(req).finally(() => {
+        this.activeRunPromise = null;
+        lockHandle.release();
+      });
+
+      return this.getQueueState();
+    } finally {
+      if (!handoffToLoop) {
+        lockHandle.release();
+      }
     }
-
-    this.activeRunPromise = this.processQueue(req).finally(() => {
-      this.activeRunPromise = null;
-    });
-
-    return this.getQueueState();
   }
 
   requestStopAfterCurrent(): MaintenanceQueueState {
