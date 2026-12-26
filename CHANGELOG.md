@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [3.0.1] - 2026-12-26
+
+> **Correção crítica sobre a v3.0.0:** na versão `3.0.0`, as **Otimizações não aplicavam e a restauração reportava falha em Windows em português (pt-BR)** porque o leitor de Registro (`registry-reader.ts`) procurava *"não foi possível localizar"* enquanto o `reg.exe` real responde *"O sistema não pôde localizar a chave do Registro ou valor especificado"*.
+
+### Corrigido
+- **Etapa 1 — Otimizações e restauração no Windows em português** (`src/core/optimization-engine/{registry-reader,registry-writer}.ts`, `src/core/gaming/gaming-service.ts`, `tests/registry-ptbr-etapa1-v301.test.ts`):
+  - `classifyRegQueryFailure` agora reconhece a mensagem real do `reg.exe` em português (*"não pôde localizar"* e *"não foi possível localizar"*) com acentos corretos, sem acento e com decodificação OEM corrompida, além do inglês, mantendo o bloqueio estrito para *Acesso negado* (PT-BR e EN-US).
+  - Adicionada segunda consulta somente leitura independente do idioma via `.NET Microsoft.Win32.Registry` quando `reg query` retorna código `1` com mensagem não reconhecida (outros idiomas do Windows), separando *não existe*, *acesso negado* e *falha/dúvida* (mantendo o bloqueio em caso de dúvida).
+  - Garantida a nova tentativa bem-sucedida de reversão para itens cuja reversão falhou na `3.0.0` (valor já removido), sem falso `'read-error'` em *Comparar atual* (`BackupService.compareWithCurrent`), e validação de erro real de leitura em `GamingService.saveGameProfile` e `WindowsRegistryWriter.deleteValue`/`deleteKey`.
+
 ## [3.0.0] - 2026-12-24
 
 ### Segurança e Confiabilidade

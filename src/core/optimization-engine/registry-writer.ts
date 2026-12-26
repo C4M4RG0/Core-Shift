@@ -1,6 +1,7 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import {
+  classifyRegQueryFailure,
   isValidRegistryKey,
   isValidRegistryValueName,
   parseRegQueryOutput,
@@ -82,6 +83,10 @@ export class WindowsRegistryWriter implements RegistryWriter {
         : ['query', fullPath, '/v', valueName];
       const existing = await this.runner('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
       if (existing.exitCode !== 0) {
+        const failure = classifyRegQueryFailure(existing.exitCode, existing.stdout, existing.stderr);
+        if (failure.kind === 'access-denied') {
+          return { ok: false, error: failure.error };
+        }
         return { ok: true };
       }
       if (isDefaultValue && !parseRegQueryOutput(existing.stdout, '').exists) {
@@ -114,6 +119,10 @@ export class WindowsRegistryWriter implements RegistryWriter {
       // Consulta prévia por código de saída: se a chave já não existe, a reversão é considerada concluída
       const existing = await this.runner('reg', ['query', fullPath], { timeoutMs: 5000, encoding: 'oem' });
       if (existing.exitCode !== 0) {
+        const failure = classifyRegQueryFailure(existing.exitCode, existing.stdout, existing.stderr);
+        if (failure.kind === 'access-denied') {
+          return { ok: false, error: failure.error };
+        }
         return { ok: true };
       }
 

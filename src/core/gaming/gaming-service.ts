@@ -204,6 +204,9 @@ export class GamingService {
     // preservando outras opções do Windows e salvando o valor anterior para restauração.
     if (profile.executablePath && /^[A-Za-z]:\\[^<>:"|?*\x00-\x1F]+\.exe$/i.test(profile.executablePath)) {
       const current = await this.registryReader.read('HKCU', GPU_PREF_KEY, profile.executablePath);
+      if (current.error) {
+        throw new Error(current.error);
+      }
       const currentRaw = current.exists && typeof current.value === 'string' ? current.value : null;
 
       // Salva o valor anterior apenas na primeira gravação (ou se o executável mudou)
