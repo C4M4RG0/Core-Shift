@@ -329,7 +329,7 @@ describe('v2.0.3 Etapa 3 — ConfirmDialog acessível e confirmação obrigatór
             '--dump-dom',
             `http://127.0.0.1:${port}/index.html`
           ],
-          { maxBuffer: 10 * 1024 * 1024, timeout: 25000 }
+          { maxBuffer: 10 * 1024 * 1024, timeout: 90000 }
         );
       } finally {
         server.close();
@@ -354,6 +354,7 @@ describe('v2.0.3 Etapa 3 — ConfirmDialog acessível e confirmação obrigatór
         restartExplorerShownInRow: true
       });
     },
-    30000
+    // Prazo folgado para PC ocupado: o teste prova a tela, não a velocidade do Edge
+    120000
   );
 });

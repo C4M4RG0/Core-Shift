@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
-import { ExecError, runBinary, spawnBinary } from './exec';
+import { ExecError, runBinary, spawnBinary, type AllowedBinary, type ExecOptions, type ExecResult } from './exec';
 
 import hardwareInfoScript from '@scripts/powershell/hardware-info.ps1?raw';
 import perfSamplerScript from '@scripts/powershell/perf-sampler.ps1?raw';
@@ -22,6 +22,7 @@ import wuaDriverSearchScript from '@scripts/powershell/wua-driver-search.ps1?raw
 import debloatInventoryScript from '@scripts/powershell/debloat-inventory.ps1?raw';
 import windowsVolumeInfoScript from '@scripts/powershell/windows-volume-info.ps1?raw';
 import driveVolumeInfoScript from '@scripts/powershell/drive-volume-info.ps1?raw';
+import registryProbeScript from '@scripts/powershell/registry-probe.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -54,7 +55,8 @@ export const POWERSHELL_SCRIPTS = {
   'wua-driver-search': wuaDriverSearchScript,
   'debloat-inventory': debloatInventoryScript,
   'windows-volume-info': windowsVolumeInfoScript,
-  'drive-volume-info': driveVolumeInfoScript
+  'drive-volume-info': driveVolumeInfoScript,
+  'registry-probe': registryProbeScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;
@@ -75,14 +77,19 @@ const BOOTSTRAP = [
 
 const BASE_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', BOOTSTRAP];
 
-function validateParams(params: ScriptParams): string {
+/**
+ * Valida e serializa parâmetros como JSON de uma linha, somente ASCII.
+ * O PowerShell lê a entrada padrão na página de código OEM; sem o escape `\uXXXX`,
+ * acentos e aspas curvas em caminhos chegariam corrompidos ao script.
+ */
+export function serializeScriptParams(params: ScriptParams): string {
   for (const [k, v] of Object.entries(params)) {
     if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(k)) throw new ExecError('INVALID_PARAM', `Parâmetro inválido: ${k}`);
     if (typeof v === 'string' && v.length > 4096) throw new ExecError('INVALID_PARAM', `Parâmetro muito longo: ${k}`);
     if (!['string', 'number', 'boolean'].includes(typeof v)) throw new ExecError('INVALID_PARAM', `Tipo inválido: ${k}`);
     if (typeof v === 'number' && !Number.isFinite(v)) throw new ExecError('INVALID_PARAM', `Número inválido: ${k}`);
   }
-  return JSON.stringify(params);
+  return JSON.stringify(params).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 function getScript(id: ScriptId): string {
@@ -92,9 +99,14 @@ function getScript(id: ScriptId): string {
 }
 
 /** Executa um script registrado e interpreta a saída como JSON. */
-export async function runScriptJson<T>(id: ScriptId, params: ScriptParams = {}, timeoutMs = 30000): Promise<T> {
-  const payload = validateParams(params) + '\n' + getScript(id);
-  const res = await runBinary('powershell', BASE_ARGS, { input: payload, timeoutMs, maxBufferBytes: 16 * 1024 * 1024 });
+export async function runScriptJson<T>(
+  id: ScriptId,
+  params: ScriptParams = {},
+  timeoutMs = 30000,
+  runner: (bin: AllowedBinary, args: readonly string[], options?: ExecOptions) => Promise<ExecResult> = runBinary
+): Promise<T> {
+  const payload = serializeScriptParams(params) + '\n' + getScript(id);
+  const res = await runner('powershell', BASE_ARGS, { input: payload, timeoutMs, maxBufferBytes: 16 * 1024 * 1024 });
   if (res.exitCode !== 0) {
     throw new ExecError('SCRIPT_FAILED', `Script ${id} terminou com código ${res.exitCode}`, {
       stdout: res.stdout.slice(0, 2000),
@@ -114,7 +126,7 @@ export async function runScriptJson<T>(id: ScriptId, params: ScriptParams = {}, 
 
 /** Inicia um script persistente; o chamador consome stdout linha a linha. */
 export function spawnScript(id: ScriptId, params: ScriptParams = {}): ChildProcess {
-  const payload = validateParams(params) + '\n' + getScript(id);
+  const payload = serializeScriptParams(params) + '\n' + getScript(id);
   const child = spawnBinary('powershell', BASE_ARGS);
   child.stdin?.end(payload, 'utf8');
   return child;

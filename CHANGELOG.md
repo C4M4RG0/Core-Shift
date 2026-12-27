@@ -3,9 +3,19 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [3.0.2] - Em desenvolvimento
+## [3.0.2] - 2026-12-27
+
+### Segurança
+- **Etapa 4 — Consulta reserva do Registro sem código montado com texto** (`scripts/powershell/registry-probe.ps1`, `src/core/security/powershell.ts`, `src/core/optimization-engine/{registry-reader,registry-writer}.ts`, `src/core/windows-mgmt/debloat-restore-service.ts`, `tests/registry-probe-and-params-etapa4-v302.test.ts`):
+  - Em Windows com idioma não reconhecido, um caminho de jogo com aspa curva (`’`) podia executar um comando no PowerShell. A consulta agora usa um script fixo e registrado, e raiz, chave e nome vão como dados. A resposta só vale com código 0 e formato exato.
+  - A restauração de aplicativos a partir do manifesto local também passa o caminho como dado, nunca dentro do comando.
 
 ### Corrigido
+- **Etapa 4 — Registro, caminhos com acento e teste instável** (mesmos arquivos e `tests/deep-clean-safety-and-scale-etapa2-v300.test.ts`):
+  - Excluir um valor ou chave do Registro só é dado como concluído quando a ausência é confirmada; uma falha desconhecida vira erro e permite nova tentativa.
+  - Parâmetros com acentos chegavam corrompidos aos scripts PowerShell. A verificação de assinatura, por exemplo, não encontrava arquivos em pastas como `Usuário José`.
+  - O teste do limite de eventos da Limpeza Profunda compara os eventos com a duração real, em vez de um número fixo que falhava com o PC ocupado.
+  - Os três testes que medem telas no Edge têm prazo maior, pois estouravam o tempo com o PC ocupado. As verificações não mudaram.
 - **Etapa 3 — Trava nas remoções individuais e proteção do antivírus** (`src/core/windows-mgmt/apps-manager.ts`, `src/core/services/service-manager.ts`, `scripts/powershell/services-list.ps1`, `src/main/{main,windows/active-operations}.ts`, `src/shared/lib/error-translator.ts`, `src/renderer/{pages/AppsPage,components/DebloatInventoryView}.tsx`, `tests/individual-lock-and-av-etapa3-v302.test.ts`):
   - Remover um aplicativo ou recurso individualmente ignorava `globalWindowsOpLock` e podia rodar junto com a Manutenção. Agora a trava é reservada antes do snapshot; se estiver ocupada, nada é removido nem gravado e a tela diz qual operação está em andamento. O lote usa a mesma remoção interna e não bloqueia a si mesmo.
   - Remoções individuais, verificações de Ferramentas e a limpeza de componentes (DISM) passam a gerar o aviso ao fechar o app.

@@ -290,7 +290,7 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
             '--dump-dom',
             `http://127.0.0.1:${port}/index.html?route=${route}`
           ],
-          { maxBuffer: 10 * 1024 * 1024, timeout: 30000 }
+          { maxBuffer: 10 * 1024 * 1024, timeout: 60000 }
         );
         const match = stdout.match(
           /<script[^>]*id="cs-layout-measure"[^>]*>([\s\S]*?)<\/script>/i
@@ -335,6 +335,7 @@ describe('v2.0.1 Etapa 1 — Contêiner único de página, abas alinhadas e espa
         expect(Math.abs((m.marginLeft ?? 0) - (m.marginRight ?? 0)), `${m.route}@${m.viewportWidth} margens simétricas`).toBeLessThanOrEqual(1);
       }
     },
-    90000
+    // Oito aberturas do Edge em sequência: o prazo cobre um PC ocupado, as medições continuam exatas
+    300000
   );
 });

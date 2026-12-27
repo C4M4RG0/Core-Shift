@@ -1,6 +1,7 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, runLongBinary } from '@core/security/exec';
+import { serializeScriptParams } from '@core/security/powershell';
 import { interpretWinGetExitCode } from '@core/security/windows-exit-codes';
 import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { AppLogger } from '@core/storage/logger';
@@ -177,9 +178,10 @@ export class DebloatRestoreService {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-AppxPackage -Register '${manifestPath}' -DisableDevelopmentMode -ErrorAction Stop`
+          // O caminho vai como dado pela entrada padrão, nunca dentro do comando
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $p = [Console]::In.ReadLine() | ConvertFrom-Json; Add-AppxPackage -Register $p.ManifestPath -DisableDevelopmentMode -ErrorAction Stop'
         ],
-        { timeoutMs: 60000, encoding: 'utf8' }
+        { timeoutMs: 60000, encoding: 'utf8', input: `${serializeScriptParams({ ManifestPath: manifestPath })}\n` }
       ),
     private readonly wingetAdapter: WinGetAdapter = new SystemWinGetAdapter(),
     private readonly wingetLock: WinGetQueueLock = new WinGetQueueLock(),

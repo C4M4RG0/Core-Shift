@@ -269,15 +269,19 @@ describe('v3.0.0 Etapa 2 — Limpeza segura em todos os caminhos, Winapp2, escal
     const unsub = ctrl.subscribeExecProgress(() => {
       eventCount += 1;
     });
+    const startedAt = performance.now();
     const report = await ctrl.executePlanToCompletion(plan.planId, {
       useQuarantine: false,
       confirmedIrreversible: true
     });
+    const elapsedMs = performance.now() - startedAt;
     unsub();
 
     expect(report.counts.deleted).toBe(300);
-    // Sem throttle seriam >= 601 eventos; com throttle <= 4/s devem ser pouquíssimos
-    expect(eventCount).toBeLessThan(30);
+    // O limite é por segundo, então depende da duração real: no máximo 4/s, mais os eventos
+    // obrigatórios de início e fim. Sem throttle seriam >= 601 eventos.
+    expect(eventCount).toBeLessThanOrEqual(Math.ceil(elapsedMs / 250) + 4);
+    expect(eventCount).toBeLessThan(601);
   });
 
   it('quarentena com 60 itens suporta paginação (50 + 10), esvaziar quarentena e UI exige confirmação', async () => {

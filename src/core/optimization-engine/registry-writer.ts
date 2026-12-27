@@ -1,10 +1,12 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
 import {
-  classifyRegQueryFailure,
+  createLanguageIndependentProbe,
+  explainRegQueryFailure,
   isValidRegistryKey,
   isValidRegistryValueName,
   parseRegQueryOutput,
+  type LanguageIndependentRegistryProbe,
   type RegistryQueryRunner
 } from '@core/optimization-engine/registry-reader';
 import type { RegistryData, RegistryHive, RegistryValueType } from '@shared/types/optimization';
@@ -35,7 +37,11 @@ export interface RegistryWriter {
 }
 
 export class WindowsRegistryWriter implements RegistryWriter {
-  constructor(private readonly runner: RegistryQueryRunner = runBinary) {}
+  private readonly probe: LanguageIndependentRegistryProbe;
+
+  constructor(private readonly runner: RegistryQueryRunner = runBinary) {
+    this.probe = createLanguageIndependentProbe(runner);
+  }
 
   async write(
     hive: RegistryHive,
@@ -83,11 +89,9 @@ export class WindowsRegistryWriter implements RegistryWriter {
         : ['query', fullPath, '/v', valueName];
       const existing = await this.runner('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
       if (existing.exitCode !== 0) {
-        const failure = classifyRegQueryFailure(existing.exitCode, existing.stdout, existing.stderr);
-        if (failure.kind === 'access-denied') {
-          return { ok: false, error: failure.error };
-        }
-        return { ok: true };
+        // Só a ausência confirmada conclui a exclusão; na dúvida, erro que permite nova tentativa
+        const error = await explainRegQueryFailure(existing, () => this.probe(hive, key, valueName));
+        return error === null ? { ok: true } : { ok: false, error };
       }
       if (isDefaultValue && !parseRegQueryOutput(existing.stdout, '').exists) {
         return { ok: true };
@@ -119,11 +123,9 @@ export class WindowsRegistryWriter implements RegistryWriter {
       // Consulta prévia por código de saída: se a chave já não existe, a reversão é considerada concluída
       const existing = await this.runner('reg', ['query', fullPath], { timeoutMs: 5000, encoding: 'oem' });
       if (existing.exitCode !== 0) {
-        const failure = classifyRegQueryFailure(existing.exitCode, existing.stdout, existing.stderr);
-        if (failure.kind === 'access-denied') {
-          return { ok: false, error: failure.error };
-        }
-        return { ok: true };
+        // Só a ausência confirmada conclui a exclusão; na dúvida, erro que permite nova tentativa
+        const error = await explainRegQueryFailure(existing, () => this.probe(hive, key, null));
+        return error === null ? { ok: true } : { ok: false, error };
       }
 
       const res = await this.runner('reg', ['delete', fullPath, '/f'], { timeoutMs: 8000, encoding: 'oem' });

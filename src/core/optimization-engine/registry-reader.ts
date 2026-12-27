@@ -1,6 +1,7 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
+import { runScriptJson } from '@core/security/powershell';
 import type { RegistryData, RegistryHive, RegistryReadResult, RegistryValueType } from '@shared/types/optimization';
 
 export interface RegistryReader {
@@ -22,7 +23,8 @@ export type LanguageIndependentProbeResult =
 export type LanguageIndependentRegistryProbe = (
   hive: RegistryHive,
   key: string,
-  valueName: string
+  /** `null` verifica apenas a existência da chave. */
+  valueName: string | null
 ) => Promise<LanguageIndependentProbeResult>;
 
 // eslint-disable-next-line no-control-regex
@@ -48,6 +50,7 @@ export function isValidRegistryValueName(valueName: string): boolean {
   return true;
 }
 
+const ACCESS_DENIED_MESSAGE = 'Acesso negado ao consultar o Registro (exige privilégios de Administrador).';
 const ACCESS_DENIED_RX = /\b(?:acesso negado|access is denied|0x80070005)\b/i;
 
 /**
@@ -74,7 +77,7 @@ export function classifyRegQueryFailure(
     return {
       kind: 'access-denied',
       notFound: false,
-      error: 'Acesso negado ao consultar o Registro (exige privilégios de Administrador).'
+      error: ACCESS_DENIED_MESSAGE
     };
   }
   if (exitCode === 1 && (!combined || NOT_FOUND_RX.test(combined))) {
@@ -87,52 +90,46 @@ export function classifyRegQueryFailure(
   };
 }
 
-function escapePowerShellSingleQuoted(value: string): string {
-  return value.replace(/'/g, "''");
-}
-
-function createDefaultLanguageIndependentProbe(
-  runner: RegistryQueryRunner
-): LanguageIndependentRegistryProbe {
-  return async (hive, key, valueName): Promise<LanguageIndependentProbeResult> => {
-    const rootExpr =
-      hive === 'HKLM'
-        ? '[Microsoft.Win32.Registry]::LocalMachine'
-        : '[Microsoft.Win32.Registry]::CurrentUser';
-    const safeKey = escapePowerShellSingleQuoted(key);
-    const safeName = escapePowerShellSingleQuoted(valueName);
-
-    // Consulta somente leitura via .NET Microsoft.Win32.Registry (independe do idioma do Windows)
-    const psScript = [
-      `$ErrorActionPreference = 'Stop'`,
-      `try {`,
-      `  $k = ${rootExpr}.OpenSubKey('${safeKey}', $false)`,
-      `  if ($null -eq $k) { Write-Output 'NOT_FOUND'; exit 0 }`,
-      `  try {`,
-      `    $sentinel = New-Object System.Object`,
-      `    $v = $k.GetValue('${safeName}', $sentinel, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)`,
-      `    if ([object]::ReferenceEquals($v, $sentinel)) { Write-Output 'NOT_FOUND' } else { Write-Output 'EXISTS' }`,
-      `  } finally { $k.Close() }`,
-      `} catch [System.Security.SecurityException] { Write-Output 'ACCESS_DENIED' }`,
-      `catch [System.UnauthorizedAccessException] { Write-Output 'ACCESS_DENIED' }`,
-      `catch { Write-Output 'UNKNOWN' }`
-    ].join('; ');
-
+/**
+ * Segunda consulta somente leitura, usada quando o texto do `reg.exe` não é reconhecido.
+ * Raiz, chave e nome vão como dados para um script fixo; nunca são montados como código.
+ */
+export function createLanguageIndependentProbe(runner: RegistryQueryRunner): LanguageIndependentRegistryProbe {
+  return async (hive, key, valueName) => {
     try {
-      const res = await runner(
-        'powershell',
-        ['-NoProfile', '-NonInteractive', '-Command', psScript],
-        { timeoutMs: 5000 }
+      const { status } = await runScriptJson<{ status: string }>(
+        'registry-probe',
+        { Hive: hive, Key: key, Name: valueName ?? '', KeyOnly: valueName === null },
+        10_000,
+        runner
       );
-      const token = res.stdout.trim().toUpperCase();
-      if (token === 'NOT_FOUND') return { status: 'not-found' };
-      if (token === 'ACCESS_DENIED') return { status: 'access-denied' };
-      if (token === 'EXISTS') return { status: 'exists' };
-      return { status: 'unknown', detail: sanitizeConsoleOutput(res.stderr || res.stdout, 200) };
+      if (status === 'NOT_FOUND') return { status: 'not-found' };
+      if (status === 'ACCESS_DENIED') return { status: 'access-denied' };
+      if (status === 'EXISTS') return { status: 'exists' };
+      return { status: 'unknown' };
     } catch (err) {
       return { status: 'unknown', detail: err instanceof Error ? err.message : String(err) };
     }
   };
+}
+
+/**
+ * Decide se uma consulta do `reg.exe` que falhou significa "não existe".
+ * Retorna `null` somente com a ausência confirmada; em qualquer dúvida, devolve o erro.
+ */
+export async function explainRegQueryFailure(
+  res: ExecResult,
+  probe: () => Promise<LanguageIndependentProbeResult>
+): Promise<string | null> {
+  const failure = classifyRegQueryFailure(res.exitCode, res.stdout, res.stderr);
+  if (failure.kind === 'not-found') return null;
+  const unconfirmed = failure.error || 'Não foi possível confirmar a leitura do Registro.';
+  // Só o código 1 pode ser "não existe" em um idioma não reconhecido
+  if (failure.kind === 'access-denied' || res.exitCode !== 1) return unconfirmed;
+  const { status } = await probe();
+  if (status === 'not-found') return null;
+  if (status === 'access-denied') return ACCESS_DENIED_MESSAGE;
+  return unconfirmed;
 }
 
 /**
@@ -147,7 +144,7 @@ export class WindowsRegistryReader implements RegistryReader {
     private readonly runner: RegistryQueryRunner = runBinary,
     languageIndependentProbe?: LanguageIndependentRegistryProbe
   ) {
-    this.probe = languageIndependentProbe ?? createDefaultLanguageIndependentProbe(runner);
+    this.probe = languageIndependentProbe ?? createLanguageIndependentProbe(runner);
   }
 
   async read(hive: RegistryHive, key: string, valueName: string): Promise<RegistryReadResult> {
@@ -161,37 +158,8 @@ export class WindowsRegistryReader implements RegistryReader {
       const queryArgs = isDefaultValue ? ['query', fullPath, '/ve'] : ['query', fullPath, '/v', valueName];
       const res = await this.runner('reg', queryArgs, { timeoutMs: 5000, encoding: 'oem' });
       if (res.exitCode !== 0) {
-        const failure = classifyRegQueryFailure(res.exitCode, res.stdout, res.stderr);
-        if (failure.kind === 'not-found') {
-          return { exists: false, type: null, value: null };
-        }
-        if (failure.kind === 'access-denied') {
-          return { exists: false, type: null, value: null, error: failure.error };
-        }
-
-        // Código 1 com mensagem não reconhecida (outro idioma do Windows):
-        // faz segunda consulta somente leitura independente do idioma para separar ausente, acesso negado e falha.
-        if (res.exitCode === 1) {
-          const probeRes = await this.probe(hive, key, valueName);
-          if (probeRes.status === 'not-found') {
-            return { exists: false, type: null, value: null };
-          }
-          if (probeRes.status === 'access-denied') {
-            return {
-              exists: false,
-              type: null,
-              value: null,
-              error: 'Acesso negado ao consultar o Registro (exige privilégios de Administrador).'
-            };
-          }
-        }
-
-        return {
-          exists: false,
-          type: null,
-          value: null,
-          error: failure.error || 'Não foi possível confirmar a leitura do Registro.'
-        };
+        const error = await explainRegQueryFailure(res, () => this.probe(hive, key, valueName));
+        return { exists: false, type: null, value: null, ...(error === null ? {} : { error }) };
       }
       return parseRegQueryOutput(res.stdout, valueName);
     } catch (err) {
