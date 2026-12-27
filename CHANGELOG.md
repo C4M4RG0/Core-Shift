@@ -3,6 +3,17 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [3.0.3] - 2026-12-27
+
+### Corrigido
+- **Etapa 1 — Serviços e plano de energia só mudam com o original salvo** (`src/core/storage/{original-value,database}.ts`, `src/core/services/service-manager.ts`, `src/core/gaming/gaming-service.ts`, `src/shared/lib/error-translator.ts`, `src/renderer/{pages/GamingPage.tsx,lib/power-plan.ts}`, `tests/original-before-change-etapa1-v303.test.ts`):
+  - Mudar o modo de um serviço ou o plano de energia segue sempre a ordem ler, salvar, confirmar e só então alterar. Se o valor atual não puder ser lido ou salvo, nada é alterado e a tela explica o motivo. Antes, a mudança ocorria e não havia como desfazê-la.
+  - Uma falha ao ler o banco não é mais tratada como "nada salvo", o que podia sobrescrever o original já guardado.
+  - Restaurar o modo do serviço ou o plano de energia só apaga o original depois que o Windows confirma a restauração.
+  - "Parar" confirma que o serviço parou; se o prazo acabar, a tela informa que a parada não foi confirmada.
+  - O plano de energia ativo vem de uma consulta própria, sem depender da detecção de jogos. A mensagem sobre restaurar o plano anterior só aparece quando ele foi salvo.
+  - O modo do serviço é lido só no campo correto: palavras como `DISABLED` no caminho do executável não confundem mais a leitura.
+
 ## [3.0.2] - 2026-12-27
 
 ### Segurança

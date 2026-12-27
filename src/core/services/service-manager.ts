@@ -3,6 +3,7 @@ import { runBinary, type AllowedBinary, type ExecOptions, type ExecResult } from
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
+import { OriginalValueStore, originalNotSaved } from '@core/storage/original-value';
 import type { ServiceAction, ServiceEntry, ServiceStartMode } from '@shared/types/management';
 
 /**
@@ -64,6 +65,21 @@ const PROTECTED_SERVICE_NAMES = new Set([
 
 const VALID_SERVICE_NAME = /^[A-Za-z0-9_.\-$]+$/;
 const kvPrevServiceModeKey = (serviceName: string) => `service.prev_start_mode:${serviceName.toLowerCase()}`;
+
+interface SavedStartMode {
+  scArg: 'auto' | 'delayed-auto' | 'demand' | 'disabled';
+  label: ServiceStartMode;
+}
+
+function isSavedStartMode(value: unknown): value is SavedStartMode {
+  const v = value as Partial<SavedStartMode> | null;
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof v.label === 'string' &&
+    ['auto', 'delayed-auto', 'demand', 'disabled'].includes(v.scArg as string)
+  );
+}
 
 export type ServiceExecRunner = (
   binary: AllowedBinary,
@@ -184,25 +200,23 @@ export function parseScState(stdout: string): string {
   return 'UNKNOWN';
 }
 
-export function parseScStartMode(stdout: string): { scArg: 'auto' | 'delayed-auto' | 'demand' | 'disabled'; label: ServiceStartMode } | null {
-  if (/AUTO_START\s*\(DELAYED\)/i.test(stdout)) {
-    return { scArg: 'delayed-auto', label: 'AutoDelayed' };
+/**
+ * Lê o modo de inicialização de `sc qc` pelo número e pela constante Win32 do próprio campo,
+ * sem depender do rótulo traduzido nem casar com nomes ou caminhos que contenham as mesmas palavras.
+ */
+export function parseScStartMode(stdout: string): SavedStartMode | null {
+  const match = /:\s*(?:2\s+(AUTO_START)(\s*\(DELAYED\))?|3\s+(DEMAND_START)|4\s+(DISABLED))(?=\s|$)/i.exec(stdout);
+  if (!match) return null;
+  if (match[1]) {
+    return match[2] ? { scArg: 'delayed-auto', label: 'AutoDelayed' } : { scArg: 'auto', label: 'Auto' };
   }
-  if (/AUTO_START/i.test(stdout)) {
-    return { scArg: 'auto', label: 'Auto' };
-  }
-  if (/DEMAND_START/i.test(stdout)) {
-    return { scArg: 'demand', label: 'Manual' };
-  }
-  if (/DISABLED/i.test(stdout)) {
-    return { scArg: 'disabled', label: 'Disabled' };
-  }
-  return null;
+  return match[3] ? { scArg: 'demand', label: 'Manual' } : { scArg: 'disabled', label: 'Disabled' };
 }
 
 export class ServiceManager {
   private readonly pollIntervalMs: number;
   private readonly stateTimeoutMs: number;
+  private readonly originalModes: OriginalValueStore<SavedStartMode>;
 
   constructor(
     private readonly logger?: AppLogger,
@@ -215,6 +229,7 @@ export class ServiceManager {
   ) {
     this.pollIntervalMs = options.pollIntervalMs ?? 400;
     this.stateTimeoutMs = options.stateTimeoutMs ?? 15_000;
+    this.originalModes = new OriginalValueStore(db, 'o modo de inicialização original do serviço', isSavedStartMode);
   }
 
   async list(): Promise<ServiceEntry[]> {
@@ -239,6 +254,22 @@ export class ServiceManager {
     const res = await this.execFn('sc', ['query', serviceName], { timeoutMs: 8000, encoding: 'oem' });
     if (res.exitCode !== 0) return 'UNKNOWN';
     return parseScState(res.stdout);
+  }
+
+  /** Modo atual segundo `sc qc`; `null` quando a consulta falha ou o modo não é reconhecido. */
+  private async queryStartMode(serviceName: string): Promise<SavedStartMode | null> {
+    try {
+      const res = await this.execFn('sc', ['qc', serviceName], { timeoutMs: 8000, encoding: 'oem' });
+      return res.exitCode === 0 ? parseScStartMode(res.stdout) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private discardOriginalMode(serviceName: string): void {
+    if (!this.originalModes.discard(kvPrevServiceModeKey(serviceName))) {
+      this.logger?.warn('services', `Não foi possível limpar o modo original salvo de ${serviceName}`);
+    }
   }
 
   private async waitForState(serviceName: string, targetState: 'STOPPED' | 'RUNNING'): Promise<{ reached: boolean; lastState: string }> {
@@ -350,12 +381,15 @@ export class ServiceManager {
     const isStartModeChange =
       action === 'set-manual' || action === 'set-auto' || action === 'set-auto-delayed' || action === 'set-disabled';
 
-    let previousMode: { scArg: 'auto' | 'delayed-auto' | 'demand' | 'disabled'; label: ServiceStartMode } | null = null;
+    // Ler → salvar → confirmar → alterar. Duas mudanças seguidas preservam o primeiro original.
+    let previousMode: SavedStartMode | null = null;
+    let originalCreated = false;
     if (isStartModeChange) {
-      const qcRes = await this.execFn('sc', ['qc', serviceName], { timeoutMs: 8000, encoding: 'oem' });
-      if (qcRes.exitCode === 0) {
-        previousMode = parseScStartMode(qcRes.stdout);
+      previousMode = await this.queryStartMode(serviceName);
+      if (!previousMode) {
+        throw originalNotSaved(`Não foi possível identificar o modo de inicialização atual do serviço ${serviceName}.`);
       }
+      originalCreated = this.originalModes.saveIfAbsent(kvPrevServiceModeKey(serviceName), previousMode).created;
     }
 
     let args: string[];
@@ -380,21 +414,35 @@ export class ServiceManager {
         break;
     }
 
-    const res = await this.execFn('sc', args, { timeoutMs: 10000, encoding: 'oem' });
+    let res: ExecResult;
+    try {
+      res = await this.execFn('sc', args, { timeoutMs: 10000, encoding: 'oem' });
+    } catch (err) {
+      // Sem resposta, a mudança pode ter ocorrido: só descarta o original se o modo continuar igual
+      if (originalCreated && (await this.queryStartMode(serviceName))?.scArg === previousMode?.scArg) {
+        this.discardOriginalMode(serviceName);
+      }
+      throw err;
+    }
     if (res.exitCode !== 0) {
+      if (originalCreated) this.discardOriginalMode(serviceName);
       throw new Error(
         sanitizeConsoleOutput(res.stdout || res.stderr) ||
           `sc.exe falhou (código ${res.exitCode}; pode exigir privilégios administrativos).`
       );
     }
 
-    if (isStartModeChange && previousMode && this.db) {
-      // Preserva o modo ORIGINAL apenas na primeira mudança (duas mudanças seguidas não sobrescrevem o original)
-      const prevKey = kvPrevServiceModeKey(serviceName);
-      if (!this.db.getKvState(prevKey)) {
-        this.db.setKvState(prevKey, previousMode);
+    if (action === 'stop') {
+      const stopped = await this.waitForState(serviceName, 'STOPPED');
+      if (!stopped.reached) {
+        throw new Error(
+          `A parada do serviço ${serviceName} foi solicitada, mas não foi confirmada no prazo (último estado: ${stopped.lastState}).`
+        );
       }
-      this.db.recordOperation({
+    }
+
+    if (previousMode) {
+      this.db?.recordOperation({
         id: `svc-mode-${Date.now()}-${serviceName}`,
         ts: Date.now(),
         kind: 'apply',
@@ -411,9 +459,7 @@ export class ServiceManager {
     if (!VALID_SERVICE_NAME.test(serviceName)) {
       throw new Error('Nome de serviço inválido.');
     }
-    const prev = this.db?.getKvState<{ scArg: 'auto' | 'delayed-auto' | 'demand' | 'disabled'; label: ServiceStartMode }>(
-      kvPrevServiceModeKey(serviceName)
-    );
+    const prev = this.originalModes.read(kvPrevServiceModeKey(serviceName));
     if (!prev) {
       throw new Error(`Nenhum modo de inicialização anterior salvo para o serviço ${serviceName}.`);
     }
@@ -429,7 +475,14 @@ export class ServiceManager {
       );
     }
 
-    this.db?.deleteKvState(kvPrevServiceModeKey(serviceName));
+    const current = await this.queryStartMode(serviceName);
+    if (current?.scArg !== prev.scArg) {
+      throw new Error(
+        `A restauração do serviço ${serviceName} não foi confirmada pelo Windows (modo atual: ${current?.label ?? 'desconhecido'}). O modo original continua salvo.`
+      );
+    }
+
+    this.discardOriginalMode(serviceName);
     this.db?.recordOperation({
       id: `svc-undo-${Date.now()}-${serviceName}`,
       ts: Date.now(),

@@ -11,6 +11,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { analyzeBottleneck } from '@shared/lib/bottleneck';
+import { translateAppError } from '@shared/lib/error-translator';
 import type {
   DetectedGame,
   GamePlatform,
@@ -32,6 +33,7 @@ import {
 } from '@renderer/components/ui';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { formatPercent, UNAVAILABLE } from '@renderer/lib/format';
+import { powerPlanChangedMessage } from '@renderer/lib/power-plan';
 
 const PLATFORM_LABELS: Record<GamePlatform, string> = {
   steam: 'Steam',
@@ -117,11 +119,11 @@ export function GamingPage() {
     setError(null);
     setNotice(null);
     try {
-      await window.coreshift.gaming.setPowerPlan(guid);
-      setNotice('Plano de energia ativado. Você pode restaurar o plano anterior a qualquer momento.');
+      const res = await window.coreshift.gaming.setPowerPlan(guid);
+      setNotice(powerPlanChangedMessage(res.previousGuid));
       await loadStatus();
-    } catch {
-      setError('Não foi possível ativar o plano de energia selecionado. Tente novamente.');
+    } catch (err) {
+      setError(translateAppError(err, 'Plano de energia').message);
     } finally {
       setBusyPlan(false);
     }
@@ -135,8 +137,8 @@ export function GamingPage() {
       await window.coreshift.gaming.restorePowerPlan();
       setNotice('Plano de energia anterior restaurado.');
       await loadStatus();
-    } catch {
-      setError('Não foi possível restaurar o plano de energia anterior. Tente novamente.');
+    } catch (err) {
+      setError(translateAppError(err, 'Plano de energia').message);
     } finally {
       setBusyPlan(false);
     }

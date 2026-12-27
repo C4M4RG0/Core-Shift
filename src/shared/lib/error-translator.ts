@@ -24,7 +24,7 @@ export function translateAppError(err: unknown, contextLabel?: string): Translat
   const prefix = contextLabel ? `${contextLabel}: ` : '';
 
   // Mensagens próprias já dizem a causa; vêm antes para o texto interno não casar com outra regra
-  const own = /\b(WINDOWS_OP_LOCKED|SERVICE_PROTECTION_UNVERIFIED):\s*([\s\S]+)/.exec(safeRaw);
+  const own = /\b(WINDOWS_OP_LOCKED|SERVICE_PROTECTION_UNVERIFIED|ORIGINAL_NOT_SAVED):\s*([\s\S]+)/.exec(safeRaw);
   if (own) {
     const code = own[1]!;
     const cause = own[2]!.trim();

@@ -15,6 +15,7 @@ import {
   evaluateServiceProtection,
   ServiceManager
 } from '@core/services/service-manager';
+import { CoreDatabase } from '@core/storage/database';
 import { serviceControlArgsSchema } from '@shared/schemas/ipc';
 
 afterEach(() => {
@@ -98,7 +99,7 @@ describe('Etapa 4 — Services (parse PowerShell, erros/timeouts, ações sc.exe
         }
       ],
       servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: []
-    }));
+    }), undefined, new CoreDatabase(':memory:'));
 
     // Nome inválido com injeção
     await expect(mgr.control('Spooler & calc', 'stop')).rejects.toThrow(/Nome de serviço inválido/);

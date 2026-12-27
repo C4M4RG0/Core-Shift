@@ -201,6 +201,9 @@ describe('v3.0.1 Etapa 5 — Serviços em PT-BR/EN-US, proteção de antivírus 
         if (args[0] === 'config' && args.includes('demand')) {
           currentQc = WINDOWS_CLI_OUTPUTS.sc.qcDemand.ptBR;
         }
+        if (args[0] === 'config' && args.includes('delayed-auto')) {
+          currentQc = WINDOWS_CLI_OUTPUTS.sc.qcAutoDelayed.ptBR;
+        }
         return { exitCode: 0, stdout: '', stderr: '', durationMs: 1 };
       },
       db

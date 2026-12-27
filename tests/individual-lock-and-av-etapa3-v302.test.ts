@@ -110,7 +110,7 @@ const healthy: RawServicesPayload = { services: [spooler], servicesStatus: 'ok',
 
 describe('v3.0.2 Etapa 3 — proteção do antivírus nunca libera sem confirmar', () => {
   function makeServices(payload: RawServicesPayload) {
-    const exec = vi.fn(async () => ({ exitCode: 0, stdout: '    ESTADO : 4  RUNNING', stderr: '' }));
+    const exec = vi.fn(async () => ({ exitCode: 0, stdout: '    ESTADO : 1  STOPPED', stderr: '' }));
     return { exec, mgr: new ServiceManager(undefined, async () => payload, exec) };
   }
 
@@ -138,7 +138,8 @@ describe('v3.0.2 Etapa 3 — proteção do antivírus nunca libera sem confirmar
   it('nenhum antivírus registrado, com leitura bem-sucedida, permite a ação', async () => {
     const { mgr, exec } = makeServices(healthy);
     await expect(mgr.control('spooler', 'stop')).resolves.toMatchObject({ ok: true });
-    expect(exec).toHaveBeenCalledTimes(1);
+    // Parada + consulta que confirma STOPPED
+    expect(exec.mock.calls.map((c) => (c as unknown as [string, string[]])[1][0])).toEqual(['stop', 'query']);
   });
 
   it('a listagem continua sem o antivírus, mas não mostra lista vazia quando a leitura falhou', async () => {

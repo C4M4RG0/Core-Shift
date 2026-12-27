@@ -88,6 +88,13 @@ describe('v3.0.0 Etapa 6 — Jogos, serviços, inicialização, duplicados e Deb
     });
 
     const powerPlanCalls: string[][] = [];
+    let activePlan = '381b4222-f694-41f0-9685-ff5bb260df2e';
+    const powercfg = async (_bin: string, args: readonly string[]) => {
+      powerPlanCalls.push([...args]);
+      if (args[0] === '/setactive') activePlan = args[1]!;
+      const stdout = args[0] === '/getactivescheme' ? `GUID do Esquema de Energia: ${activePlan}  (Plano)` : '';
+      return { exitCode: 0, stdout, stderr: '', durationMs: 1 };
+    };
     const gaming = new GamingService(
       db,
       reader,
@@ -101,10 +108,7 @@ describe('v3.0.0 Etapa 6 — Jogos, serviços, inicialização, duplicados e Deb
           { guid: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', name: 'Alto desempenho', active: false }
         ]
       }),
-      async (_bin, args) => {
-        powerPlanCalls.push([...args]);
-        return { exitCode: 0, stdout: '', stderr: '', durationMs: 1 };
-      }
+      powercfg
     );
 
     // Salva perfil preservando opções já existentes do Windows
@@ -140,10 +144,7 @@ describe('v3.0.0 Etapa 6 — Jogos, serviços, inicialização, duplicados e Deb
           { guid: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', name: 'Alto desempenho', active: true }
         ]
       }),
-      async (_bin, args) => {
-        powerPlanCalls.push([...args]);
-        return { exitCode: 0, stdout: '', stderr: '', durationMs: 1 };
-      }
+      powercfg
     );
     const statusAfterRestart = await gamingAfterRestart.getStatus();
     expect(statusAfterRestart.previousPowerPlanGuid).toBe('381b4222-f694-41f0-9685-ff5bb260df2e');

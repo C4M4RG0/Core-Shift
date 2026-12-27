@@ -166,17 +166,20 @@ describe('Etapa 4 — Gaming (parse PowerShell, erros/timeouts, planos de energi
     try {
       await expect(svc.restorePreviousPowerPlan()).rejects.toThrow(/Nenhum plano de energia anterior/);
 
-      // Falha do powercfg ao aplicar
+      // Falha do powercfg ao aplicar (consulta do plano ativo + /setactive)
+      runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: 'GUID do Esquema de Energia: 381b4222-f694-41f0-9685-ff5bb260df2e  (Plano)', stderr: '' });
       runBinaryMock.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'Plano não encontrado.' });
       await expect(svc.setPowerPlan('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c')).rejects.toThrow(/Plano não encontrado/);
 
       // Sucesso ao aplicar e depois restaurar
+      runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: 'GUID do Esquema de Energia: 381b4222-f694-41f0-9685-ff5bb260df2e  (Plano)', stderr: '' });
       runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
       const applied = await svc.setPowerPlan('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c');
       expect(applied.ok).toBe(true);
       expect(applied.previousGuid).toBe('381b4222-f694-41f0-9685-ff5bb260df2e');
 
       runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+      runBinaryMock.mockResolvedValueOnce({ exitCode: 0, stdout: 'GUID do Esquema de Energia: 381b4222-f694-41f0-9685-ff5bb260df2e  (Plano)', stderr: '' });
       const restored = await svc.restorePreviousPowerPlan();
       expect(restored.restoredGuid).toBe('381b4222-f694-41f0-9685-ff5bb260df2e');
 
