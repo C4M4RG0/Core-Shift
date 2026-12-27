@@ -5,6 +5,7 @@ import { computeFullHash } from '@core/duplicates/content-hasher';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type {
+  DeepCleanPurgeAllResult,
   DeepCleanQuarantineItem,
   DeepCleanQuarantineSummary,
   DeepCleanRestoreResult,
@@ -13,6 +14,14 @@ import type {
 import { isForbiddenRootPath, isPathInsideRoot, toExtendedWindowsPath } from './path-expander';
 
 const DEFAULT_RETENTION_DAYS = 14;
+
+/** Motivo sem caminho: a mensagem do Node inclui a pasta pessoal do usuário. */
+function describePurgeFailure(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') return 'Arquivo em uso ou sem permissão de acesso.';
+  if (code) return `O Windows recusou a remoção (${code}).`;
+  return err instanceof Error ? err.message : String(err);
+}
 
 export interface QuarantineFsOps {
   mkdir: typeof mkdir;
@@ -243,8 +252,17 @@ export class QuarantineManager {
     try {
       await this.fsOps.lstat(destExt);
       destExists = true;
-    } catch {
-      destExists = false;
+    } catch (err) {
+      // Só ENOENT prova que o destino está livre; em qualquer outra dúvida, nada é movido
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== 'ENOENT') {
+        return {
+          restored: false,
+          conflict: false,
+          message: `Não foi possível verificar se já existe um arquivo no destino (${code ?? 'erro desconhecido'}). O item continua na quarentena.`,
+          restoredPath: null
+        };
+      }
     }
 
     if (destExists && !overwrite) {
@@ -321,26 +339,41 @@ export class QuarantineManager {
     return { purged: true, freedBytes: item.sizeBytes };
   }
 
-  async purgeAllItems(): Promise<{ purgedCount: number; freedBytes: number }> {
+  /** Tenta cada item uma única vez; um arquivo bloqueado não impede a remoção dos demais. */
+  async purgeAllItems(): Promise<DeepCleanPurgeAllResult> {
     if (!this.db.isAvailable) {
       throw new Error(
         'STORAGE_UNAVAILABLE: Banco de dados indisponível para esvaziar a quarentena.'
       );
     }
+    // Lista fechada antes de remover: os que falham continuam ativos e reapareceriam sem fim na consulta
+    const pending: Array<{ id: string; fileName: string }> = [];
+    for (let offset = 0; ; offset += 200) {
+      const batch = this.db.listActiveQuarantineItems(200, offset);
+      pending.push(...batch.map(({ id, fileName }) => ({ id, fileName })));
+      if (batch.length < 200) break;
+    }
+
     let purgedCount = 0;
     let freedBytes = 0;
-    while (true) {
-      const batch = this.db.listActiveQuarantineItems(200, 0);
-      if (batch.length === 0) break;
-      for (const item of batch) {
-        const res = await this.purgeItem(item.id);
+    const failures: DeepCleanPurgeAllResult['failures'] = [];
+    for (const { id, fileName } of pending) {
+      try {
+        const res = await this.purgeItem(id);
         if (res.purged) {
           purgedCount += 1;
           freedBytes += res.freedBytes;
         }
+      } catch (err) {
+        failures.push({ id, fileName, reason: describePurgeFailure(err) });
       }
     }
-    return { purgedCount, freedBytes };
+    if (failures.length > 0) {
+      this.logger?.warn('deep-clean', `Quarentena: ${failures.length} item(ns) não puderam ser expurgados`, {
+        reasons: [...new Set(failures.map((f) => f.reason))]
+      });
+    }
+    return { purgedCount, freedBytes, failedCount: failures.length, failures };
   }
 
   /**

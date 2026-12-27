@@ -113,6 +113,7 @@ import type {
   DeepCleanExecutionPlan,
   DeepCleanExecutionReport,
   DeepCleanExportResult,
+  DeepCleanPurgeAllResult,
   DeepCleanQuarantineSummary,
   DeepCleanRestoreResult,
   DeepCleanRule,
@@ -406,7 +407,7 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantineRestore, { id, overwrite })),
     purgeQuarantineItem: (id: string): Promise<{ purged: boolean; freedBytes: number }> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantinePurge, { id, confirmed: true })),
-    purgeAllQuarantineItems: (): Promise<{ purgedCount: number; freedBytes: number }> =>
+    purgeAllQuarantineItems: (): Promise<DeepCleanPurgeAllResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanQuarantinePurgeAll, { confirmed: true })),
     getWindowsOfficialStatus: (): Promise<WindowsOfficialDiagnostics> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.deepCleanWindowsOfficialStatus)),

@@ -6,6 +6,7 @@ import type {
   DeepCleanExecutionPlan,
   DeepCleanExecutionReport,
   DeepCleanQuarantineSummary,
+  DeepCleanPurgeAllResult,
   DeepCleanRestoreResult,
   DeepCleanRule,
   DeepCleanScanMode,
@@ -358,8 +359,8 @@ export class DeepCleanSessionController {
     return this.quarantine.purgeItem(id);
   }
 
-  async purgeAllQuarantineItems(): Promise<{ purgedCount: number; freedBytes: number }> {
-    if (!this.quarantine) return { purgedCount: 0, freedBytes: 0 };
+  async purgeAllQuarantineItems(): Promise<DeepCleanPurgeAllResult> {
+    if (!this.quarantine) throw new Error('Quarentena indisponível.');
     return this.quarantine.purgeAllItems();
   }
 

@@ -231,6 +231,63 @@ export class AppsUpdaterService {
     return this.getQueueState();
   }
 
+  /**
+   * Consulta o WinGet de novo e devolve `null` somente quando pacote, versão, fonte e ausência de
+   * fixação são os mesmos que o usuário confirmou. Em qualquer outro caso, devolve o resultado do item.
+   */
+  private async revalidateOffer(
+    item: AppUpgradeQueueItemState
+  ): Promise<Partial<AppUpgradeQueueItemState> | null> {
+    const live = this.adapter.listUpgrades ? await this.adapter.listUpgrades().catch(() => null) : null;
+    const inconclusive: Partial<AppUpgradeQueueItemState> = {
+      status: 'inconclusive',
+      message:
+        'O WinGet não confirmou a oferta, e o aplicativo não foi atualizado. Verifique a conexão e tente novamente.'
+    };
+    if (!live || live.status === 'inconclusive') return inconclusive;
+
+    const id = item.wingetId.toLowerCase();
+    const sameId = live.items.filter((x) => !x.idTruncated && x.wingetId.toLowerCase() === id);
+    const match = sameId.find((x) => (x.source ?? null) === item.source) ?? sameId[0];
+
+    if (!match) {
+      const cutId = live.items.some(
+        (x) => x.idTruncated && id.startsWith(x.wingetId.toLowerCase().replace(/(?:…|\.\.\.).*$/, ''))
+      );
+      if (cutId) return inconclusive;
+
+      // Pode já ter sido atualizado por fora
+      const check = await this.adapter.isPackageInstalled(item.wingetId).catch(() => null);
+      if (check?.state === 'installed' && check.version === item.targetVersion) {
+        return {
+          status: 'already-up-to-date',
+          actualVersionAfter: check.version,
+          exitCode: 0,
+          message: `Já atualizado para a versão ${check.version}.`
+        };
+      }
+      return {
+        status: 'needs-review',
+        message:
+          'O WinGet não oferece mais esta atualização, e o aplicativo não foi alterado. Faça uma nova busca antes de atualizar.'
+      };
+    }
+
+    if (match.pinned) {
+      return {
+        status: 'needs-review',
+        message: 'O pacote foi fixado (pinned) no WinGet após a confirmação. Faça uma nova busca antes de atualizar.'
+      };
+    }
+    if (match.availableVersion !== item.targetVersion || (match.source ?? null) !== item.source) {
+      return {
+        status: 'needs-review',
+        message: `A oferta mudou após a confirmação (nova versão disponível: ${match.availableVersion}, fonte: ${match.source ?? 'desconhecida'}). Faça uma nova busca e revisão antes de atualizar.`
+      };
+    }
+    return null;
+  }
+
   private async processQueue(): Promise<void> {
     try {
       for (const item of this.queue.items) {
@@ -249,39 +306,14 @@ export class AppsUpdaterService {
         this.emitChange();
 
         try {
-          // Revalidação obrigatória antes de executar: se versão/fonte/identidade mudou, solicita nova revisão!
-          if (this.adapter.listUpgrades) {
-            const live = await this.adapter.listUpgrades();
-            if (live.status === 'ok') {
-              const match = live.items.find(
-                (x) => !x.idTruncated && x.wingetId.toLowerCase() === item.wingetId.toLowerCase()
-              );
-              if (!match) {
-                // Pode já ter sido atualizado por fora
-                const check = await this.adapter.isPackageInstalled(item.wingetId);
-                if (check.state === 'installed' && check.version === item.targetVersion) {
-                  item.status = 'already-up-to-date';
-                  item.actualVersionAfter = check.version;
-                  item.exitCode = 0;
-                  item.message = `Já atualizado para a versão ${check.version}.`;
-                  item.finishedAt = Date.now();
-                  this.recordHistory(item);
-                  this.emitChange();
-                  continue;
-                }
-              } else if (
-                match.availableVersion !== item.targetVersion ||
-                (match.source ?? null) !== item.source ||
-                match.pinned
-              ) {
-                item.status = 'needs-review';
-                item.message = `A oferta mudou após a confirmação (nova versão disponível: ${match.availableVersion}, fonte: ${match.source ?? 'desconhecida'}). Faça uma nova busca e revisão antes de atualizar.`;
-                item.finishedAt = Date.now();
-                this.recordHistory(item);
-                this.emitChange();
-                continue;
-              }
-            }
+          // Revalidação obrigatória: sem a oferta confirmada, nada é executado
+          const refusal = await this.revalidateOffer(item);
+          if (refusal) {
+            Object.assign(item, refusal);
+            item.finishedAt = Date.now();
+            this.recordHistory(item);
+            this.emitChange();
+            continue;
           }
 
           if (!this.adapter.upgradePackage) {

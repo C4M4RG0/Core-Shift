@@ -18,6 +18,7 @@ import type {
   WindowsOfficialDiagnostics
 } from '@shared/types/deep-clean';
 import { formatBytes } from '@renderer/lib/format';
+import { quarantinePurgeMessages } from '@renderer/lib/quarantine-messages';
 import { CATEGORY_LABELS, PAGE_SIZE } from './deep-clean/deep-clean-ui-constants';
 import { useDeepCleanVolumes } from './deep-clean/useDeepCleanVolumes';
 import { ConfirmDialog, Toast } from '@renderer/components/ui';
@@ -343,9 +344,9 @@ export function DeepCleanPreviewTab() {
     try {
       const res = await window.coreshift.deepClean.purgeAllQuarantineItems();
       setConfirmPurgeAll(false);
-      setInfoMsg(
-        `Quarentena esvaziada: ${res.purgedCount} item(ns) removido(s) definitivamente (${formatBytes(res.freedBytes)} liberados).`
-      );
+      const { info, error: failure } = quarantinePurgeMessages(res);
+      setInfoMsg(info);
+      setError(failure);
       await refreshQuarantinePage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

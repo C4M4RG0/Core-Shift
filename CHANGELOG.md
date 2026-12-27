@@ -6,6 +6,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [3.0.3] - 2026-12-27
 
 ### Corrigido
+- **Etapa 3 — Ping, quarentena e atualização de aplicativos** (`src/core/network/network-service.ts`, `src/core/deep-clean/{quarantine-manager,session-controller}.ts`, `src/core/windows-mgmt/apps-updater.ts`, `src/renderer/{components/DeepCleanPreviewTab.tsx,lib/quarantine-messages.ts}`, `tests/ping-quarantine-winget-etapa3-v303.test.ts`):
+  - O teste de ping mostrava 100% de perda em destinos IPv6. As respostas agora são reconhecidas em IPv4 e IPv6, em qualquer idioma, sem contar a linha de resumo.
+  - Um arquivo em uso não impede mais esvaziar a quarentena: os demais itens são removidos, cada um é tentado uma única vez e a tela informa quantos falharam e por quê. Os que falharam continuam disponíveis.
+  - Restaurar um item da quarentena é recusado quando não dá para verificar se já existe um arquivo no destino. Antes, isso era tratado como destino livre.
+  - Um aplicativo só é atualizado quando uma nova consulta ao WinGet confirma pacote, versão, fonte e que ele não está fixado. Antes, se a consulta falhasse ou a oferta sumisse, a atualização seguia mesmo assim.
 - **Etapa 2 — Perfis de jogos e leitura do Registro** (`src/core/gaming/gaming-service.ts`, `src/core/optimization-engine/{registry-reader,registry-writer}.ts`, `src/core/storage/original-value.ts`, `scripts/powershell/{games-detect,registry-probe}.ps1`, `src/renderer/{pages/GamingPage,components/GamesDetectionNotice}.tsx`, `src/renderer/lib/gaming-messages.ts`, `tests/game-profiles-and-registry-etapa2-v303.test.ts`):
   - Trocar ou apagar o `.exe` de um perfil restaura primeiro a preferência de GPU do executável antigo. Antes, o antigo ficava alterado e o valor original se perdia.
   - Remover um perfil restaura a preferência antes de apagá-lo. Se a restauração falhar, o perfil e o original são mantidos e a tela mostra o motivo.

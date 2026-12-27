@@ -87,7 +87,7 @@ export function listActiveQuarantineItems(
               size_bytes, sha256, created_at, expires_at, restored_at, purged_at
        FROM deep_clean_quarantine
        WHERE restored_at IS NULL AND purged_at IS NULL
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC, id
        LIMIT ? OFFSET ?`
     )
     .all(safeLimit, safeOffset) as Array<Record<string, unknown>>;

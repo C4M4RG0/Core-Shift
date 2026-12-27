@@ -309,6 +309,14 @@ export interface DeepCleanQuarantineSummary {
   items: DeepCleanQuarantineItem[];
 }
 
+export interface DeepCleanPurgeAllResult {
+  purgedCount: number;
+  freedBytes: number;
+  failedCount: number;
+  /** Itens que continuam na quarentena, com o motivo em texto claro e sem caminhos. */
+  failures: Array<{ id: string; fileName: string; reason: string }>;
+}
+
 export interface UnregisteredQuarantineFile {
   path: string;
   fileName: string;

@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import os from 'node:os';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary } from '@core/security/exec';
@@ -104,11 +105,22 @@ export class NetworkService {
   }
 }
 
+/**
+ * Linha de resposta do ping.exe em qualquer idioma: IPv4 traz `TTL=<n>`; IPv6 não traz TTL, mas
+ * mostra o endereço de quem respondeu. O resumo (mínimo/máximo/média) não tem nenhum dos dois.
+ */
+function isPingReplyLine(line: string): boolean {
+  if (/\bTTL=\d+\b/i.test(line)) return true;
+  // O `:` depois do endereço é pontuação da frase ("Resposta de ::1:")
+  const tokens = line.match(/[0-9a-f:.]*:[0-9a-f:.]+/gi) ?? [];
+  return tokens.some((t) => isIPv6(t) || isIPv6(t.replace(/:$/, '')));
+}
+
 export function parsePingOutput(output: string, target: string, count: number): PingTestResult {
   const samplesMs: number[] = [];
-  // Independente de idioma: linhas de resposta do ping.exe contêm "TTL=<n>" e o tempo "[=<]<n>ms"
+  // "Destino inacessível" pode ter endereço, mas não tem o tempo "[=<]<n>ms"
   for (const line of output.split(/\r?\n/)) {
-    if (!/\bTTL=\d+\b/i.test(line)) continue;
+    if (!isPingReplyLine(line)) continue;
     const m = line.match(/([=<])\s*(\d+)\s*ms\b/i);
     if (!m) continue;
     const op = m[1];
