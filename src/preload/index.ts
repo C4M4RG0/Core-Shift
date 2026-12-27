@@ -75,7 +75,7 @@ import type {
   DriverQueueState,
   DriversCenterScanReport
 } from '@shared/types/drivers-center';
-import type { GameProfile, GameProfileInput, GamingStatusReport } from '@shared/types/gaming';
+import type { GameProfile, GameProfileInput, GameProfileRemovalResult, GamingStatusReport } from '@shared/types/gaming';
 import type {
   AllowedToolUri,
   BenchmarkKind,
@@ -501,7 +501,7 @@ const api = {
       unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingRestorePowerPlan)),
     saveProfile: (input: GameProfileInput): Promise<GameProfile> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingSaveProfile, input)),
-    deleteProfile: (gameId: string): Promise<{ deleted: boolean }> =>
+    deleteProfile: (gameId: string): Promise<GameProfileRemovalResult> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.gamingDeleteProfile, { gameId }))
   },
   network: {

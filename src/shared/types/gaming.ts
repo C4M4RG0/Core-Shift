@@ -44,7 +44,21 @@ export interface PowerPlanOption {
   active: boolean;
 }
 
+/** `failed` = nenhuma resposta; `partial` = só as seções listadas falharam. Loja não instalada não é falha. */
+export interface GamesDetectionState {
+  status: 'ok' | 'partial' | 'failed';
+  failedSections: string[];
+}
+
+export interface GameProfileRemovalResult {
+  deleted: boolean;
+  gpuRestored: boolean;
+  /** `shared` = mantida porque outro perfil usa o mesmo executável. */
+  gpuState: 'restored' | 'shared' | 'none';
+}
+
 export interface GamingStatusReport {
+  detection: GamesDetectionState;
   checkedAt: number;
   gameModeEnabled: boolean | null;
   gameDvrEnabled: boolean | null;

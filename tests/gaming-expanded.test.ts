@@ -40,6 +40,7 @@ function makeRegistryMocks(opts?: { writeOk?: boolean; writeError?: string }) {
       if (valueName === 'AutoGameModeEnabled') return { exists: true, type: 'REG_DWORD', value: 1 };
       if (valueName === 'GameDVR_Enabled') return { exists: true, type: 'REG_DWORD', value: 0 };
       if (valueName === 'HwSchMode') return { exists: true, type: 'REG_DWORD', value: 2 };
+      if (valueName === 'C:\\Games\\Jogo\\jogo.exe') return { exists: true, type: 'REG_SZ', value: 'GpuPreference=1;' };
       return { exists: false, type: null, value: null };
     }
   };

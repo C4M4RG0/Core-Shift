@@ -364,12 +364,12 @@ export class CoreDatabase {
   }
 
   /** Como `getKvState`, mas lança em banco indisponível ou linha ilegível; `null` só quando a chave não existe. */
-  readKvStateStrict(key: string): { value: unknown } | null {
+  readKvStateStrict(key: string): { value: unknown; updatedAt: number } | null {
     if (!this.db) throw new Error('Banco de dados indisponível para ler o estado salvo.');
-    const row = this.db.prepare('SELECT value_json FROM app_kv_state WHERE key = ?').get(key) as
-      | { value_json: string }
+    const row = this.db.prepare('SELECT value_json, updated_at FROM app_kv_state WHERE key = ?').get(key) as
+      | { value_json: string; updated_at: number }
       | undefined;
-    return row ? { value: JSON.parse(row.value_json) as unknown } : null;
+    return row ? { value: JSON.parse(row.value_json) as unknown, updatedAt: row.updated_at } : null;
   }
 
   setKvState(key: string, value: unknown): void {

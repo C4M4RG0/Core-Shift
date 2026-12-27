@@ -17,7 +17,8 @@ export type RegistryQueryRunner = (
 export type LanguageIndependentProbeResult =
   | { status: 'not-found' }
   | { status: 'access-denied' }
-  | { status: 'exists' }
+  /** Tipo e dados só vêm preenchidos quando puderam ser lidos com segurança. */
+  | { status: 'exists'; data?: { type: RegistryValueType; value: RegistryData } }
   | { status: 'unknown'; detail?: string };
 
 export type LanguageIndependentRegistryProbe = (
@@ -90,6 +91,15 @@ export function classifyRegQueryFailure(
   };
 }
 
+/** Aceita apenas os tipos que o leitor representa sem perda; qualquer outro fica sem dados. */
+function parseProbeData(type: unknown, value: unknown): { type: RegistryValueType; value: RegistryData } | undefined {
+  if ((type === 'REG_SZ' || type === 'REG_EXPAND_SZ') && typeof value === 'string') return { type, value };
+  if ((type === 'REG_DWORD' || type === 'REG_QWORD') && Number.isSafeInteger(value) && (value as number) >= 0) {
+    return { type, value: value as number };
+  }
+  return undefined;
+}
+
 /**
  * Segunda consulta somente leitura, usada quando o texto do `reg.exe` não é reconhecido.
  * Raiz, chave e nome vão como dados para um script fixo; nunca são montados como código.
@@ -97,7 +107,7 @@ export function classifyRegQueryFailure(
 export function createLanguageIndependentProbe(runner: RegistryQueryRunner): LanguageIndependentRegistryProbe {
   return async (hive, key, valueName) => {
     try {
-      const { status } = await runScriptJson<{ status: string }>(
+      const { status, type, value } = await runScriptJson<{ status: string; type?: unknown; value?: unknown }>(
         'registry-probe',
         { Hive: hive, Key: key, Name: valueName ?? '', KeyOnly: valueName === null },
         10_000,
@@ -105,7 +115,10 @@ export function createLanguageIndependentProbe(runner: RegistryQueryRunner): Lan
       );
       if (status === 'NOT_FOUND') return { status: 'not-found' };
       if (status === 'ACCESS_DENIED') return { status: 'access-denied' };
-      if (status === 'EXISTS') return { status: 'exists' };
+      if (status === 'EXISTS') {
+        const data = parseProbeData(type, value);
+        return data ? { status: 'exists', data } : { status: 'exists' };
+      }
       return { status: 'unknown' };
     } catch (err) {
       return { status: 'unknown', detail: err instanceof Error ? err.message : String(err) };
@@ -161,7 +174,7 @@ export class WindowsRegistryReader implements RegistryReader {
         const error = await explainRegQueryFailure(res, () => this.probe(hive, key, valueName));
         return { exists: false, type: null, value: null, ...(error === null ? {} : { error }) };
       }
-      return parseRegQueryOutput(res.stdout, valueName);
+      return matchRegQueryOutput(res.stdout, valueName) ?? (await this.readThroughProbe(hive, key, valueName));
     } catch (err) {
       return {
         exists: false,
@@ -171,9 +184,31 @@ export class WindowsRegistryReader implements RegistryReader {
       };
     }
   }
+
+  /**
+   * Código 0 sem linha reconhecida (ex.: caminho fora da página de código do console, exibido como `??`).
+   * Só responde "não existe" quando a consulta independente confirma a ausência.
+   */
+  private async readThroughProbe(hive: RegistryHive, key: string, valueName: string): Promise<RegistryReadResult> {
+    const probed = await this.probe(hive, key, valueName);
+    if (probed.status === 'not-found') return { exists: false, type: null, value: null };
+    if (probed.status === 'exists' && probed.data) return { exists: true, ...probed.data };
+    const error =
+      probed.status === 'access-denied'
+        ? ACCESS_DENIED_MESSAGE
+        : probed.status === 'exists'
+          ? 'O valor existe no Registro, mas não pôde ser lido com segurança.'
+          : 'Não foi possível confirmar a leitura do Registro.';
+    return { exists: false, type: null, value: null, error };
+  }
 }
 
 export function parseRegQueryOutput(stdout: string, expectedName: string): RegistryReadResult {
+  return matchRegQueryOutput(stdout, expectedName) ?? { exists: false, type: null, value: null };
+}
+
+/** `null` = nenhuma linha reconhecida, o que não prova que o valor não existe. */
+export function matchRegQueryOutput(stdout: string, expectedName: string): RegistryReadResult | null {
   const lines = stdout.split(/\r?\n/);
   const isDefault = expectedName === '';
   // Para o valor padrão (''), reconhece a estrutura "(rótulo_localizado)    REG_<TIPO>    <valor>"
@@ -211,7 +246,7 @@ export function parseRegQueryOutput(stdout: string, expectedName: string): Regis
     };
   }
 
-  return { exists: false, type: null, value: null };
+  return null;
 }
 
 export function valuesMatch(observed: RegistryReadResult, target: RegistryData): boolean {

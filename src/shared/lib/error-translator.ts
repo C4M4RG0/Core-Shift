@@ -24,11 +24,12 @@ export function translateAppError(err: unknown, contextLabel?: string): Translat
   const prefix = contextLabel ? `${contextLabel}: ` : '';
 
   // Mensagens próprias já dizem a causa; vêm antes para o texto interno não casar com outra regra
-  const own = /\b(WINDOWS_OP_LOCKED|SERVICE_PROTECTION_UNVERIFIED|ORIGINAL_NOT_SAVED):\s*([\s\S]+)/.exec(safeRaw);
+  const own = /\b(WINDOWS_OP_LOCKED|SERVICE_PROTECTION_UNVERIFIED|ORIGINAL_NOT_SAVED|GAME_PROFILE_FAILED):\s*([\s\S]+)/.exec(safeRaw);
   if (own) {
     const code = own[1]!;
     const cause = own[2]!.trim();
-    const nextStep = 'Nada foi alterado.';
+    // Aqui a própria mensagem já diz o que foi mantido, reposto ou não pôde ser reposto
+    const nextStep = code === 'GAME_PROFILE_FAILED' ? 'Tente novamente.' : 'Nada foi alterado.';
     return { code, cause, nextStep, message: `${prefix}${cause} ${nextStep}` };
   }
 

@@ -20,8 +20,8 @@ export class OriginalValueStore<T> {
   ) {}
 
   /** `null` só quando o banco confirmou que não há original salvo. */
-  read(key: string): T | null {
-    let stored: { value: unknown } | null;
+  readEntry(key: string): { value: T; savedAt: number } | null {
+    let stored: { value: unknown; updatedAt: number } | null;
     try {
       if (!this.db) throw new Error('Banco de dados indisponível.');
       stored = this.db.readKvStateStrict(key);
@@ -32,17 +32,26 @@ export class OriginalValueStore<T> {
     if (!this.isValid(stored.value)) {
       throw originalNotSaved(`O registro que guarda ${this.label} está ilegível.`);
     }
-    return stored.value;
+    return { value: stored.value, savedAt: stored.updatedAt };
   }
 
-  /** Salva apenas se ainda não houver original, e só retorna depois de reler o que foi gravado. */
+  read(key: string): T | null {
+    return this.readEntry(key)?.value ?? null;
+  }
+
+  /** Salva apenas se ainda não houver original. */
   saveIfAbsent(key: string, value: T): { created: boolean; original: T } {
     const existing = this.read(key);
     if (existing !== null) return { created: false, original: existing };
+    this.replace(key, value);
+    return { created: true, original: value };
+  }
 
+  /** Grava o original e só retorna depois de reler o que foi gravado. */
+  replace(key: string, value: T): void {
     let confirmed = false;
     try {
-      this.db!.setKvState(key, value);
+      this.db?.setKvState(key, value);
       confirmed = JSON.stringify(this.read(key)) === JSON.stringify(value);
     } catch {
       confirmed = false;
@@ -50,7 +59,6 @@ export class OriginalValueStore<T> {
     if (!confirmed) {
       throw originalNotSaved(`Não foi possível salvar ${this.label} no armazenamento local do CoreShift.`);
     }
-    return { created: true, original: value };
   }
 
   /** Remove o original. Retorna `false` se não conseguiu, para o chamador registrar no log. */

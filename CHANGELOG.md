@@ -6,7 +6,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [3.0.3] - 2026-12-27
 
 ### Corrigido
-- **Etapa 1 — Serviços e plano de energia só mudam com o original salvo** (`src/core/storage/{original-value,database}.ts`, `src/core/services/service-manager.ts`, `src/core/gaming/gaming-service.ts`, `src/shared/lib/error-translator.ts`, `src/renderer/{pages/GamingPage.tsx,lib/power-plan.ts}`, `tests/original-before-change-etapa1-v303.test.ts`):
+- **Etapa 2 — Perfis de jogos e leitura do Registro** (`src/core/gaming/gaming-service.ts`, `src/core/optimization-engine/{registry-reader,registry-writer}.ts`, `src/core/storage/original-value.ts`, `scripts/powershell/{games-detect,registry-probe}.ps1`, `src/renderer/{pages/GamingPage,components/GamesDetectionNotice}.tsx`, `src/renderer/lib/gaming-messages.ts`, `tests/game-profiles-and-registry-etapa2-v303.test.ts`):
+  - Trocar ou apagar o `.exe` de um perfil restaura primeiro a preferência de GPU do executável antigo. Antes, o antigo ficava alterado e o valor original se perdia.
+  - Remover um perfil restaura a preferência antes de apagá-lo. Se a restauração falhar, o perfil e o original são mantidos e a tela mostra o motivo.
+  - Se uma etapa falhar no meio, o app repõe os valores anteriores do Registro e informa se conseguiu.
+  - Dois perfis com o mesmo `.exe` não desfazem mais a preferência um do outro, e um valor gravado pelo próprio app não é guardado como original.
+  - Quando o `reg.exe` responde sem erro, mas com texto não reconhecido (ex.: pasta em japonês exibida como `??`), o app faz uma segunda consulta em vez de concluir que o valor não existe. Vale também para as otimizações.
+  - Uma falha na detecção não aparece mais como "nenhum jogo": a tela informa o que falhou, oferece *Reescanear* e mantém os perfis salvos visíveis.
+- **Etapa 1 — Serviços e plano de energia só mudam com o original salvo** (`src/core/storage/{original-value,database}.ts`, `src/core/services/service-manager.ts`, `src/core/gaming/gaming-service.ts`, `src/shared/lib/error-translator.ts`, `src/renderer/{pages/GamingPage.tsx,lib/gaming-messages.ts}`, `tests/original-before-change-etapa1-v303.test.ts`):
   - Mudar o modo de um serviço ou o plano de energia segue sempre a ordem ler, salvar, confirmar e só então alterar. Se o valor atual não puder ser lido ou salvo, nada é alterado e a tela explica o motivo. Antes, a mudança ocorria e não havia como desfazê-la.
   - Uma falha ao ler o banco não é mais tratada como "nada salvo", o que podia sobrescrever o original já guardado.
   - Restaurar o modo do serviço ou o plano de energia só apaga o original depois que o Windows confirma a restauração.

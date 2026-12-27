@@ -11,6 +11,8 @@ import type {
   GamePlatform,
   GameProfile,
   GameProfileInput,
+  GameProfileRemovalResult,
+  GamesDetectionState,
   GamingStatusReport,
   GpuPreferenceMode,
   PowerPlanOption
@@ -36,7 +38,24 @@ interface SavedGpuPrefState {
   rawValue: string | null;
 }
 
+function isSavedGpuPref(value: unknown): value is SavedGpuPrefState {
+  const v = value as Partial<SavedGpuPrefState> | null;
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof v.executablePath === 'string' &&
+    typeof v.existed === 'boolean' &&
+    (v.rawValue === null || typeof v.rawValue === 'string')
+  );
+}
+
+const EXE_PATH_RX = /^[A-Za-z]:\\[^<>:"|?*\x00-\x1F]+\.exe$/i;
+const sameExe = (a: string | null, b: string | null) => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
+const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err)).trim().replace(/\.?$/, '.');
+
 export interface RawGamesDetectPayload {
+  /** Seções do script que falharam; ausente = nenhuma falha informada. */
+  failedSections?: string[];
   games: Array<{
     id: string;
     name: string;
@@ -81,6 +100,7 @@ export function parseActivePowerPlanGuid(stdout: string): string | null {
 
 export class GamingService {
   private readonly originalPlan: OriginalValueStore<string>;
+  private readonly originalGpu: OriginalValueStore<SavedGpuPrefState>;
 
   constructor(
     private readonly db: CoreDatabase,
@@ -92,6 +112,7 @@ export class GamingService {
     private readonly execFn: GamingBinaryRunner = runBinary
   ) {
     this.originalPlan = new OriginalValueStore(db, 'o plano de energia anterior', isPlanGuid);
+    this.originalGpu = new OriginalValueStore(db, 'a preferência de GPU original', isSavedGpuPref);
   }
 
   /** Plano anterior para exibição: falha de leitura aparece como ausência, sem prometer restauração. */
@@ -116,19 +137,40 @@ export class GamingService {
   }
 
   async getStatus(): Promise<GamingStatusReport> {
-    const [gm, dvr, hags, raw] = await Promise.all([
+    const [gm, dvr, hags, detected] = await Promise.all([
       this.registryReader.read('HKCU', 'SOFTWARE\\Microsoft\\GameBar', 'AutoGameModeEnabled'),
       this.registryReader.read('HKCU', 'System\\GameConfigStore', 'GameDVR_Enabled'),
       this.registryReader.read('HKLM', 'SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', 'HwSchMode'),
-      this.fetcher().catch(
-        (): RawGamesDetectPayload => ({ games: [], gpuPrefs: {}, powerPlans: [] })
-      )
+      this.fetcher().catch((err: unknown): RawGamesDetectPayload | null => {
+        this.logger?.warn('gaming', 'A detecção de jogos falhou', { error: reasonOf(err) });
+        return null;
+      })
     ]);
+    const raw: RawGamesDetectPayload = detected ?? { games: [], gpuPrefs: {}, powerPlans: [] };
+    const failedSections = raw.failedSections ?? [];
+    const detection: GamesDetectionState = {
+      status: detected === null ? 'failed' : failedSections.length > 0 ? 'partial' : 'ok',
+      failedSections
+    };
 
     const profiles = new Map(this.db.listGameProfiles().map((p) => [p.gameId, p]));
     const gpuPrefs = raw.gpuPrefs ?? {};
 
     const gpuPrefEntries = Object.entries(gpuPrefs);
+
+    // Sem a detecção, os perfis salvos continuam visíveis e editáveis
+    const detectedIds = new Set((raw.games ?? []).map((g) => g.id));
+    const savedOnly: DetectedGame[] = [...profiles.values()]
+      .filter((p) => !detectedIds.has(p.gameId) && (detected === null || failedSections.includes(p.platform)))
+      .map((p) => ({
+        id: p.gameId,
+        name: p.gameName,
+        platform: p.platform,
+        installDir: null,
+        executablePath: p.executablePath,
+        gpuPreference: p.gpuPreference,
+        profile: p
+      }));
 
     const games: DetectedGame[] = (raw.games ?? [])
       .map((g) => {
@@ -150,6 +192,7 @@ export class GamingService {
           profile: prof
         };
       })
+      .concat(savedOnly)
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
     const platformsScanned = ALL_PLATFORMS.map((platform) => ({
@@ -161,6 +204,7 @@ export class GamingService {
     const activePlan = powerPlans.find((p) => p.active);
 
     return {
+      detection,
       checkedAt: Date.now(),
       gameModeEnabled: gm.exists ? gm.value === 1 : true, // padrão Windows 11 = ativo
       gameDvrEnabled: dvr.exists ? dvr.value === 1 : null,
@@ -232,74 +276,166 @@ export class GamingService {
       updatedAt: Date.now()
     };
 
-    // Aplica preferência oficial de GPU do Windows quando houver caminho .exe válido,
-    // preservando outras opções do Windows e salvando o valor anterior para restauração.
-    if (profile.executablePath && /^[A-Za-z]:\\[^<>:"|?*\x00-\x1F]+\.exe$/i.test(profile.executablePath)) {
-      const current = await this.registryReader.read('HKCU', GPU_PREF_KEY, profile.executablePath);
-      if (current.error) {
-        throw new Error(current.error);
-      }
-      const currentRaw = current.exists && typeof current.value === 'string' ? current.value : null;
+    // Só um caminho .exe válido recebe a preferência oficial de GPU do Windows
+    const exe = profile.executablePath && EXE_PATH_RX.test(profile.executablePath) ? profile.executablePath : null;
+    const key = kvPrevGpuPrefKey(profile.gameId);
+    const saved = this.originalGpu.read(key);
+    const leavesOldExe = saved !== null && !sameExe(saved.executablePath, exe);
+    const change = new GpuChange(this);
 
-      // Salva o valor anterior apenas na primeira gravação (ou se o executável mudou)
-      const prevKey = kvPrevGpuPrefKey(profile.gameId);
-      const existingPrev = this.db.getKvState<SavedGpuPrefState>(prevKey);
-      if (!existingPrev || existingPrev.executablePath.toLowerCase() !== profile.executablePath.toLowerCase()) {
-        this.db.setKvState(prevKey, {
-          executablePath: profile.executablePath,
-          existed: current.exists,
-          rawValue: currentRaw
-        } satisfies SavedGpuPrefState);
-      }
+    try {
+      const before = exe ? await this.readGpuValue(exe) : null;
+      if (leavesOldExe) await this.releaseExecutable(profile.gameId, saved, change);
 
-      const merged = mergeGpuPreferenceValue(currentRaw, profile.gpuPreference);
-      const regRes =
-        merged === null
-          ? await this.registryWriter.deleteValue('HKCU', GPU_PREF_KEY, profile.executablePath)
-          : await this.registryWriter.write('HKCU', GPU_PREF_KEY, profile.executablePath, 'REG_SZ', merged);
-      if (!regRes.ok) {
-        throw new Error(regRes.error || 'Falha ao atualizar preferência oficial de GPU no Registro.');
+      if (exe) {
+        if (!saved || leavesOldExe) {
+          const original = this.oldestOriginal(profile.gameId, exe, null) ?? {
+            executablePath: exe,
+            existed: before !== null,
+            rawValue: before
+          };
+          change.onUndo(() => {
+            if (saved) this.originalGpu.replace(key, saved);
+            else if (!this.originalGpu.discard(key)) throw new Error('original não descartado');
+          });
+          this.originalGpu.replace(key, original);
+        }
+        await change.apply(exe, before, mergeGpuPreferenceValue(before, profile.gpuPreference));
       }
+      this.db.upsertGameProfile(profile);
+    } catch (err) {
+      throw await change.rollback(err, 'O perfil não foi salvo.');
     }
 
-    this.db.upsertGameProfile(profile);
+    if (leavesOldExe && !exe) this.discardGpuOriginal(profile.gameId);
     this.logger?.info('gaming', `Perfil salvo para ${profile.gameName} (${profile.gpuPreference})`);
     return profile;
   }
 
-  async deleteGameProfile(
-    gameId: string,
-    restoreGpuPreference = true
-  ): Promise<{ deleted: boolean; gpuRestored: boolean }> {
-    const prevKey = kvPrevGpuPrefKey(gameId);
-    const savedPrev = this.db.getKvState<SavedGpuPrefState>(prevKey);
-    const deleted = this.db.deleteGameProfile(gameId);
-
-    let gpuRestored = false;
-    if (restoreGpuPreference && savedPrev) {
-      const regRes =
-        savedPrev.existed && savedPrev.rawValue !== null
-          ? await this.registryWriter.write(
-              'HKCU',
-              GPU_PREF_KEY,
-              savedPrev.executablePath,
-              'REG_SZ',
-              savedPrev.rawValue
-            )
-          : await this.registryWriter.deleteValue('HKCU', GPU_PREF_KEY, savedPrev.executablePath);
-      if (regRes.ok) {
-        gpuRestored = true;
-        this.db.deleteKvState(prevKey);
-      } else {
-        this.logger?.warn('gaming', `Não foi possível restaurar preferência de GPU anterior para ${gameId}`, {
-          error: regRes.error
-        });
-      }
-    } else if (!restoreGpuPreference && savedPrev) {
-      this.db.deleteKvState(prevKey);
+  async deleteGameProfile(gameId: string, restoreGpuPreference = true): Promise<GameProfileRemovalResult> {
+    const saved = this.originalGpu.read(kvPrevGpuPrefKey(gameId));
+    const change = new GpuChange(this);
+    let gpuState: GameProfileRemovalResult['gpuState'] = 'none';
+    let deleted: boolean;
+    try {
+      // Restaura primeiro e só então apaga o perfil, para que uma falha permita nova tentativa
+      if (saved && restoreGpuPreference) gpuState = await this.releaseExecutable(gameId, saved, change);
+      deleted = this.db.deleteGameProfile(gameId);
+    } catch (err) {
+      throw await change.rollback(err, 'O perfil não foi removido.');
     }
+    if (saved) this.discardGpuOriginal(gameId);
+    return { deleted, gpuRestored: gpuState === 'restored', gpuState };
+  }
 
-    return { deleted, gpuRestored };
+  private discardGpuOriginal(gameId: string): void {
+    if (!this.originalGpu.discard(kvPrevGpuPrefKey(gameId))) {
+      this.logger?.warn('gaming', `Não foi possível limpar a preferência de GPU original salva de ${gameId}`);
+    }
+  }
+
+  private otherProfilesUsing(gameId: string, exe: string): GameProfile[] {
+    return this.db.listGameProfiles().filter((p) => p.gameId !== gameId && sameExe(p.executablePath, exe));
+  }
+
+  /**
+   * Original real de um executável: o mais antigo entre os perfis que o usam.
+   * Os mais novos podem conter um valor gravado pelo próprio app (bancos até a 3.0.2).
+   */
+  private oldestOriginal(gameId: string, exe: string, own: string | null): SavedGpuPrefState | null {
+    const keys = this.otherProfilesUsing(gameId, exe).map((p) => kvPrevGpuPrefKey(p.gameId));
+    if (own) keys.push(own);
+    const entries = keys
+      .map((k) => this.originalGpu.readEntry(k))
+      .filter((e): e is NonNullable<typeof e> => e !== null && sameExe(e.value.executablePath, exe))
+      .sort((a, b) => a.savedAt - b.savedAt);
+    return entries[0]?.value ?? null;
+  }
+
+  /**
+   * Desfaz a preferência que o perfil aplicou ao executável. Se outro perfil ainda o usa,
+   * mantém a preferência desse perfil e repassa a ele o original real.
+   */
+  private async releaseExecutable(
+    gameId: string,
+    saved: SavedGpuPrefState,
+    change: GpuChange
+  ): Promise<'restored' | 'shared'> {
+    const exe = saved.executablePath;
+    const before = await this.readGpuValue(exe);
+    const others = this.otherProfilesUsing(gameId, exe);
+    const original = this.oldestOriginal(gameId, exe, kvPrevGpuPrefKey(gameId)) ?? saved;
+    if (others.length === 0) {
+      await change.apply(exe, before, original.existed ? original.rawValue : null);
+      return 'restored';
+    }
+    for (const other of others) {
+      const otherKey = kvPrevGpuPrefKey(other.gameId);
+      if (JSON.stringify(this.originalGpu.read(otherKey)) !== JSON.stringify(original)) {
+        this.originalGpu.replace(otherKey, original);
+      }
+    }
+    // listGameProfiles ordena do mais recente para o mais antigo
+    await change.apply(exe, before, mergeGpuPreferenceValue(before, others[0]!.gpuPreference));
+    return 'shared';
+  }
+
+  private async readGpuValue(exe: string): Promise<string | null> {
+    const current = await this.registryReader.read('HKCU', GPU_PREF_KEY, exe);
+    if (current.error) throw new Error(`Não foi possível ler a preferência de GPU atual: ${current.error}`);
+    if (!current.exists) return null;
+    if (typeof current.value !== 'string') {
+      throw new Error('A preferência de GPU atual está em um formato não reconhecido.');
+    }
+    return current.value;
+  }
+
+  /** @internal Usado por `GpuChange`: deixa o valor como pedido, sem gravar o que já está certo. */
+  async ensureGpuValue(exe: string, target: string | null, known?: string | null): Promise<void> {
+    const current = known === undefined ? await this.readGpuValue(exe) : known;
+    if (current === target) return;
+    const res =
+      target === null
+        ? await this.registryWriter.deleteValue('HKCU', GPU_PREF_KEY, exe)
+        : await this.registryWriter.write('HKCU', GPU_PREF_KEY, exe, 'REG_SZ', target);
+    if (!res.ok) throw new Error(res.error || 'Falha ao atualizar preferência oficial de GPU no Registro.');
+  }
+}
+
+/** Acumula os passos de uma operação para desfazê-los, na ordem inversa, se um deles falhar. */
+class GpuChange {
+  private readonly undo: Array<() => void | Promise<void>> = [];
+  private touchedRegistry = false;
+
+  constructor(private readonly gaming: GamingService) {}
+
+  onUndo(step: () => void | Promise<void>): void {
+    this.undo.push(step);
+  }
+
+  async apply(exe: string, before: string | null, target: string | null): Promise<void> {
+    this.touchedRegistry = true;
+    // Registrado antes da gravação: uma falha sem resposta pode ter alterado o valor
+    this.onUndo(() => this.gaming.ensureGpuValue(exe, before));
+    await this.gaming.ensureGpuValue(exe, target, before);
+  }
+
+  /** Para no primeiro passo que não puder ser desfeito, preservando o original ainda necessário. */
+  async rollback(cause: unknown, outcome: string): Promise<Error> {
+    let undone = true;
+    try {
+      for (const step of this.undo.reverse()) await step();
+    } catch {
+      undone = false;
+    }
+    if (!this.touchedRegistry && cause instanceof Error && cause.message.startsWith('ORIGINAL_NOT_SAVED')) return cause;
+    const reason = reasonOf(cause).replace(/^ORIGINAL_NOT_SAVED:\s*/, '');
+    const state = !this.touchedRegistry
+      ? 'Nada foi alterado no Registro.'
+      : undone
+        ? 'Os valores anteriores foram repostos.'
+        : 'Não foi possível repor os valores anteriores no Registro; o original continua guardado.';
+    return new Error(`GAME_PROFILE_FAILED: ${outcome} ${reason} ${state}`);
   }
 }
 

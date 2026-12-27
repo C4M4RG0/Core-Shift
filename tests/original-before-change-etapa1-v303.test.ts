@@ -279,7 +279,7 @@ describe('v3.0.3 Etapa 1 — plano de energia: o plano anterior é salvo antes d
   });
 
   it('a tela só promete a restauração quando há plano anterior salvo e mostra o motivo da recusa', async () => {
-    const { powerPlanChangedMessage } = await import('@renderer/lib/power-plan');
+    const { powerPlanChangedMessage } = await import('@renderer/lib/gaming-messages');
     expect(powerPlanChangedMessage(BALANCED)).toMatch(/restaurar o plano anterior/);
     expect(powerPlanChangedMessage(null)).not.toMatch(/restaurar/);
     const page = readFileSync('src/renderer/pages/GamingPage.tsx', 'utf8');

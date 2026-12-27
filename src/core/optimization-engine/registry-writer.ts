@@ -5,7 +5,7 @@ import {
   explainRegQueryFailure,
   isValidRegistryKey,
   isValidRegistryValueName,
-  parseRegQueryOutput,
+  matchRegQueryOutput,
   type LanguageIndependentRegistryProbe,
   type RegistryQueryRunner
 } from '@core/optimization-engine/registry-reader';
@@ -93,8 +93,10 @@ export class WindowsRegistryWriter implements RegistryWriter {
         const error = await explainRegQueryFailure(existing, () => this.probe(hive, key, valueName));
         return error === null ? { ok: true } : { ok: false, error };
       }
-      if (isDefaultValue && !parseRegQueryOutput(existing.stdout, '').exists) {
-        return { ok: true };
+      if (isDefaultValue) {
+        const current = matchRegQueryOutput(existing.stdout, '');
+        const absent = current ? !current.exists : (await this.probe(hive, key, '')).status === 'not-found';
+        if (absent) return { ok: true };
       }
 
       const args = isDefaultValue

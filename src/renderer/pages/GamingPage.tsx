@@ -31,9 +31,10 @@ import {
   TextField,
   Toast
 } from '@renderer/components/ui';
+import { GamesDetectionNotice } from '@renderer/components/GamesDetectionNotice';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { formatPercent, UNAVAILABLE } from '@renderer/lib/format';
-import { powerPlanChangedMessage } from '@renderer/lib/power-plan';
+import { powerPlanChangedMessage, profileRemovedMessage } from '@renderer/lib/gaming-messages';
 
 const PLATFORM_LABELS: Record<GamePlatform, string> = {
   steam: 'Steam',
@@ -176,8 +177,8 @@ export function GamingPage() {
       );
       setEditing(null);
       await loadStatus();
-    } catch {
-      setError('Não foi possível salvar o perfil do jogo. Verifique os dados informados e tente novamente.');
+    } catch (err) {
+      setError(translateAppError(err, 'Perfil do jogo').message);
     } finally {
       setSavingProfile(false);
     }
@@ -187,14 +188,16 @@ export function GamingPage() {
     setError(null);
     setNotice(null);
     try {
-      await window.coreshift.gaming.deleteProfile(game.id);
+      const res = await window.coreshift.gaming.deleteProfile(game.id);
       if (editing?.id === game.id) setEditing(null);
-      setNotice(`Perfil salvo removido para ${game.name}.`);
+      setNotice(profileRemovedMessage(game.name, res));
       await loadStatus();
-    } catch {
-      setError('Não foi possível remover o perfil salvo. Tente novamente.');
+    } catch (err) {
+      setError(translateAppError(err, 'Perfil do jogo').message);
     }
   };
+
+  const detectionFailed = report?.detection.status === 'failed';
 
   const bottleneckWarning =
     bottleneck.status === 'memory-pressure' || bottleneck.status === 'cpu-bound';
@@ -267,6 +270,10 @@ export function GamingPage() {
       {error && <Toast tone="danger" message={error} onDismiss={() => setError(null)} />}
       {notice && <Toast tone="safe" message={notice} onDismiss={() => setNotice(null)} />}
 
+      {report && (
+        <GamesDetectionNotice detection={report.detection} loading={loading} onRescan={() => void loadStatus()} />
+      )}
+
       {/* Resumo de status do Windows Gaming */}
       <Panel padded={false} className="overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
@@ -287,7 +294,7 @@ export function GamingPage() {
           />
           <GamingStatCell
             label="Jogos detectados"
-            value={report ? String(report.games.length) : '—'}
+            value={report && !detectionFailed ? String(report.games.length) : '—'}
             detail="Steam, Epic, Xbox, GOG, EA, Ubisoft, Battle.net"
           />
         </div>
@@ -593,7 +600,9 @@ export function GamingPage() {
             title={
               loading
                 ? 'Escaneando bibliotecas locais…'
-                : 'Nenhum jogo encontrado para o filtro atual'
+                : detectionFailed
+                  ? 'Não foi possível detectar os jogos instalados'
+                  : 'Nenhum jogo encontrado para o filtro atual'
             }
             description="Reescaneie as plataformas locais ou limpe os filtros para exibir todos os jogos detectados."
             actionLabel={loading ? undefined : 'Mostrar todas as plataformas'}
