@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { DeepCleanRule } from '@shared/types/deep-clean';
-import { expandAuthorizedPath, getDefaultPathEnv, isForbiddenRootPath, type PathEnvMap } from './path-expander';
+import {
+  compileSimpleGlob,
+  expandAuthorizedPath,
+  getDefaultPathEnv,
+  isForbiddenRootPath,
+  type PathEnvMap
+} from './path-expander';
 
 const MAX_INI_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_RULES = 1000;
@@ -58,6 +64,69 @@ function isTooBroadRoot(normalizedTemplate: string): boolean {
     clean === '%PROGRAMDATA%' ||
     clean === '%SYSTEMROOT%'
   );
+}
+
+interface ParsedExclude {
+  kind: 'FILE' | 'PATH';
+  /** Pasta (ou arquivo) absoluta da exclusão; cada segmento pode conter `*` e `?`. */
+  expandedBase: string;
+  patterns: string[];
+}
+
+const isWildcardAll = (pat: string): boolean => pat === '*' || pat === '*.*' || pat === '**';
+
+/** Compara um único segmento de caminho; `*` e `?` nunca atravessam `\`. */
+function segmentMatches(pattern: string, segment: string): boolean {
+  if (!/[*?]/.test(pattern)) return pattern.toLowerCase() === segment.toLowerCase();
+  return compileSimpleGlob(pattern).test(segment);
+}
+
+/**
+ * Converte uma exclusão em padrões relativos à raiz do FileKey.
+ * Compara segmento a segmento, o que aceita curingas no caminho e impede que `App` alcance `App2`.
+ * - Abaixo ou igual à raiz: o restante do caminho vira prefixo do padrão.
+ * - Acima da raiz: `PATH` é recursivo e alcança a raiz; `FILE` só alcança os arquivos da própria pasta.
+ * - Sem relação com a raiz: retorna vazio.
+ */
+function excludeGlobsForRoot(ex: ParsedExclude, root: string): string[] {
+  const rootSegs = root.split('\\');
+  const baseSegs = ex.expandedBase.split('\\');
+  const globs: string[] = [];
+
+  // Pastas escritas no padrão (`Prof*\*.db`) fazem parte do caminho da exclusão
+  const targets =
+    ex.patterns.length === 0
+      ? [{ segs: baseSegs, pattern: null }]
+      : ex.patterns.map((pat) => {
+          const parts = pat.split('/').filter(Boolean);
+          return { segs: [...baseSegs, ...parts.slice(0, -1)], pattern: parts[parts.length - 1] ?? null };
+        });
+
+  for (const { segs: rawSegs, pattern } of targets) {
+    // `*.*` como nome de pasta equivale a `*` no Windows (inclui nomes sem ponto)
+    const segs = rawSegs.map((seg) => (seg === '*.*' ? '*' : seg));
+    const shared = Math.min(segs.length, rootSegs.length);
+    if (!segs.slice(0, shared).every((seg, i) => segmentMatches(seg, rootSegs[i]!))) continue;
+
+    const protectsAll = pattern === null || isWildcardAll(pattern);
+    const rel = segs.slice(rootSegs.length).join('/');
+    const relRoot = rootSegs.slice(segs.length);
+
+    if (relRoot.length > 0) {
+      if (ex.kind === 'FILE') continue;
+      // Um padrão que casa com uma pasta do caminho até a raiz protege a raiz inteira
+      if (protectsAll || relRoot.some((seg) => segmentMatches(pattern!, seg))) globs.push('**');
+      else globs.push(pattern!, `**/${pattern}`);
+    } else if (protectsAll) {
+      if (rel) globs.push(rel, `${rel}/**`);
+      else globs.push('**');
+    } else {
+      const prefix = rel ? `${rel}/` : '';
+      globs.push(`${prefix}${pattern}`);
+      if (ex.kind === 'PATH') globs.push(`${prefix}**/${pattern}`);
+    }
+  }
+  return globs;
 }
 
 /**
@@ -242,11 +311,6 @@ export function parseWinapp2Subset(
     // Diferença oficial no Winapp2:
     // - `PATH|<pasta>|<padrões?>`: aplica-se recursivamente à pasta e a todas as subpastas (inclusive se estiver ACIMA da raiz do FileKey).
     // - `FILE|<pasta>|<padrões?>`: aplica-se diretamente aos arquivos em `<pasta>` (ou caminho específico com subpasta).
-    interface ParsedExclude {
-      kind: 'FILE' | 'PATH';
-      expandedBase: string;
-      patterns: string[];
-    }
     const parsedExcludes: ParsedExclude[] = [];
 
     for (const ek of sec.excludeKeys) {
@@ -259,6 +323,11 @@ export function parseWinapp2Subset(
       const rawExcludePath = parts[1] ? normalizeWinapp2Var(parts[1]) : '';
       if (!rawExcludePath || hasUnknownVariables(rawExcludePath) || rawExcludePath.includes('..') || rawExcludePath.includes('\0')) {
         invalidReason = `Caminho ExcludeKey inválido ou não interpretável: ${ek}`;
+        break;
+      }
+      // Sem unidade ou variável no início, o caminho não tem significado fixo; `**` tem alcance ambíguo
+      if (!/^(?:%[A-Za-z0-9_]+%|[A-Za-z]:[\\/])/.test(rawExcludePath) || ek.includes('**')) {
+        invalidReason = `Caminho ExcludeKey relativo ou com curinga ambíguo: ${ek}`;
         break;
       }
       const expandedBase = expandAuthorizedPath(rawExcludePath, env);
@@ -296,77 +365,9 @@ export function parseWinapp2Subset(
       .replace(/^-+|-+$/g, '')
       .slice(0, 60);
 
-    const isWildcardAll = (pat: string): boolean => pat === '*' || pat === '*.*' || pat === '**';
-
     // Emite uma regra isolada por FileKey para nunca misturar raízes, padrões ou recursão
     parsedKeys.forEach((pk, idx) => {
-      const keyExcludes = new Set<string>();
-      const rootLower = pk.expandedRoot.toLowerCase();
-
-      for (const ex of parsedExcludes) {
-        const exLower = ex.expandedBase.toLowerCase();
-        const protectsAll = ex.patterns.length === 0 || ex.patterns.some(isWildcardAll);
-
-        if (exLower === rootLower) {
-          // 1. Exclusão na mesma pasta da raiz
-          if (protectsAll) {
-            keyExcludes.add('**');
-          } else {
-            for (const pat of ex.patterns) {
-              keyExcludes.add(pat);
-              if (ex.kind === 'PATH' && !pat.includes('/')) {
-                keyExcludes.add(`**/${pat}`);
-              }
-            }
-          }
-        } else if (exLower.startsWith(`${rootLower}\\`)) {
-          // 2. Exclusão em subpasta (ou arquivo) abaixo da raiz — separador `\` impede colisão `App` vs `App2`
-          const rel = ex.expandedBase.slice(pk.expandedRoot.length + 1).replace(/\\/g, '/');
-          if (protectsAll) {
-            keyExcludes.add(rel);
-            keyExcludes.add(`${rel}/**`);
-          } else {
-            for (const pat of ex.patterns) {
-              keyExcludes.add(`${rel}/${pat}`);
-              if (ex.kind === 'PATH' && !pat.includes('/')) {
-                keyExcludes.add(`${rel}/**/${pat}`);
-              }
-            }
-          }
-        } else if (rootLower.startsWith(`${exLower}\\`)) {
-          // 3. Exclusão em pasta ACIMA da raiz — separador `\` garante que `App` não alcança `App2`
-          const relRootFromEx = pk.expandedRoot.slice(ex.expandedBase.length + 1).replace(/\\/g, '/');
-          const relRootLower = relRootFromEx.toLowerCase();
-
-          if (ex.kind === 'PATH') {
-            if (protectsAll) {
-              // Sem padrão (ou *.*): protege a raiz inteira -> nenhum candidato deve ser gerado
-              keyExcludes.add('**');
-            } else {
-              for (const pat of ex.patterns) {
-                const patLower = pat.toLowerCase();
-                if (!pat.includes('/')) {
-                  keyExcludes.add(pat);
-                  keyExcludes.add(`**/${pat}`);
-                } else if (patLower === relRootLower || patLower.startsWith(`${relRootLower}/`)) {
-                  const remainder = pat.slice(relRootFromEx.length + 1);
-                  keyExcludes.add(remainder || '**');
-                }
-              }
-            }
-          } else {
-            // `FILE` acima da raiz: só alcança a raiz se o padrão apontar explicitamente para dentro de `relRootFromEx/`
-            for (const pat of ex.patterns) {
-              const patLower = pat.toLowerCase();
-              if (patLower.startsWith(`${relRootLower}/`)) {
-                const remainder = pat.slice(relRootFromEx.length + 1);
-                if (remainder) keyExcludes.add(remainder);
-              }
-            }
-          }
-        }
-        // 4. Fora da raiz (sem relação ancestral/descendente): ignorada com segurança
-      }
+      const keyExcludes = new Set(parsedExcludes.flatMap((ex) => excludeGlobsForRoot(ex, pk.expandedRoot)));
 
       const suffix = parsedKeys.length > 1 ? `.fk${idx + 1}` : '';
       acceptedRules.push({

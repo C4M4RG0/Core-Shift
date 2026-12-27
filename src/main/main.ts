@@ -63,7 +63,7 @@ import {
   syncNativeThemeSource
 } from '@main/windows/main-window';
 import { ActiveOperationsRegistry } from '@main/windows/active-operations';
-import { CloseConfirmationCoordinator } from '@main/windows/close-guard';
+import { ExitFlow } from '@main/windows/exit-flow';
 import { ensureMainWindowVisible, shouldQuitOnAllWindowsClosed } from '@main/windows/window-lifecycle';
 import { AppTray } from '@main/tray';
 
@@ -95,8 +95,7 @@ let mainWindow: BrowserWindow | null = null;
 let recreateMainWindowFn: (() => BrowserWindow) | null = null;
 let closeToTrayGetter: () => boolean = () => false;
 let appTray: AppTray | null = null;
-let isQuitting = false;
-const closeCoordinator = new CloseConfirmationCoordinator();
+let exitFlow: ExitFlow | null = null;
 let db: CoreDatabase | null = null;
 let monitor: SystemMonitor | null = null;
 let alertsService: AlertsService | null = null;
@@ -151,6 +150,8 @@ function resolveIconPath(kind: 'window' | 'tray'): string {
 
 function showMainWindow(): void {
   if (!recreateMainWindowFn) return;
+  // Reabrir a janela significa que uma saída confirmada antes não se completou
+  exitFlow?.abandonExit();
   mainWindow = ensureMainWindowVisible({
     getWindow: () => mainWindow,
     createWindow: recreateMainWindowFn
@@ -528,41 +529,28 @@ app.whenReady().then(() => {
     });
   };
 
-  recreateMainWindowFn = () => {
-    const currentSettings = settings.get();
+  const flow = new ExitFlow({
+    shouldCloseToTray: () => settings.get().closeToTray,
+    getActiveOperations: () => activeOps.getActiveOperations()
+  });
+  exitFlow = flow;
+
+  // Única função que cria a janela principal (inicial e recriada), para as opções nunca divergirem
+  const openMainWindow = (minimized: boolean): BrowserWindow => {
     const created = createMainWindow({
       preloadPath: resolvePreloadPath(),
       devRendererUrl,
       iconPath: resolveIconPath('window'),
-      theme: currentSettings.theme,
-      startMinimized: false,
-      shouldCloseToTray: () => settings.get().closeToTray,
-      isQuitting: () => isQuitting,
-      confirmClose: (win) => closeCoordinator.confirmExitAttempt(win, () => activeOps.getActiveOperations()),
-      getActiveOperations: () => activeOps.getActiveOperations(),
-      onCloseCancelled: () => {
-        isQuitting = false;
-        closeCoordinator.reset();
-      }
+      theme: settings.get().theme,
+      startMinimized: minimized,
+      ...flow.windowOptions()
     });
     attachWindowListeners(created);
     return created;
   };
 
-  mainWindow = createMainWindow({
-    preloadPath: resolvePreloadPath(),
-    devRendererUrl,
-    iconPath: resolveIconPath('window'),
-    theme: initialSettings.theme,
-    startMinimized,
-    shouldCloseToTray: () => settings.get().closeToTray,
-    isQuitting: () => isQuitting,
-    getActiveOperations: () => activeOps.getActiveOperations(),
-    onCloseCancelled: () => {
-      isQuitting = false;
-    }
-  });
-  attachWindowListeners(mainWindow);
+  recreateMainWindowFn = () => openMainWindow(false);
+  mainWindow = openMainWindow(startMinimized);
   if (startMinimized) {
     syncWindowVisibility(false);
   }
@@ -601,28 +589,17 @@ app.whenReady().then(() => {
       }
     },
     onQuit: () => {
-      if (!closeCoordinator.confirmExitAttempt(mainWindow, () => activeOps.getActiveOperations())) {
-        return;
-      }
-      isQuitting = true;
-      app.quit();
+      if (flow.confirmQuit(mainWindow)) app.quit();
     }
   });
   appTray.init();
 
   // No desligamento/encerramento externo (before-quit sem confirmação prévia), protege operações ativas sem perguntar duas vezes
-  app.on('before-quit', (event) => {
-    if (!closeCoordinator.confirmExitAttempt(mainWindow, () => activeOps.getActiveOperations())) {
-      event.preventDefault();
-      isQuitting = false;
-      return;
-    }
-    isQuitting = true;
-  });
+  app.on('before-quit', (event) => flow.handleBeforeQuit(event, mainWindow));
 });
 
 app.on('window-all-closed', () => {
-  if (shouldQuitOnAllWindowsClosed(isQuitting, closeToTrayGetter())) {
+  if (shouldQuitOnAllWindowsClosed(exitFlow?.isQuitting() ?? false, closeToTrayGetter())) {
     app.quit();
   }
 });

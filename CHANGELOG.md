@@ -3,6 +3,15 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [3.0.2] - Em desenvolvimento
+
+### Corrigido
+- **Etapa 1 — Exclusões com curinga no Winapp2 e aviso único ao fechar** (`src/core/deep-clean/winapp2-parser.ts`, `src/main/windows/{exit-flow,close-guard,main-window}.ts`, `src/main/main.ts`, `tests/winapp2-wildcards-and-exit-flow-etapa1-v302.test.ts`):
+  - `ExcludeKey` com `*` ou `?` no caminho (ex.: `PATH|%LocalAppData%\App\Prof*|*.db`) era aceito sem efeito, e o arquivo protegido virava candidato à limpeza. A comparação agora é feita pasta a pasta, acima, igual e abaixo da raiz; o curinga vale para um único nível e `App\*` não alcança `App2`.
+  - Curingas nas pastas do padrão (`Prof*\*.db`) também são respeitados. Exclusões relativas ou com `**` rejeitam a seção, com o motivo na tela.
+  - Fechar com uma operação ativa perguntava duas vezes, porque a janela principal não usava a confirmação única da 3.0.1. As janelas inicial e recriada agora são criadas pela mesma função e compartilham o `ExitFlow` com a bandeja e o `before-quit`.
+  - A confirmação de saída expira em 30 segundos e é descartada ao reabrir a janela.
+
 ## [3.0.1] - 2026-12-26
 
 > **Correção crítica sobre a v3.0.0:** na versão `3.0.0`, as **Otimizações não aplicavam e a restauração reportava falha em Windows em português (pt-BR)** porque o leitor de Registro (`registry-reader.ts`) procurava *"não foi possível localizar"* enquanto o `reg.exe` real responde *"O sistema não pôde localizar a chave do Registro ou valor especificado"*.

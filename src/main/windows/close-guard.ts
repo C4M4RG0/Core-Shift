@@ -61,22 +61,30 @@ export function confirmCloseDuringMaintenance(
   );
 }
 
+/** Prazo para a saída confirmada se completar antes de perguntar de novo. */
+const CONFIRMATION_TTL_MS = 30_000;
+
 /**
  * Coordenador único de confirmação de saída por tentativa de fechamento.
  * Garante que o aviso de operações ativas seja exibido EXATAMENTE UMA VEZ
  * por tentativa (ao fechar pelo X, sair pela bandeja ou desligar o Windows),
  * sem repetir a pergunta entre `win.on('close')` e `app.on('before-quit')`.
  * Se o usuário cancelar, a próxima tentativa volta a perguntar.
+ *
+ * A confirmação expira: se a saída não se completar, ela não autoriza uma tentativa futura.
+ * Fechar sem operações ativas também não conta como confirmação.
  */
 export class CloseConfirmationCoordinator {
-  private confirmedForCurrentAttempt = false;
+  private confirmedAt: number | null = null;
+
+  constructor(private readonly now: () => number = Date.now) {}
 
   isConfirmed(): boolean {
-    return this.confirmedForCurrentAttempt;
+    return this.confirmedAt !== null && this.now() - this.confirmedAt < CONFIRMATION_TTL_MS;
   }
 
   reset(): void {
-    this.confirmedForCurrentAttempt = false;
+    this.confirmedAt = null;
   }
 
   confirmExitAttempt(
@@ -84,15 +92,19 @@ export class CloseConfirmationCoordinator {
     getActiveOperations: () => readonly string[],
     showMessageBoxSyncFn?: ShowMessageBoxSyncFn
   ): boolean {
-    if (this.confirmedForCurrentAttempt) {
-      return true;
-    }
-    const ok = confirmCloseDuringActiveOperations(win, getActiveOperations, showMessageBoxSyncFn);
-    if (ok) {
-      this.confirmedForCurrentAttempt = true;
-    } else {
-      this.confirmedForCurrentAttempt = false;
-    }
+    if (this.isConfirmed()) return true;
+    this.reset();
+    let asked = false;
+    const ok = confirmCloseDuringActiveOperations(
+      win,
+      () => {
+        const active = getActiveOperations();
+        asked = active.length > 0;
+        return active;
+      },
+      showMessageBoxSyncFn
+    );
+    if (ok && asked) this.confirmedAt = this.now();
     return ok;
   }
 }

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { APP_HOST, APP_NAME, APP_PROTOCOL } from '@shared/constants/app';
 import type { ThemeMode } from '@shared/types/app';
 import { isTrustedOrigin } from '@main/security/policy';
-import { confirmCloseDuringActiveOperations, confirmCloseDuringMaintenance } from './close-guard';
 
 export const WINDOW_BG_DARK = '#1E1F21';
 export const WINDOW_BG_LIGHT = '#F3F3F2';
@@ -29,9 +28,8 @@ export interface CreateMainWindowOptions {
   startMinimized: boolean;
   shouldCloseToTray: () => boolean;
   isQuitting: () => boolean;
-  confirmClose?: (win: BrowserWindow) => boolean;
-  isMaintenanceRunning?: () => boolean;
-  getActiveOperations?: () => readonly string[];
+  /** Obrigatório: toda janela principal passa pela confirmação única de saída (`ExitFlow`). */
+  confirmClose: (win: BrowserWindow) => boolean;
   onCloseCancelled?: () => void;
 }
 
@@ -84,21 +82,7 @@ export function createMainWindow(opts: CreateMainWindowOptions): BrowserWindow {
       win.hide();
       return;
     }
-    if (opts.confirmClose) {
-      if (!opts.confirmClose(win)) {
-        event.preventDefault();
-        opts.onCloseCancelled?.();
-      }
-      return;
-    }
-    if (opts.getActiveOperations) {
-      if (!confirmCloseDuringActiveOperations(win, opts.getActiveOperations)) {
-        event.preventDefault();
-        opts.onCloseCancelled?.();
-      }
-      return;
-    }
-    if (opts.isMaintenanceRunning && !confirmCloseDuringMaintenance(win, opts.isMaintenanceRunning)) {
+    if (!opts.confirmClose(win)) {
       event.preventDefault();
       opts.onCloseCancelled?.();
     }
