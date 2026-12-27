@@ -179,18 +179,33 @@ export class StorageAnalyzerService {
 
     const sanitize = (raw: string): string => {
       let out = raw;
-      if (userProfile) out = out.replace(new RegExp(escapeRegex(userProfile), 'gi'), '[CAMINHO-PESSOAL]');
+      if (userProfile) {
+        out = out.replace(new RegExp(`${escapeRegex(userProfile)}(?=[\\\\/]|$)`, 'gi'), '[CAMINHO-PESSOAL]');
+      }
       out = redactText(out, {
         username: userName || undefined,
         computerName: hostName || undefined
       }).text;
-      if (userName && userName.length >= 2) {
+      // Nome longo colado a outras letras (ex.: "BackupJoaoSilva"); os curtos atingiriam palavras comuns
+      if (userName.length >= 6) {
         out = out.replace(new RegExp(escapeRegex(userName), 'gi'), '[USUARIO-OCULTO]');
       }
-      if (hostName && hostName.length >= 3) {
+      if (hostName.length >= 6) {
         out = out.replace(new RegExp(escapeRegex(hostName), 'gi'), '[DISPOSITIVO-OCULTO]');
       }
       return out;
+    };
+
+    const sanitizeFile = (f: StorageAnalyzedFile): StorageAnalyzedFile => {
+      const cleanPath = sanitize(f.path);
+      const cleanName = sanitize(f.name);
+      return {
+        ...f,
+        path: cleanPath,
+        relativePath: sanitize(f.relativePath),
+        // Se o caminho inteiro foi ocultado, o nome do arquivo também é pessoal
+        name: cleanPath.endsWith(cleanName) ? cleanName : '[ARQUIVO-PESSOAL]'
+      };
     };
 
     const rep = stored.report;
@@ -219,18 +234,10 @@ export class StorageAnalyzerService {
         path: sanitize(d.path),
         relativePath: sanitize(d.relativePath)
       })),
-      largestFiles: rep.largestFiles.map((f) => ({
-        ...f,
-        path: sanitize(f.path),
-        relativePath: sanitize(f.relativePath)
-      })),
+      largestFiles: rep.largestFiles.map(sanitizeFile),
       duplicateGroups: rep.duplicateGroups.map((g) => ({
         ...g,
-        files: g.files.map((f) => ({
-          ...f,
-          path: sanitize(f.path),
-          relativePath: sanitize(f.relativePath)
-        }))
+        files: g.files.map(sanitizeFile)
       }))
     };
 

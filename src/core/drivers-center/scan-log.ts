@@ -16,7 +16,7 @@ const MAX_LOG_BYTES = 2 * 1024 * 1024;
 export function sanitizeDriverLogText(raw: string | null | undefined): string {
   if (!raw) return '';
   return raw
-    .replace(/[A-Za-z]:\\Users\\[^\\\s"'<>]+/gi, 'C:\\Users\\[USUARIO]')
+    .replace(/[A-Za-z]:\\Users\\[^\\\r\n"'<>]+/gi, 'C:\\Users\\[USUARIO]')
     .replace(/(password|passwd|token|secret|apikey|api_key|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]')
     .replace(/DESKTOP-[A-Z0-9-]+|LAPTOP-[A-Z0-9-]+/gi, '[PC-NAME]')
     .trim();

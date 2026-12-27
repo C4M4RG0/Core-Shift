@@ -20,6 +20,7 @@ import type {
   DeepCleanSelectionSummaryRequest,
   DeepCleanVolumeInfo
 } from '@shared/types/deep-clean';
+import { redactText } from '@core/diagnostics/support-bundle';
 import { sortDeepCleanCandidates } from './candidate-sorter';
 import { enumerateRuleRoot, type EnumeratorFsAdapter } from './enumerator';
 import {
@@ -169,15 +170,15 @@ export function formatSessionSanitizedExport(
   const sanitizePath = (raw: string): string => {
     let out = raw;
     if (userProfile) {
-      out = out.replace(new RegExp(escapeRegex(userProfile), 'gi'), '%USERPROFILE%');
+      out = out.replace(new RegExp(`${escapeRegex(userProfile)}(?=[\\\\/"'\\s]|$)`, 'gi'), '%USERPROFILE%');
     }
-    if (userName && userName.length >= 3) {
-      out = out.replace(new RegExp(`\\\\Users\\\\${escapeRegex(userName)}(?=\\\\|$)`, 'gi'), '\\Users\\<USER>');
-    }
-    if (hostName && hostName.length >= 3) {
-      out = out.replace(new RegExp(escapeRegex(hostName), 'gi'), '<HOST>');
-    }
-    return out;
+    // Qualquer conta do computador, não só a atual
+    out = out.replace(/([\\/]Users[\\/])(?!(?:Public|Default|All Users)(?:[\\/]|$))[^\\/\r\n"'<]+/gi, '$1<USER>');
+    return redactText(
+      out,
+      { username: userName, computerName: hostName },
+      { keepPaths: true, userLabel: '<USER>', deviceLabel: '<HOST>' }
+    ).text;
   };
 
   const payload = {
@@ -194,7 +195,7 @@ export function formatSessionSanitizedExport(
       matchedRuleIds: c.matchedRuleIds,
       category: c.category,
       risk: c.risk,
-      relativePath: c.relativePath,
+      relativePath: sanitizePath(c.relativePath),
       sanitizedPath: sanitizePath(c.fullPath),
       logicalBytes: c.logicalBytes,
       estimatedReclaimableBytes: c.estimatedReclaimableBytes,

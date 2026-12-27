@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import os from 'node:os';
 import type { HardwareCollector } from '@core/hardware/collector';
 import type { ReliabilityService } from '@core/diagnostics/reliability';
@@ -12,8 +13,17 @@ import type {
 
 export interface RedactionContext {
   computerName?: string | null;
+  /** Nome completo do computador: o NetBIOS (`computerName`) é encurtado para 15 caracteres. */
+  hostname?: string | null;
   username?: string | null;
   extraIdentifiers?: string[];
+}
+
+export interface RedactionOptions {
+  /** Mantém os caminhos, para exportações que já os tratam e precisam deles legíveis. */
+  keepPaths?: boolean;
+  userLabel?: string;
+  deviceLabel?: string;
 }
 
 export interface RedactionResult {
@@ -76,20 +86,55 @@ const REDACTION_PATTERNS: ReadonlyArray<{ category: string; rx: RegExp; replacem
     category: 'rede',
     rx: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
     replacement: '[IP-OCULTO]'
-  },
-  // Endereços IPv6 comuns
-  {
-    category: 'rede',
-    rx: /\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,
-    replacement: '[IP-OCULTO]'
   }
 ];
+
+/** Só localiza candidatos; quem decide é `isIPv6`, para não atingir horários nem `std::vector`. */
+const IPV6_CANDIDATE_RX = /(?<![\p{L}\p{N}_])[0-9a-f:]*:[0-9a-f:.]*(?:%[0-9a-z_-]+)?(?![\p{L}\p{N}_])/giu;
+
+function redactIpv6(text: string, onRedact: () => void): string {
+  return text.replace(IPV6_CANDIDATE_RX, (token) => {
+    const [body = '', zone] = token.split('%');
+    // Pontuação da frase depois do endereço ("Resposta de ::1:", "fim fe80::1.")
+    const address = [body, body.replace(/[:.]$/, '')].find(
+      // "a::" isolado é mais provável em código do que em rede; "fe80::" é um prefixo real
+      (a) => isIPv6(a) && /[0-9a-f]/i.test(a) && (!a.endsWith('::') || /[0-9a-f]{3}/i.test(a))
+    );
+    if (!address || (zone !== undefined && address !== body)) return token;
+    onRedact();
+    return `[IP-OCULTO]${zone === undefined ? body.slice(address.length) : ''}`;
+  });
+}
+
+// Escritas sem espaço entre palavras: ali um nome pode vir colado a outras letras ("山田さん")
+const UNSPACED = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((s) => `\\p{Script=${s}}`).join('');
+const WORD_LETTER = `(?![${UNSPACED}])\\p{L}`;
+
+/**
+ * Expressão para um nome literal em qualquer alfabeto, nas duas formas do acento (NFC e NFD).
+ * `\b` não serve: em JavaScript só reconhece letras sem acento. Não atinge pedaços de outras palavras.
+ */
+function literalNameRegex(name: string): RegExp {
+  const edge = (char: string): string => {
+    if (new RegExp(`[${UNSPACED}]`, 'u').test(char)) return '';
+    return /\p{N}/u.test(char) ? `\\p{N}|${WORD_LETTER}` : `\\p{M}|${WORD_LETTER}`;
+  };
+  const chars = Array.from(name.normalize('NFC'));
+  const before = edge(chars[0]!);
+  const after = edge(chars[chars.length - 1]!);
+  const forms = [...new Set([name.normalize('NFD'), name.normalize('NFC')])].map(escapeRegex).join('|');
+  return new RegExp(`${before && `(?<!${before})`}(?:${forms})${after && `(?!${after})`}`, 'giu');
+}
+
+/** Um único caractere não é ocultado: destruiria o texto. Dentro de `C:\\Users` o caminho já é tratado. */
+const isRedactableName = (name: string | null | undefined): name is string =>
+  Array.from(name?.trim().normalize('NFC') ?? '').length >= 2;
 
 function escapeRegex(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function redactText(input: string, ctx: RedactionContext): RedactionResult {
+export function redactText(input: string, ctx: RedactionContext, options: RedactionOptions = {}): RedactionResult {
   let text = input;
   let count = 0;
   const categories = new Set<string>();
@@ -107,16 +152,24 @@ export function redactText(input: string, ctx: RedactionContext): RedactionResul
   };
 
   // 1. Regras estruturais (caminhos pessoais, segredos, args, IPs, MACs)
+  // IPv6 antes do IPv4, que também aparece embutido nele (::ffff:192.0.2.1)
+  text = redactIpv6(text, () => {
+    count += 1;
+    categories.add('rede');
+  });
   for (const rule of REDACTION_PATTERNS) {
+    if (options.keepPaths && rule.category === 'caminhos-pessoais') continue;
     apply(rule.rx, rule.replacement, rule.category);
   }
 
   // 2. Identificadores literais conhecidos (nome do PC e usuário atual)
-  if (ctx.computerName && ctx.computerName.trim().length >= 2) {
-    apply(new RegExp(`\\b${escapeRegex(ctx.computerName.trim())}\\b`, 'gi'), '[DISPOSITIVO-OCULTO]', 'identificador-dispositivo');
+  // O nome mais longo primeiro: o curto pode ser o começo dele
+  const devices = [ctx.hostname, ctx.computerName].filter(isRedactableName).sort((a, b) => b.length - a.length);
+  for (const device of new Set(devices)) {
+    apply(literalNameRegex(device.trim()), options.deviceLabel ?? '[DISPOSITIVO-OCULTO]', 'identificador-dispositivo');
   }
-  if (ctx.username && ctx.username.trim().length >= 2) {
-    apply(new RegExp(`\\b${escapeRegex(ctx.username.trim())}\\b`, 'gi'), '[USUARIO-OCULTO]', 'nome-usuario');
+  if (isRedactableName(ctx.username)) {
+    apply(literalNameRegex(ctx.username.trim()), options.userLabel ?? '[USUARIO-OCULTO]', 'nome-usuario');
   }
   for (const extra of ctx.extraIdentifiers ?? []) {
     if (extra && extra.trim().length >= 3) {
@@ -196,7 +249,8 @@ export class SupportBundleService {
     }
 
     const ctx: RedactionContext = {
-      computerName: sysInfo?.os.computerName ?? os.hostname(),
+      computerName: sysInfo?.os.computerName ?? null,
+      hostname: os.hostname(),
       username
     };
 

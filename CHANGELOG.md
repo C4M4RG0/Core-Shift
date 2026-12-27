@@ -5,6 +5,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [3.0.4] - 2026-12-27
 
+### Segurança
+- **Etapa 2 — Privacidade das exportações** (`src/core/diagnostics/support-bundle.ts`, `src/core/deep-clean/{session-scan-runner,storage-analyzer}.ts`, `src/core/drivers-center/scan-log.ts`, `tests/privacy-unicode-and-ipv6-etapa2-v304.test.ts`):
+  - O pacote de suporte não ocultava nomes de usuário e de computador que começam ou terminam com acento (`José`) ou usam outro alfabeto (`山田`) fora de `C:\Users`. Agora oculta, sem atingir pedaços de outras palavras.
+  - Endereços IPv6 abreviados, como `fe80::1`, também são ocultados, inclusive com zona ou IPv4 embutido.
+  - A exportação da prévia da Limpeza Profunda usa a mesma ocultação, também no caminho relativo. A da análise de armazenamento passa a ocultar o nome do arquivo, que antes saía sem tratamento.
+  - No log de drivers, o sobrenome depois de um espaço (`C:\Users\Maria Silva`) não fica mais visível.
+
 ### Corrigido
 - **Etapa 1 — Drivers e instaladores** (`src/core/drivers-center/drivers-center-service.ts`, `src/core/gpu-drivers/gpu-drivers-service.ts`, `src/core/security/elevation-error.ts`, `src/shared/{types/drivers-center,schemas/ipc}.ts`, `src/renderer/{pages/DriversPage,components/drivers/DriversQueuePanel}.tsx`, `tests/drivers-restore-point-and-elevation-etapa1-v304.test.ts`):
   - Se o ponto de restauração pedido não puder ser criado, nada é baixado nem instalado. A tela mostra o motivo e pergunta se você quer continuar sem ele. Antes, a instalação seguia mesmo assim.
