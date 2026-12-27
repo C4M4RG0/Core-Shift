@@ -40,8 +40,10 @@ import type { GpuDriversService } from '@core/gpu-drivers/gpu-drivers-service';
 import type { DriversCenterService } from '@core/drivers-center/drivers-center-service';
 import type { SystemMaintenanceService } from '@core/tools/maintenance-service';
 import { validateIpcSender } from '@main/security/policy';
+import type { ActiveOperationsRegistry } from '@main/windows/active-operations';
 
 export interface IpcDeps {
+  activeOps: ActiveOperationsRegistry;
   getMainWindow: () => BrowserWindow | null;
   devRendererUrl?: string;
   db: CoreDatabase;

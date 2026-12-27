@@ -23,6 +23,7 @@ import debloatInventoryScript from '@scripts/powershell/debloat-inventory.ps1?ra
 import windowsVolumeInfoScript from '@scripts/powershell/windows-volume-info.ps1?raw';
 import driveVolumeInfoScript from '@scripts/powershell/drive-volume-info.ps1?raw';
 import registryProbeScript from '@scripts/powershell/registry-probe.ps1?raw';
+import currentUserSidScript from '@scripts/powershell/current-user-sid.ps1?raw';
 
 /**
  * Registro fechado de scripts PowerShell.
@@ -56,7 +57,8 @@ export const POWERSHELL_SCRIPTS = {
   'debloat-inventory': debloatInventoryScript,
   'windows-volume-info': windowsVolumeInfoScript,
   'drive-volume-info': driveVolumeInfoScript,
-  'registry-probe': registryProbeScript
+  'registry-probe': registryProbeScript,
+  'current-user-sid': currentUserSidScript
 } as const;
 
 export type ScriptId = keyof typeof POWERSHELL_SCRIPTS;

@@ -5,7 +5,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ## [3.0.3] - 2026-12-27
 
+### Segurança
+- **Etapa 4 — Pasta temporária dos instaladores** (`src/core/security/{verified-staging,powershell}.ts`, `scripts/powershell/current-user-sid.ps1`, `tests/staging-acl-and-active-ops-etapa4-v303.test.ts`):
+  - A pasta onde os drivers baixados são verificados não recebia a restrição de acesso quando o nome de usuário tinha acento ou outro alfabeto. O usuário agora é identificado pelo SID.
+  - Se o Windows recusar a restrição, isso fica registrado no log. A conferência do SHA-256 antes de executar continua obrigatória.
+
 ### Corrigido
+- **Etapa 4 — Aviso ao fechar e testes estáveis** (`src/main/windows/active-operations.ts`, `src/main/{main,ipc/register}.ts`, `tests/fixtures/simulated-volume.ts`):
+  - Fechar o app durante a limpeza de arquivos temporários ou durante a aplicação ou reversão de otimizações agora mostra o aviso de operação em andamento, uma única vez.
+  - Três arquivos de teste consultavam o disco real e podiam falhar com o PC ocupado. Agora usam uma consulta simulada, e um teste impede que isso volte.
 - **Etapa 3 — Ping, quarentena e atualização de aplicativos** (`src/core/network/network-service.ts`, `src/core/deep-clean/{quarantine-manager,session-controller}.ts`, `src/core/windows-mgmt/apps-updater.ts`, `src/renderer/{components/DeepCleanPreviewTab.tsx,lib/quarantine-messages.ts}`, `tests/ping-quarantine-winget-etapa3-v303.test.ts`):
   - O teste de ping mostrava 100% de perda em destinos IPv6. As respostas agora são reconhecidas em IPv4 e IPv6, em qualquer idioma, sem contar a linha de resumo.
   - Um arquivo em uso não impede mais esvaziar a quarentena: os demais itens são removidos, cada um é tentado uma única vez e a tela informa quantos falharam e por quê. Os que falharam continuam disponíveis.

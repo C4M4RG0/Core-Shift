@@ -416,7 +416,9 @@ app.whenReady().then(() => {
     logger
   );
 
+  const activeOps = new ActiveOperationsRegistry();
   registerIpcHandlers({
+    activeOps,
     getMainWindow: () => mainWindow,
     devRendererUrl,
     db,
@@ -475,7 +477,6 @@ app.whenReady().then(() => {
   const launchedAtStartup = process.argv.includes(STARTUP_FLAG);
   const startMinimized = launchedAtStartup && initialSettings.startMinimized;
 
-  const activeOps = new ActiveOperationsRegistry();
   activeOps.registerProvider('maintenance', () =>
     maintenance.getQueueState().running ? 'Manutenção do sistema' : null
   );

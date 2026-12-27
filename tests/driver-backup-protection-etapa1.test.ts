@@ -19,6 +19,7 @@ import { computeFileSha256 } from '@core/security/verified-staging';
 import { CoreDatabase } from '@core/storage/database';
 import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import type { PnpScanRawPayload } from '@shared/types/drivers-center';
+import { simulatedFixedVolume } from './fixtures/simulated-volume';
 
 const cleanupPaths: string[] = [];
 
@@ -231,7 +232,7 @@ describe('v1.8.3 Etapa 1 — Proteção persistente de backups de drivers e defe
     expect(existsSync(join(item.backupPath!, 'oem12.inf'))).toBe(true);
 
     // Defesa em profundidade também na Limpeza Assistida / Manutenção (CleanupManager)
-    const cm = new CleanupManager(undefined, { 'user-temp': fakeTemp });
+    const cm = new CleanupManager(undefined, { 'user-temp': fakeTemp }, undefined, simulatedFixedVolume);
     const cmScan = await cm.scan();
     const cmUserTemp = cmScan.categories.find((c) => c.id === 'user-temp')!;
     expect(cmUserTemp.fileCount).toBe(1); // apenas old-app.tmp; coreshift-staging-old ignorado!

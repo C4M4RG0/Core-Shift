@@ -8,6 +8,7 @@ import { CoreDatabase } from '@core/storage/database';
 import { SystemMaintenanceService, type MaintenanceExecutor } from '@core/tools/maintenance-service';
 import { CleanupManager } from '@core/windows-mgmt/cleanup-manager';
 import type { SystemInfo } from '@shared/types/system';
+import { simulatedFixedVolume } from './fixtures/simulated-volume';
 
 const tempRoots: string[] = [];
 
@@ -68,7 +69,7 @@ describe('Etapa 1 — Plano imutável e fim da divergência entre prévia e excl
     const prevFile = join(postScanDir, 'old.tmp');
     writeFileSync(prevFile, 'old-file', 'utf8');
 
-    const cm = new CleanupManager(undefined, { 'user-temp': root });
+    const cm = new CleanupManager(undefined, { 'user-temp': root }, undefined, simulatedFixedVolume);
     const scan = await cm.scan();
     const userTemp = scan.categories.find((c) => c.id === 'user-temp')!;
     expect(userTemp.accessible).toBe(true);
@@ -113,7 +114,7 @@ describe('Etapa 1 — Plano imutável e fim da divergência entre prévia e excl
     const target = join(root, 'cache.tmp');
     writeFileSync(target, 'conteudo-teste', 'utf8');
 
-    const cm = new CleanupManager(undefined, { 'user-temp': root });
+    const cm = new CleanupManager(undefined, { 'user-temp': root }, undefined, simulatedFixedVolume);
     const rep = await cm.execute(['user-temp']);
 
     expect(rep.confirmationRequired).toBe(true);
@@ -170,7 +171,7 @@ describe('Etapa 1 — Plano imutável e fim da divergência entre prévia e excl
       rmdir: (p) => rmdir(p)
     };
 
-    const cm = new CleanupManager(undefined, { 'user-temp': root }, fsOps);
+    const cm = new CleanupManager(undefined, { 'user-temp': root }, fsOps, simulatedFixedVolume);
     const scan = await cm.scan();
     const plan = await cm.preparePlan({ scanId: scan.scanId, categories: ['user-temp'] });
 
@@ -211,7 +212,7 @@ describe('Etapa 1 — Plano imutável e fim da divergência entre prévia e excl
 
     const dbDir = makeTempDir('coreshift-s1-db-');
     const db = new CoreDatabase(join(dbDir, 'test.sqlite'));
-    const cm = new CleanupManager(undefined, { 'user-temp': root });
+    const cm = new CleanupManager(undefined, { 'user-temp': root }, undefined, simulatedFixedVolume);
     const svc = new SystemMaintenanceService(
       { getSystemInfo: async () => fakeSystemInfo },
       { flushDns: async () => ({ ok: true, message: 'OK', executedAt: Date.now() }) },

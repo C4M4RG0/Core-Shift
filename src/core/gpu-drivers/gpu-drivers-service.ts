@@ -306,7 +306,7 @@ export class GpuDriversService {
     let sigAudit: string | null = null;
 
     try {
-      stagingDir = await createRestrictedStagingDir('coreshift-gpu');
+      stagingDir = await createRestrictedStagingDir('coreshift-gpu', { logger: this.logger });
       const tempFile = path.join(stagingDir, 'installer.exe');
       const computeSha = this.adapters.computeSha256
         ? (p: string) => this.adapters.computeSha256!(p)

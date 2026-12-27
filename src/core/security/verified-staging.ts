@@ -2,18 +2,39 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runBinary } from './exec';
+import type { AppLogger } from '@core/storage/logger';
+import { runBinary, type AllowedBinary, type ExecOptions, type ExecResult } from './exec';
+import { runScriptJson } from './powershell';
 
 export const FILE_TAMPERED_REASON =
   'arquivo alterado após a verificação';
 
+type StagingRunner = (binary: AllowedBinary, args: readonly string[], options?: ExecOptions) => Promise<ExecResult>;
+
+/** Restringe a pasta ao usuário atual, SYSTEM e Administradores. Lança se não puder confirmar. */
+async function restrictToCurrentUser(dir: string, runner: StagingRunner): Promise<void> {
+  // SID em vez do nome: nomes com acento ou em outro alfabeto não passam com segurança pelo console
+  const { sid } = await runScriptJson<{ sid?: unknown }>('current-user-sid', {}, 15_000, runner);
+  if (typeof sid !== 'string' || !/^S-1-\d+(-\d+)+$/.test(sid)) {
+    throw new Error('o SID do usuário não pôde ser identificado');
+  }
+  // *S-1-5-18 = SYSTEM; *S-1-5-32-544 = Administradores (independente do idioma do Windows)
+  const res = await runner(
+    'icacls',
+    [dir, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F'],
+    { timeoutMs: 15_000, encoding: 'oem' }
+  );
+  if (res.exitCode !== 0) throw new Error(`icacls retornou código ${res.exitCode}`);
+}
+
 /**
  * Cria um diretório temporário de nome criptograficamente imprevisível por execução
- * e tenta restringir o acesso no Windows via `icacls` (sem shell, SIDs independentes de idioma).
+ * e restringe o acesso no Windows via `icacls` (sem shell). Se a restrição não puder ser aplicada,
+ * registra no log e continua: o SHA-256 é sempre conferido de novo antes de executar.
  */
 export async function createRestrictedStagingDir(
   prefix: string,
-  opts?: { applyWindowsAcl?: boolean }
+  opts?: { applyWindowsAcl?: boolean; logger?: AppLogger; runner?: StagingRunner }
 ): Promise<string> {
   const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'coreshift-stage';
   const entropy = crypto.randomBytes(12).toString('hex');
@@ -30,24 +51,11 @@ export async function createRestrictedStagingDir(
 
   if (shouldApplyAcl) {
     try {
-      const username = os.userInfo().username;
-      if (username && /^[A-Za-z0-9._\-\s\\]+$/.test(username)) {
-        // *S-1-5-18 = SYSTEM; *S-1-5-32-544 = Builtin Administrators (independente do idioma do Windows)
-        await runBinary(
-          'icacls',
-          [
-            dir,
-            '/inheritance:r',
-            '/grant:r',
-            `${username}:(OI)(CI)F`,
-            '*S-1-5-18:(OI)(CI)F',
-            '*S-1-5-32-544:(OI)(CI)F'
-          ],
-          { timeoutMs: 5000, encoding: 'oem' }
-        );
-      }
-    } catch {
-      // Best-effort quando o Windows/política local não permitir alteração de ACL
+      await restrictToCurrentUser(dir, opts?.runner ?? runBinary);
+    } catch (err) {
+      opts?.logger?.warn('security', 'A restrição de acesso à pasta temporária não foi aplicada', {
+        reason: err instanceof Error ? err.message : String(err)
+      });
     }
   }
 

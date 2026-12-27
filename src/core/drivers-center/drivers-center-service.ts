@@ -666,7 +666,7 @@ export class DriversCenterService {
         }
       }
 
-      stagingDir = await createRestrictedStagingDir('coreshift-drv');
+      stagingDir = await createRestrictedStagingDir('coreshift-drv', { logger: this.logger });
       for (let idx = 0; idx < pairs.length; idx++) {
         const { dev, offer } = pairs[idx]!;
         const item = this.queue.items[idx]!;

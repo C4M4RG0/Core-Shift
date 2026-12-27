@@ -138,7 +138,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return plan;
   });
   handle(IPC_INVOKE.optimizationsApply, schemas.applyArgsSchema, async ({ ids, label, sourceProfile }) => {
-    const report = await deps.engine.apply(ids, await buildSystemContext(deps), deps.backup, { label, sourceProfile });
+    const report = await deps.activeOps.track('Aplicação de otimizações', async () =>
+      deps.engine.apply(ids, await buildSystemContext(deps), deps.backup, { label, sourceProfile })
+    );
     deps.db.recordOperation({
       id: report.snapshotId ?? `app-${Date.now()}`,
       ts: report.executedAt,
@@ -156,7 +158,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     deps.backup.compareWithCurrent(id, deps.registryReader)
   );
   handle(IPC_INVOKE.backupRevert, schemas.backupRevertArgsSchema, async ({ snapshotId, optimizationId }) => {
-    const report = await deps.engine.revertSnapshot(snapshotId, deps.backup, optimizationId);
+    const report = await deps.activeOps.track('Reversão de otimizações', () =>
+      deps.engine.revertSnapshot(snapshotId, deps.backup, optimizationId)
+    );
     deps.db.recordOperation({
       id: `rev-${Date.now()}`,
       ts: report.executedAt,
@@ -304,7 +308,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   handle(IPC_INVOKE.cleanupScan, schemas.emptyArgsSchema, () => deps.cleanup.scan());
   handle(IPC_INVOKE.cleanupPreparePlan, schemas.cleanupPreparePlanArgsSchema, (a) => deps.cleanup.preparePlan(a));
   handle(IPC_INVOKE.cleanupExecute, schemas.cleanupExecuteArgsSchema, (a) =>
-    'planId' in a ? deps.cleanup.executePlan(a.planId, a.confirmed) : deps.cleanup.execute(a.categories)
+    // Só a execução gera aviso ao fechar; por categorias, apenas prepara a prévia
+    'planId' in a
+      ? deps.activeOps.track('Limpeza de arquivos temporários', () => deps.cleanup.executePlan(a.planId, a.confirmed))
+      : deps.cleanup.execute(a.categories)
   );
 
   handle(IPC_INVOKE.deepCleanCatalog, schemas.emptyArgsSchema, () => deps.deepClean.getCatalog());

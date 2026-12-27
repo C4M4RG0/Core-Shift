@@ -10,6 +10,7 @@ export type ActiveOperationProvider = () => string | null;
 
 export class ActiveOperationsRegistry {
   private readonly providers = new Map<string, ActiveOperationProvider>();
+  private readonly tracked = new Map<symbol, string>();
 
   registerProvider(id: string, provider: ActiveOperationProvider): () => void {
     this.providers.set(id, provider);
@@ -18,8 +19,19 @@ export class ActiveOperationsRegistry {
     };
   }
 
+  /** Mantém `label` ativo enquanto `fn` roda; sai do registro em sucesso, falha ou exceção. */
+  async track<T>(label: string, fn: () => Promise<T>): Promise<T> {
+    const id = Symbol(label);
+    this.tracked.set(id, label);
+    try {
+      return await fn();
+    } finally {
+      this.tracked.delete(id);
+    }
+  }
+
   getActiveOperations(): string[] {
-    const active: string[] = [];
+    const active: string[] = [...this.tracked.values()];
     for (const provider of this.providers.values()) {
       try {
         const label = provider();
@@ -30,7 +42,7 @@ export class ActiveOperationsRegistry {
         // ignora falha de consulta individual
       }
     }
-    return active;
+    return [...new Set(active)];
   }
 
   hasActiveOperations(): boolean {

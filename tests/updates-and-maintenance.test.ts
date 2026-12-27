@@ -17,6 +17,7 @@ import {
   type MaintenanceExecutor
 } from '@core/tools/maintenance-service';
 import type { SystemInfo } from '@shared/types/system';
+import { simulatedFixedVolume } from './fixtures/simulated-volume';
 
 const tempDirs: string[] = [];
 
@@ -641,7 +642,7 @@ describe('Manutenção do sistema', () => {
     const prevTemp = process.env.TEMP;
     process.env.TEMP = root;
     try {
-      const manager = new CleanupManager();
+      const manager = new CleanupManager(undefined, undefined, undefined, simulatedFixedVolume);
       const scan = await manager.scan();
       const userTemp = scan.categories.find((c) => c.id === 'user-temp');
       expect(userTemp?.accessible).toBe(true);
