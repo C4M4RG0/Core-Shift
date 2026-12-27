@@ -22,6 +22,8 @@ export interface InventorySnapshotData {
   disks: PhysicalDiskInfo[];
   /** Lista opcional de drivers instalados (presente nas capturas a partir do incremento D). */
   drivers?: DriverInventoryEntry[];
+  /** A leitura de drivers falhou nesta captura: ausência da lista não significa que não há drivers. */
+  driversReadFailed?: true;
   /** Indica se cada seção foi lida com sucesso — evita confundir falha de leitura com remoção em massa. */
   sectionHealth: Record<InventorySectionKey, SectionReadHealth>;
   warnings: string[];

@@ -11,14 +11,8 @@ import {
   TextField,
   Toast
 } from '@renderer/components/ui';
-import { formatDateTime, formatPercent, UNAVAILABLE } from '@renderer/lib/format';
-
-function deltaPct(base: number | undefined, next: number | undefined): string {
-  if (!base || !next || base <= 0) return '—';
-  const pct = ((next - base) / base) * 100;
-  const sign = pct > 0 ? '+' : '';
-  return `${sign}${formatPercent(pct, 1)}`;
-}
+import { deltaPct, describeRun, multiThreadDelta, multiThreadOps } from '@renderer/lib/benchmark-format';
+import { formatDateTime, UNAVAILABLE } from '@renderer/lib/format';
 
 export function BenchmarksPage() {
   const [runs, setRuns] = useState<BenchmarkRunRecord[]>([]);
@@ -78,6 +72,7 @@ export function BenchmarksPage() {
   };
 
   const latest = runs[0] ?? null;
+  const latestMultiThread = multiThreadOps(latest?.cpu);
   const beforeRun = useMemo(() => runs.find((r) => r.id === compareBeforeId) ?? null, [runs, compareBeforeId]);
   const afterRun = useMemo(() => runs.find((r) => r.id === compareAfterId) ?? null, [runs, compareAfterId]);
 
@@ -161,7 +156,7 @@ export function BenchmarksPage() {
           />
           <BenchCell
             label="CPU Multi-Thread"
-            value={latest?.cpu ? `${latest.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s` : UNAVAILABLE}
+            value={latestMultiThread !== null ? `${latestMultiThread.toLocaleString('pt-BR')} ops/s` : UNAVAILABLE}
             detail={latest?.cpu ? `${latest.cpu.threadsUsed} threads paralelas` : 'Worker threads reais'}
           />
           <BenchCell
@@ -174,11 +169,11 @@ export function BenchmarksPage() {
             }
           />
           <BenchCell
-            label="Disco (Leitura / Escrita)"
-            value={latest?.storage ? `${latest.storage.seqReadMBps.toLocaleString('pt-BR')} MB/s` : UNAVAILABLE}
+            label="Disco (Escrita)"
+            value={latest?.storage ? `${latest.storage.seqWriteMBps.toLocaleString('pt-BR')} MB/s` : UNAVAILABLE}
             detail={
               latest?.storage
-                ? `Escrita seq.: ${latest.storage.seqWriteMBps} MB/s (${latest.storage.fileSizeMB} MB)`
+                ? `Leitura com cache do Windows: ${latest.storage.seqReadMBps.toLocaleString('pt-BR')} MB/s (${latest.storage.fileSizeMB} MB)`
                 : 'Arquivo temporário isolado'
             }
           />
@@ -213,8 +208,13 @@ export function BenchmarksPage() {
               <div>
                 <div className="text-[11px] text-[var(--text-muted)]">CPU Multi-Thread</div>
                 <div className="text-[14px] font-semibold mt-0.5 text-[var(--text-primary)]">
-                  {deltaPct(beforeRun.cpu?.multiThreadOpsPerSec, afterRun.cpu?.multiThreadOpsPerSec)}
+                  {multiThreadDelta(beforeRun.cpu, afterRun.cpu).text}
                 </div>
+                {multiThreadDelta(beforeRun.cpu, afterRun.cpu).note && (
+                  <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    {multiThreadDelta(beforeRun.cpu, afterRun.cpu).note}
+                  </div>
+                )}
               </div>
               <div>
                 <div className="text-[11px] text-[var(--text-muted)]">RAM Cópia</div>
@@ -242,11 +242,7 @@ export function BenchmarksPage() {
                   <div className="font-semibold text-[var(--text-primary)]">{r.label}</div>
                   <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
                     {formatDateTime(r.createdAt)} • {r.totalDurationMs} ms
-                    {r.cpu
-                      ? ` • CPU ST ${r.cpu.singleThreadOpsPerSec.toLocaleString('pt-BR')} / MT ${r.cpu.multiThreadOpsPerSec.toLocaleString('pt-BR')} ops/s`
-                      : ''}
-                    {r.memory ? ` • RAM ${r.memory.copyMBps} MB/s` : ''}
-                    {r.storage ? ` • Disco W:${r.storage.seqWriteMBps} / R:${r.storage.seqReadMBps} MB/s` : ''}
+                    {describeRun(r) && ` • ${describeRun(r)}`}
                   </div>
                 </div>
                 <Button

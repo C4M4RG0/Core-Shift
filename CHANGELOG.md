@@ -13,6 +13,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
   - No log de drivers, o sobrenome depois de um espaço (`C:\Users\Maria Silva`) não fica mais visível.
 
 ### Corrigido
+- **Etapa 3 — Diagnóstico, alertas e benchmarks** (`src/core/diagnostics/{updates-drivers,inventory,alerts-engine,battery-sleep}.ts`, `src/core/benchmarks/benchmark-service.ts`, `src/renderer/{pages/{BenchmarksPage,PowerPage,UpdatesDriversTab},components/BatteryStatusPanel}.tsx`, `src/renderer/lib/benchmark-format.ts`, `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`):
+  - Comparar capturas não mostra mais remoções falsas quando uma delas não conseguiu ler os drivers. Nesse caso, só as placas de vídeo presentes nas duas são comparadas, e a tela explica o motivo.
+  - Um alerta só avisa a recuperação quando o disparo foi avisado. Antes, com o valor oscilando, chegavam vários avisos de "Recuperado".
+  - Uma falha ao consultar a bateria aparece como falha, com opção de tentar de novo, e não como computador sem bateria.
+  - O benchmark multi-thread não mostra mais um valor inventado quando os processos paralelos falham, nem fica travado se um deles encerrar. Ele passa a medir só o tempo de trabalho e não é comparado em porcentagem com resultados de versões anteriores.
+  - A leitura de disco do benchmark é identificada como leitura com cache do Windows, pois não representa a velocidade do disco. O destaque passa a ser a escrita.
 - **Etapa 1 — Drivers e instaladores** (`src/core/drivers-center/drivers-center-service.ts`, `src/core/gpu-drivers/gpu-drivers-service.ts`, `src/core/security/elevation-error.ts`, `src/shared/{types/drivers-center,schemas/ipc}.ts`, `src/renderer/{pages/DriversPage,components/drivers/DriversQueuePanel}.tsx`, `tests/drivers-restore-point-and-elevation-etapa1-v304.test.ts`):
   - Se o ponto de restauração pedido não puder ser criado, nada é baixado nem instalado. A tela mostra o motivo e pergunta se você quer continuar sem ele. Antes, a instalação seguia mesmo assim.
   - *Parar após o item atual* também vale antes do primeiro item. Antes, o primeiro driver era instalado.

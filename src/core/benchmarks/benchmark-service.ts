@@ -14,20 +14,24 @@ import type {
   StorageBenchmarkMetrics
 } from '@shared/types/v050';
 
+/** Avisa que está pronto e só mede depois do sinal, para todos trabalharem ao mesmo tempo. */
 const CPU_WORKER_CODE = `
 const { parentPort, workerData } = require('node:worker_threads');
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 
-const targetMs = workerData.targetMs;
-const end = performance.now() + targetMs;
-let ops = 0;
-let buf = Buffer.from('coreshift-benchmark-seed-v050');
-while (performance.now() < end) {
-  buf = crypto.createHash('sha256').update(buf).digest();
-  ops++;
-}
-parentPort.postMessage(ops);
+parentPort.once('message', () => {
+  const start = performance.now();
+  const end = start + workerData.targetMs;
+  let ops = 0;
+  let buf = Buffer.from('coreshift-benchmark-seed-v050');
+  while (performance.now() < end) {
+    buf = crypto.createHash('sha256').update(buf).digest();
+    ops++;
+  }
+  parentPort.postMessage({ ops, ms: performance.now() - start });
+});
+parentPort.postMessage('ready');
 `;
 
 export interface BenchmarkOptions {
@@ -112,38 +116,52 @@ export async function runCpuBenchmark(targetMs = 600): Promise<CpuBenchmarkMetri
 
   // 2. Multi-thread via worker_threads (até 16 threads para manter resposta estável)
   const threadsUsed = Math.min(Math.max(os.cpus().length, 1), 16);
-  const mtStart = performance.now();
-  let mtOps = 0;
-  try {
-    const counts = await Promise.all(
-      Array.from({ length: threadsUsed }, () => runCpuWorker(safeTarget))
-    );
-    mtOps = counts.reduce((a, b) => a + b, 0);
-  } catch {
-    // Fallback seguro caso worker_threads não esteja disponível
-    mtOps = stOps;
-  }
-  const multiThreadMs = Math.max(1, Math.round(performance.now() - mtStart));
-  const multiThreadOpsPerSec = Math.round((mtOps / multiThreadMs) * 1000);
+  const parallel = await runCpuWorkers(threadsUsed, safeTarget).catch(() => null);
 
   return {
     singleThreadOpsPerSec,
     singleThreadMs,
-    multiThreadOpsPerSec,
-    multiThreadMs,
-    threadsUsed
+    multiThreadOpsPerSec: parallel ? Math.round(parallel.reduce((sum, r) => sum + (r.ops / r.ms) * 1000, 0)) : null,
+    multiThreadMs: parallel ? Math.round(Math.max(...parallel.map((r) => r.ms))) : null,
+    threadsUsed,
+    multiThreadMethod: 2
   };
 }
 
-function runCpuWorker(targetMs: number): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(CPU_WORKER_CODE, { eval: true, workerData: { targetMs } });
-    worker.once('message', (ops: number) => {
-      void worker.terminate();
-      resolve(Number(ops) || 0);
+/** Rejeita se qualquer processo falhar, encerrar antes da hora ou não responder no prazo. */
+async function runCpuWorkers(count: number, targetMs: number): Promise<Array<{ ops: number; ms: number }>> {
+  const workers: Worker[] = [];
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await new Promise((resolve, reject) => {
+      const results: Array<{ ops: number; ms: number }> = [];
+      let ready = 0;
+      timer = setTimeout(() => reject(new Error('Os processos paralelos não responderam no prazo.')), targetMs + 15_000);
+      for (let i = 0; i < count; i++) {
+        const worker = new Worker(CPU_WORKER_CODE, { eval: true, workerData: { targetMs } });
+        workers.push(worker);
+        let delivered = false;
+        worker.on('error', reject);
+        // Depois de entregar o resultado, o processo encerra sozinho: isso não é falha
+        worker.on('exit', () => {
+          if (!delivered) reject(new Error('Um processo paralelo encerrou antes de responder.'));
+        });
+        worker.on('message', (msg: 'ready' | { ops: number; ms: number }) => {
+          if (msg === 'ready') {
+            ready += 1;
+            if (ready === count) for (const w of workers) w.postMessage('go');
+            return;
+          }
+          delivered = true;
+          results.push(msg);
+          if (results.length === count) resolve(results);
+        });
+      }
     });
-    worker.once('error', reject);
-  });
+  } finally {
+    clearTimeout(timer);
+    await Promise.all(workers.map((w) => w.terminate().catch(() => 0)));
+  }
 }
 
 export function runMemoryBenchmark(bufferSizeMB = 64): MemoryBenchmarkMetrics {
@@ -207,7 +225,8 @@ export function runStorageBenchmark(fileSizeMB = 32): StorageBenchmarkMetrics {
     }
     const wMs = Math.max(1, performance.now() - w0);
 
-    // Leitura sequencial
+    // Leitura sequencial: vem quase toda do cache do Windows, pois o arquivo acabou de ser gravado,
+    // e a tela a identifica assim. Não é a velocidade do disco.
     const r0 = performance.now();
     const rfd = fs.openSync(tempFile, 'r');
     try {

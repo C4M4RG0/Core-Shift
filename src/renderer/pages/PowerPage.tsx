@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Info,
   Moon,
   RefreshCw
 } from 'lucide-react';
 import type { BatterySleepReport } from '@shared/types/battery-sleep';
+import { BatteryStatusPanel } from '@renderer/components/BatteryStatusPanel';
 import { TelemetryChart } from '@renderer/components/TelemetryChart';
 import {
   Button,
@@ -129,23 +129,12 @@ export function PowerPage() {
 
       {/* Estado transparente da bateria */}
       {bat && bat.status !== 'ok' && (
-        <Panel className="border-[var(--accent-border)] bg-[var(--accent-soft)]">
-          <div className="flex items-start gap-3 text-[12.5px]">
-            <Info className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <div className="space-y-1">
-              <div className="font-semibold text-[var(--text-primary)]">
-                {bat.status === 'desktop-no-battery'
-                  ? 'Dispositivo desktop — bateria não aplicável'
-                  : bat.status === 'invalid-zero'
-                    ? 'Leitura de capacidade zero ou inválida detectada'
-                    : bat.status === 'access-denied'
-                      ? 'Permissão insuficiente para leitura avançada da bateria'
-                      : 'Leituras de desgaste da bateria indisponíveis'}
-              </div>
-              <p className="text-[var(--text-secondary)]">{bat.statusReason}</p>
-            </div>
-          </div>
-        </Panel>
+        <BatteryStatusPanel
+          status={bat.status}
+          reason={bat.statusReason}
+          loading={loading}
+          onRetry={() => void load(days)}
+        />
       )}
 
       {bat?.batteryReplacedDetected && bat.batteryReplacedNote && (

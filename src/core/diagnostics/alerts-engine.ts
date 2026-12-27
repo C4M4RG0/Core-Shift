@@ -37,6 +37,8 @@ export const METRIC_META: Record<
 interface InternalRuleState {
   pendingSince: number | null;
   firing: boolean;
+  /** O disparo atual foi avisado; sem aviso (intervalo de espera), a recuperação também não avisa. */
+  notified: boolean;
   lastTriggeredAt: number | null;
   lastResolvedAt: number | null;
   windowSamples: number[];
@@ -73,6 +75,7 @@ export class AlertEvaluator {
         st = {
           pendingSince: null,
           firing: false,
+          notified: false,
           lastTriggeredAt: null,
           lastResolvedAt: null,
           windowSamples: []
@@ -83,6 +86,7 @@ export class AlertEvaluator {
       if (!rule.enabled) {
         st.pendingSince = null;
         st.firing = false;
+        st.notified = false;
         st.windowSamples = [];
         statuses.push({
           rule,
@@ -138,6 +142,7 @@ export class AlertEvaluator {
 
           if (canNotify) {
             st.lastTriggeredAt = now;
+            st.notified = true;
             const durationSec = Math.max(rule.minDurationSec, Math.round(elapsedMs / 1000));
             const stats = summarizeWindow(st.windowSamples, meta.unit);
             const opLabel = meta.comparator === 'gte' ? '>=' : '<=';
@@ -182,13 +187,15 @@ export class AlertEvaluator {
         }
       } else {
         const wasFiring = st.firing;
+        const wasNotified = st.notified;
         const durationSec = st.pendingSince ? Math.round((now - st.pendingSince) / 1000) : 0;
         st.pendingSince = null;
         st.firing = false;
         st.windowSamples = [];
 
-        if (wasFiring) {
-          st.lastResolvedAt = now;
+        st.notified = false;
+        if (wasFiring) st.lastResolvedAt = now;
+        if (wasFiring && wasNotified) {
           events.push({
             id: `alert-${randomUUID()}`,
             ruleId: rule.id,

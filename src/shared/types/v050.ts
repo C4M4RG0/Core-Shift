@@ -101,9 +101,12 @@ export type BenchmarkKind = 'cpu' | 'memory' | 'storage' | 'all';
 export interface CpuBenchmarkMetrics {
   singleThreadOpsPerSec: number;
   singleThreadMs: number;
-  multiThreadOpsPerSec: number;
-  multiThreadMs: number;
+  /** `null` quando os processos paralelos falharam: sem medição, nenhum valor é estimado. */
+  multiThreadOpsPerSec: number | null;
+  multiThreadMs: number | null;
   threadsUsed: number;
+  /** 2 = só o tempo de trabalho, com início simultâneo (3.0.4). Ausente = incluía a abertura dos processos. */
+  multiThreadMethod?: 2;
 }
 
 export interface MemoryBenchmarkMetrics {

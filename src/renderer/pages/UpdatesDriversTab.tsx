@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { InventoryCaptureSummary } from '@shared/types/inventory';
 import type {
-  DriverVersionDiff,
+  DriverCaptureComparison,
   UpdateInstallResult,
   UpdatesDriversReport
 } from '@shared/types/updates-drivers';
@@ -49,7 +49,7 @@ export function UpdatesDriversTab() {
   const [captures, setCaptures] = useState<InventoryCaptureSummary[]>([]);
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
-  const [driverDiffs, setDriverDiffs] = useState<DriverVersionDiff[] | null>(null);
+  const [driverComparison, setDriverComparison] = useState<DriverCaptureComparison | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
 
   const load = async () => {
@@ -114,8 +114,7 @@ export function UpdatesDriversTab() {
     if (!fromId || !toId) return;
     setCompareError(null);
     try {
-      const diffs = await window.coreshift.updatesDrivers.compareCaptures(fromId, toId);
-      setDriverDiffs(diffs);
+      setDriverComparison(await window.coreshift.updatesDrivers.compareCaptures(fromId, toId));
     } catch {
       setCompareError('Não foi possível comparar os drivers entre as capturas selecionadas.');
     }
@@ -435,10 +434,20 @@ export function UpdatesDriversTab() {
 
                 {compareError && <Toast tone="danger" message={compareError} onDismiss={() => setCompareError(null)} />}
 
-                {driverDiffs &&
-                  (driverDiffs.length === 0 ? (
-                    <div className="text-xs text-[var(--ok)]">
-                      Nenhuma alteração de versão de driver entre as capturas selecionadas.
+                {driverComparison?.note && (
+                  <div role="status" className="text-xs text-[var(--warn)]">
+                    {driverComparison.note}
+                  </div>
+                )}
+
+                {driverComparison &&
+                  (driverComparison.diffs.length === 0 ? (
+                    <div
+                      className={`text-xs ${driverComparison.coverage === 'full' ? 'text-[var(--ok)]' : 'text-[var(--text-secondary)]'}`}
+                    >
+                      {driverComparison.coverage === 'full'
+                        ? 'Nenhuma alteração de versão de driver entre as capturas selecionadas.'
+                        : 'Nenhuma mudança nos drivers das placas de vídeo comparadas.'}
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
@@ -452,7 +461,7 @@ export function UpdatesDriversTab() {
                           </tr>
                         </thead>
                         <tbody>
-                          {driverDiffs.map((d) => (
+                          {driverComparison.diffs.map((d) => (
                             <tr key={d.id} className="border-b border-[var(--border-subtle)] last:border-0">
                               <td className="py-1.5 pr-3 text-[11px]">{d.kind}</td>
                               <td className="py-1.5 pr-3 font-medium">{d.deviceName}</td>

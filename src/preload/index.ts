@@ -20,7 +20,7 @@ import type {
   InventoryComparisonReport
 } from '@shared/types/inventory';
 import type {
-  DriverVersionDiff,
+  DriverCaptureComparison,
   UpdatesDriversReport
 } from '@shared/types/updates-drivers';
 import type { BatterySleepReport } from '@shared/types/battery-sleep';
@@ -273,7 +273,7 @@ const api = {
       failureWindowDays?: number;
     }): Promise<UpdatesDriversReport> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.updatesDriversQuery, opts)),
-    compareCaptures: (fromId: string, toId: string): Promise<DriverVersionDiff[]> =>
+    compareCaptures: (fromId: string, toId: string): Promise<DriverCaptureComparison> =>
       unwrap(ipcRenderer.invoke(IPC_INVOKE.updatesDriversCompare, { fromId, toId }))
   },
   batterySleep: {

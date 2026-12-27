@@ -69,6 +69,14 @@ export interface UpdatesDriversReport {
   };
 }
 
+export interface DriverCaptureComparison {
+  /** `gpu-only` = ao menos uma captura não tem a lista completa de drivers. */
+  coverage: 'full' | 'gpu-only';
+  /** O que não pôde ser comparado, em texto para a tela. */
+  note: string | null;
+  diffs: DriverVersionDiff[];
+}
+
 export interface DriverVersionDiff {
   id: string;
   deviceName: string;

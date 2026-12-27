@@ -36,7 +36,7 @@ export class InventoryService {
     const [sys, cpuDetails, drivers] = await Promise.all([
       this.hardware.getSystemInfo(true),
       this.hardware.getCpuDetails(),
-      this.fetchDrivers ? this.fetchDrivers().catch(() => []) : Promise.resolve([])
+      this.fetchDrivers ? this.fetchDrivers().catch(() => null) : Promise.resolve([])
     ]);
 
     const record = buildInventoryCaptureRecord(sys, cpuDetails, label, drivers);
@@ -124,7 +124,8 @@ export function buildInventoryCaptureRecord(
   sys: SystemInfo,
   cpuDetails: CpuDetails,
   customLabel?: string,
-  drivers?: DriverInventoryEntry[]
+  /** `null` = a leitura de drivers falhou. */
+  drivers?: DriverInventoryEntry[] | null
 ): InventoryCaptureRecord {
   const capturedAt = Date.now();
   const sectionHealth = evaluateSectionHealth(sys, cpuDetails);
@@ -155,8 +156,9 @@ export function buildInventoryCaptureRecord(
     })),
     disks: sys.disks,
     drivers: drivers && drivers.length > 0 ? drivers : undefined,
+    ...(drivers === null ? { driversReadFailed: true as const } : {}),
     sectionHealth,
-    warnings: sys.warnings
+    warnings: drivers === null ? [...sys.warnings, 'A lista de drivers não pôde ser lida nesta captura.'] : sys.warnings
   };
 
   const osLabel = [
@@ -186,7 +188,7 @@ export function buildInventoryCaptureRecord(
     diskCount: sys.disks.length,
     powerPlanName: cpuDetails.powerPlan.name,
     partialRead,
-    warningCount: sys.warnings.length,
+    warningCount: data.warnings.length,
     data,
     sha256
   };

@@ -99,7 +99,11 @@ export class BatterySleepService {
     }
 
     const history = this.db ? this.db.listBatterySamples(90) : [];
-    const battery = analyzeBatteryHealth(raw.battery, isDesktop, history);
+    // "Nenhuma bateria" só vale quando a consulta respondeu; falha tem estado próprio
+    const failedSource = raw.battery.hasBattery
+      ? undefined
+      : (raw.sources ?? []).find((s) => s.status !== 'ok' && /^(?:Win32_Battery|Bateria)/.test(s.name));
+    const battery = analyzeBatteryHealth(raw.battery, isDesktop, history, Boolean(failedSource));
 
     // Registra nova amostra no histórico apenas se houver leitura válida e intervalo >= 1h da última amostra
     if (battery.status === 'ok' && this.db) {
@@ -141,16 +145,19 @@ export class BatterySleepService {
 export function analyzeBatteryHealth(
   raw: RawBatteryInfo,
   isDesktop: boolean,
-  history: readonly BatteryTrendPoint[] = []
+  history: readonly BatteryTrendPoint[] = [],
+  queryFailed = false
 ): BatteryHealthMetrics {
   const batteryId = buildBatteryId(raw);
 
   if (!raw.hasBattery) {
     return {
-      status: isDesktop ? 'desktop-no-battery' : 'no-battery',
+      status: isDesktop ? 'desktop-no-battery' : queryFailed ? 'unavailable' : 'no-battery',
       statusReason: isDesktop
         ? 'Computador desktop identificado sem bateria instalada. Métricas de desgaste de bateria aplicam-se apenas a notebooks ou dispositivos com bateria ACPI.'
-        : 'Nenhuma bateria reportada pelo Windows (Win32_Battery).',
+        : queryFailed
+          ? 'Não foi possível consultar a bateria: o Windows não respondeu. Isso não significa que o computador não tem bateria.'
+          : 'Nenhuma bateria reportada pelo Windows (Win32_Battery).',
       batteryId: null,
       name: null,
       manufacturer: null,

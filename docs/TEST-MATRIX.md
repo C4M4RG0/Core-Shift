@@ -43,13 +43,13 @@ A integridade desta matriz é verificada automaticamente por `tests/final-proof-
 | `reliability:query` | Consulta eventos de confiabilidade | Diagnóstico (Confiabilidade) | Leitura | `tests/reliability.test.ts`, `tests/monitor-alerts-and-fresh-data-etapa5-v300.test.ts` | Fonte indisponível/erro, paginação | EventLog real |
 | `reliability:export-preview` | Prévia de exportação de confiabilidade | Diagnóstico (Confiabilidade) | Leitura | `tests/reliability.test.ts` | Opções de redação | — |
 | `reliability:export-save` | Salva relatório de confiabilidade | Diagnóstico (Confiabilidade) | Escrita local | `tests/reliability.test.ts` | Cancelamento | Diálogo nativo |
-| `inventory:capture` | Captura snapshot de inventário | Diagnóstico (Inventário) | Escrita local | `tests/inventory.test.ts` | Leitura parcial sem falso positivo | CIM/drivers reais |
+| `inventory:capture` | Captura snapshot de inventário | Diagnóstico (Inventário) | Escrita local | `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`, `tests/inventory.test.ts` | Leitura parcial sem falso positivo; falha ao ler drivers registrada na captura | CIM/drivers reais |
 | `inventory:list` | Lista capturas de inventário | Diagnóstico (Inventário) | Leitura | `tests/inventory.test.ts` | Lista vazia | — |
 | `inventory:compare` | Compara duas capturas de inventário | Diagnóstico (Inventário) | Leitura | `tests/inventory.test.ts` | IDs inválidos | — |
 | `inventory:delete` | Exclui captura local de inventário | Diagnóstico (Inventário) | Escrita local | `tests/inventory.test.ts` | ID inexistente | — |
 | `updates-drivers:query` | Consulta atualizações e drivers assinados | Diagnóstico (Atualizações) | Leitura | `tests/updates-drivers.test.ts` | Erro COM/WMI, timeout | WUA/PnP reais |
-| `updates-drivers:compare` | Compara versões de drivers entre capturas | Diagnóstico (Atualizações) | Leitura | `tests/updates-drivers.test.ts` | Capturas ausentes | — |
-| `battery-sleep:query` | Consulta saúde de bateria e suspensão | Energia | Leitura | `tests/battery-sleep.test.ts` | Desktop sem bateria, zero inválido | ACPI real |
+| `updates-drivers:compare` | Compara versões de drivers entre capturas | Diagnóstico (Atualizações) | Leitura | `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`, `tests/updates-drivers.test.ts` | Capturas ausentes; captura sem lista de drivers, captura antiga | — |
+| `battery-sleep:query` | Consulta saúde de bateria e suspensão | Energia | Leitura | `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`, `tests/battery-sleep.test.ts` | Desktop sem bateria, zero inválido; falha na consulta diferente de "sem bateria" | ACPI real |
 | `alerts:list` | Lista regras, estados e eventos de alerta | Diagnóstico (Alertas) | Leitura | `tests/alerts.test.ts`, `tests/monitor-alerts-and-fresh-data-etapa5-v300.test.ts` | `sensor-unavailable`, espaço livre fresco | — |
 | `alerts:save-rule` | Cria/edita regra de alerta local | Diagnóstico (Alertas) | Escrita local | `tests/alerts.test.ts` | Limites inválidos | — |
 | `alerts:toggle-rule` | Liga/desliga regra de alerta | Diagnóstico (Alertas) | Escrita local | `tests/alerts.test.ts` | Regra inexistente | — |
@@ -137,8 +137,8 @@ A integridade desta matriz é verificada automaticamente por `tests/final-proof-
 | `tools:check-trim` | Verifica status de TRIM (`fsutil`) | Ferramentas | Leitura | `tests/security.test.ts` | Erro traduzido por `translateAppError` | `fsutil` real |
 | `tools:integrity-check` | Executa verificação somente leitura SFC/DISM | Ferramentas | Leitura | `tests/integrity-results-etapa2-v302.test.ts`, `tests/long-exec-downloads-and-queues-etapa3-v300.test.ts` | Estado por texto e código (PT/EN), `runLongBinary` > 2 min, timeout não sugere Admin | `sfc /verifyonly` / DISM real |
 | `tools:restart-explorer` | Reinicia `explorer.exe` sem shell | Histórico / Ferramentas | Alteração de sistema | `tests/confirm-revert-etapa3-v203.test.ts` | Execução sem `shell: true` | Explorer real |
-| `benchmarks:list` | Lista histórico de benchmarks | Benchmarks | Leitura | `tests/benchmarks-expanded.test.ts` | Lista vazia | — |
-| `benchmarks:run` | Executa benchmark local (CPU/RAM/disco) | Benchmarks | Escrita local | `tests/benchmarks-expanded.test.ts` | Falha parcial | Performance real |
+| `benchmarks:list` | Lista histórico de benchmarks | Benchmarks | Leitura | `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`, `tests/benchmarks-expanded.test.ts` | Lista vazia; registro antigo e registro sem medição | — |
+| `benchmarks:run` | Executa benchmark local (CPU/RAM/disco) | Benchmarks | Escrita local | `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`, `tests/benchmarks-expanded.test.ts` | Falha parcial; processos paralelos falhando ou encerrando | Performance real |
 | `benchmarks:delete` | Remove execução de benchmark | Benchmarks | Escrita local | `tests/benchmarks-expanded.test.ts` | ID inexistente | — |
 | `essentials:catalog` | Lista catálogo de 16 apps essenciais | Aplicativos (Essenciais) | Leitura | `tests/essentials-installer.test.ts` | — | — |
 | `essentials:queue-state` | Consulta fila de instalação de essenciais | Aplicativos (Essenciais) | Leitura | `tests/essentials-installer.test.ts` | — | — |
@@ -182,7 +182,7 @@ A integridade desta matriz é verificada automaticamente por `tests/final-proof-
 | `monitor:sample` | Emite amostra periódica de telemetria | Visão geral / Monitor / Alertas | Evento | `tests/monitor-alerts-and-fresh-data-etapa5-v300.test.ts`, `tests/monitor-etapa4-lote4.test.ts` | Máximo 1 amostrador, suspensão visual | Contadores PDH reais |
 | `settings:changed` | Notifica mudança de configurações | AppShell / Tema | Evento | `tests/design-tokens-etapa1.test.ts` | Tema escuro/claro/sistema | — |
 | `app:navigate` | Navega para rota solicitada pela bandeja | AppShell | Evento | `tests/navigation-etapa3.test.ts` | Janela recriada antes de navegar | Bandeja real |
-| `alerts:event` | Emite disparo/resolução de alerta local | Diagnóstico (Alertas) / Bandeja | Evento | `tests/alerts.test.ts`, `tests/monitor-alerts-and-fresh-data-etapa5-v300.test.ts` | Cooldown, `sensor-unavailable` | Notificação nativa |
+| `alerts:event` | Emite disparo/resolução de alerta local | Diagnóstico (Alertas) / Bandeja | Evento | `tests/diagnostics-and-benchmarks-etapa3-v304.test.ts`, `tests/alerts.test.ts`, `tests/monitor-alerts-and-fresh-data-etapa5-v300.test.ts` | Cooldown, `sensor-unavailable`; oscilação dentro do intervalo de espera | Notificação nativa |
 | `essentials:queue-changed` | Atualiza progresso da fila de Essenciais | Aplicativos (Essenciais) | Evento | `tests/essentials-installer.test.ts`, `tests/long-exec-downloads-and-queues-etapa3-v300.test.ts` | Liberação em erro | — |
 | `gpu-drivers:job-changed` | Atualiza progresso do job de driver GPU | Placa de vídeo | Evento | `tests/gpu-drivers.test.ts` | Queda de conexão | — |
 | `app-updates:queue-changed` | Atualiza progresso da fila de Atualizações | Aplicativos (Atualizar) | Evento | `tests/updates-and-maintenance.test.ts` | Liberação em erro | — |

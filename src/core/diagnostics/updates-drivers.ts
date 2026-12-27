@@ -1,10 +1,12 @@
 import { runScriptJson } from '@core/security/powershell';
+import type { InventorySnapshotData } from '@shared/types/inventory';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
 import type { ReliabilityService } from '@core/diagnostics/reliability';
 import type { ReliabilityEvent } from '@shared/types/reliability';
 import type {
   DriverInventoryEntry,
+  DriverCaptureComparison,
   DriverVersionDiff,
   UpdateFailureProximity,
   UpdateInstallResult,
@@ -122,27 +124,36 @@ export class UpdatesDriversService {
     };
   }
 
-  /** Coleta somente a lista de drivers para enriquecer capturas de inventário. */
+  /**
+   * Coleta somente a lista de drivers para enriquecer capturas de inventário.
+   * Lança quando o Windows não respondeu: lista vazia faria a comparação mostrar remoções falsas.
+   */
   async fetchDriversOnly(maxDrivers = 250): Promise<DriverInventoryEntry[]> {
-    try {
-      const raw = await this.fetcher(10, maxDrivers);
-      return normalizeDrivers(raw.drivers ?? []);
-    } catch {
-      return [];
-    }
+    const raw = await this.fetcher(10, maxDrivers);
+    const drivers = normalizeDrivers(raw.drivers ?? []);
+    if (drivers.length === 0) throw new Error('O Windows não informou a lista de drivers.');
+    return drivers;
   }
 
-  compareCaptureDrivers(fromId: string, toId: string): DriverVersionDiff[] {
-    if (!this.db) return [];
+  compareCaptureDrivers(fromId: string, toId: string): DriverCaptureComparison {
+    if (!this.db) throw new Error('Banco de dados indisponível para comparar capturas.');
     const fromRec = this.db.getInventoryCapture(fromId);
     const toRec = this.db.getInventoryCapture(toId);
     if (!fromRec || !toRec) {
       throw new Error('Uma ou ambas as capturas selecionadas não foram encontradas.');
     }
 
-    const fromDrivers = extractDriversFromCapture(fromRec.data);
-    const toDrivers = extractDriversFromCapture(toRec.data);
-    return compareDriverLists(fromDrivers, toDrivers);
+    // Só compara listas do mesmo tipo: a completa com a completa, ou as placas de vídeo presentes nas duas
+    const missing = [fromRec, toRec].filter((r) => !r.data.drivers?.length);
+    if (missing.length === 0) {
+      return { coverage: 'full', note: null, diffs: compareDriverLists(fromRec.data.drivers!, toRec.data.drivers!) };
+    }
+    const names = missing.map((r) => `"${r.label}"`).join(' e ');
+    return {
+      coverage: 'gpu-only',
+      note: `Só as placas de vídeo presentes nas duas capturas foram comparadas. Os demais drivers não puderam ser comparados porque a lista completa não foi lida em ${names}.`,
+      diffs: compareDriverLists(gpuDrivers(fromRec.data), gpuDrivers(toRec.data)).filter((d) => d.kind === 'changed')
+    };
   }
 }
 
@@ -360,14 +371,7 @@ export function compareDriverLists(
   return diffs;
 }
 
-function extractDriversFromCapture(data: {
-  drivers?: DriverInventoryEntry[];
-  gpus?: Array<{ name: string; vendor: string; driverVersion: string | null; driverDate: string | null; pnpDeviceId: string | null }>;
-}): DriverInventoryEntry[] {
-  if (Array.isArray(data.drivers) && data.drivers.length > 0) {
-    return data.drivers;
-  }
-  // Retrocompatibilidade: capturas sem lista completa de drivers usam os drivers de GPU
+function gpuDrivers(data: Pick<InventorySnapshotData, 'gpus'>): DriverInventoryEntry[] {
   return (data.gpus ?? []).map((g) => ({
     id: (g.pnpDeviceId || g.name).toLowerCase(),
     deviceName: g.name,
