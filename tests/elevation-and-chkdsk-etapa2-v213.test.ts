@@ -250,12 +250,11 @@ describe('v2.1.3 Etapa 2 — Falso "Exige execução como Administrador" e CHKDS
 
     const toolsOk = new ToolsService(undefined, async () => ({
       exitCode: 0,
-      stdout: 'Versão da Imagem: 10.0.26300.740\nNenhuma corrupção detectada.',
+      stdout: 'Versão da Imagem: 10.0.26300.740\nNenhuma corrupção de repositório de componentes detectada.',
       stderr: ''
     }));
     const tOk = await toolsOk.runIntegrityCheck('dism-check');
-    expect(tOk.ok).toBe(true);
-    expect(tOk.requiresAdmin).toBe(false);
+    expect(tOk.status).toBe('healthy');
 
     const toolsErr = new ToolsService(undefined, async () => ({
       exitCode: 1,
@@ -263,8 +262,7 @@ describe('v2.1.3 Etapa 2 — Falso "Exige execução como Administrador" e CHKDS
       stderr: ''
     }));
     const tErr = await toolsErr.runIntegrityCheck('dism-check');
-    expect(tErr.ok).toBe(false);
-    expect(tErr.requiresAdmin).toBe(true);
+    expect(tErr.status).toBe('requires-admin');
   });
 
   it('AppsManager e DebloatRestoreService não confundem versão .740 com falta de elevação', async () => {

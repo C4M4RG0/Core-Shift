@@ -1,3 +1,4 @@
+import type { IntegrityCheckResult } from '@shared/types/v050';
 import { isElevationRequiredError } from './elevation-error';
 
 /**
@@ -236,7 +237,7 @@ const SFC_UNFIXED_RX =
 const SFC_CLEAN_OR_REPAIRED_RX =
   /n[aã\uFFFD?]o\s+encontrou\s+nenhuma\s+viola[cç\uFFFD?][aã\uFFFD?]o\s+de\s+integridade|did\s+not\s+find\s+any\s+integrity\s+violations|reparou\s+com\s+[eê\uFFFD?]xito|successfully\s+repaired\s+them/i;
 
-function normalizeSfcOutput(raw: string): string {
+function normalizeToolOutput(raw: string): string {
   // Remove bytes NUL de saídas UTF-16LE decodificadas em blocos e normaliza espaços
   // eslint-disable-next-line no-control-regex
   return raw.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim();
@@ -250,7 +251,7 @@ function normalizeSfcOutput(raw: string): string {
  * - Código 0 sem texto ou sem confirmação reconhecida retorna `inconclusive` (nunca `success`).
  */
 export function interpretSfcResult(exitCode: number, output: string): SfcInterpretation {
-  const normalized = normalizeSfcOutput(output);
+  const normalized = normalizeToolOutput(output);
 
   if (isElevationRequiredError(exitCode, normalized) || SFC_ADMIN_RX.test(normalized)) {
     const msg = 'Exige execução como Administrador.';
@@ -299,4 +300,110 @@ export function interpretSfcResult(exitCode: number, output: string): SfcInterpr
   }
   const err = `SFC encerrou com código ${exitCode}.`;
   return { status: 'failed', summary: err, error: err };
+}
+
+export type IntegrityInterpretation = Pick<IntegrityCheckResult, 'status' | 'summary' | 'recommendMaintenance'>;
+
+const SFC_CLEAN_RX =
+  /n[aã\uFFFD?]o\s+encontrou\s+nenhuma\s+viola[cç\uFFFD?][aã\uFFFD?]o\s+de\s+integridade|did\s+not\s+find\s+any\s+integrity\s+violations/i;
+// "encontrou violações" só vale sem a negação antes ("não encontrou violações..., mas não pode garantir")
+const SFC_VIOLATIONS_RX =
+  /(?<!n[aã\uFFFD?]o\s)encontrou\s+viola[cç\uFFFD?][oõ\uFFFD?]es\s+de\s+integridade|\bfound\s+integrity\s+violations/i;
+const DISM_CLEAN_RX =
+  /nenhuma\s+corrup[cç\uFFFD?][aã\uFFFD?]o\s+de\s+reposit[oó\uFFFD?]rio\s+de\s+componentes\s+detectada|no\s+component\s+store\s+corruption\s+detected/i;
+const DISM_REPAIRABLE_RX =
+  /reposit[oó\uFFFD?]rio\s+de\s+componentes\s+[eé\uFFFD?]\s+repar[aá\uFFFD?]vel|component\s+store\s+is\s+repairable/i;
+const DISM_UNREPAIRABLE_RX =
+  /reposit[oó\uFFFD?]rio\s+de\s+componentes\s+n[aã\uFFFD?]o\s+pode\s+ser\s+reparado|component\s+store\s+(?:cannot\s+be\s+repaired|is\s+not\s+repairable)/i;
+
+const REQUIRES_ADMIN: IntegrityInterpretation = {
+  status: 'requires-admin',
+  summary: 'Esta verificação exige que o CoreShift seja executado como Administrador.',
+  recommendMaintenance: false
+};
+
+/**
+ * Interpreta `sfc /verifyonly`. O texto prevalece sobre o código: o SFC pode encontrar
+ * violações e ainda assim encerrar com 0. Sem confirmação reconhecida, é `inconclusive`.
+ */
+export function interpretSfcVerifyResult(exitCode: number, output: string): IntegrityInterpretation {
+  const text = normalizeToolOutput(output);
+  if (isElevationRequiredError(exitCode, text) || SFC_ADMIN_RX.test(text)) return REQUIRES_ADMIN;
+  if (SFC_METADATA_CORRUPT_RX.test(text)) {
+    return {
+      status: 'issues-found',
+      summary:
+        'O SFC não pode garantir a integridade porque os metadados de componentes do Windows estão corrompidos. Repare a imagem (DISM) pela Manutenção do sistema e verifique de novo.',
+      recommendMaintenance: true
+    };
+  }
+  if (SFC_VIOLATIONS_RX.test(text)) {
+    return {
+      status: 'issues-found',
+      summary:
+        'O SFC encontrou violações de integridade em arquivos protegidos. Nada foi alterado. Repare primeiro com o DISM e depois com o SFC, pela Manutenção do sistema.',
+      recommendMaintenance: true
+    };
+  }
+  if (exitCode === 0 && SFC_CLEAN_RX.test(text)) {
+    return {
+      status: 'healthy',
+      summary: 'O SFC não encontrou nenhuma violação de integridade.',
+      recommendMaintenance: false
+    };
+  }
+  // Reparo pendente, serviço ocupado e falha ao iniciar o serviço seguem a mesma regra do /scannow
+  const base = interpretSfcResult(exitCode, output);
+  if (base.status === 'success' || base.status === 'inconclusive') return inconclusive('SFC');
+  return { status: base.status, summary: base.summary, recommendMaintenance: false };
+}
+
+/** Interpreta `DISM /CheckHealth` e `/ScanHealth`, que encerram com 0 mesmo quando há corrupção. */
+export function interpretDismHealthResult(exitCode: number, output: string): IntegrityInterpretation {
+  const text = normalizeToolOutput(output);
+  if (isElevationRequiredError(exitCode, text)) return REQUIRES_ADMIN;
+  if (DISM_UNREPAIRABLE_RX.test(text)) {
+    return {
+      status: 'unrepairable',
+      summary:
+        'O DISM informou que a imagem do Windows está corrompida e não pode ser reparada. Faça backup dos seus arquivos e considere reinstalar o Windows mantendo os arquivos, com a mídia oficial da Microsoft.',
+      recommendMaintenance: false
+    };
+  }
+  if (DISM_REPAIRABLE_RX.test(text)) {
+    return {
+      status: 'issues-found',
+      summary:
+        'O DISM encontrou corrupção na imagem do Windows, e ela pode ser reparada. Nada foi alterado. Use "Reparar imagem do Windows" na Manutenção do sistema.',
+      recommendMaintenance: true
+    };
+  }
+  if (exitCode === 3010) {
+    return {
+      status: 'reboot-required',
+      summary: 'Há uma reinicialização pendente. Reinicie o computador e verifique de novo.',
+      recommendMaintenance: false
+    };
+  }
+  if (exitCode !== 0) {
+    return {
+      status: 'failed',
+      summary: `O DISM não concluiu a verificação (código ${exitCode}). Revise a saída detalhada abaixo.`,
+      recommendMaintenance: false
+    };
+  }
+  if (!DISM_CLEAN_RX.test(text)) return inconclusive('DISM');
+  return {
+    status: 'healthy',
+    summary: 'O DISM não detectou corrupção na imagem do Windows.',
+    recommendMaintenance: false
+  };
+}
+
+function inconclusive(tool: 'SFC' | 'DISM'): IntegrityInterpretation {
+  return {
+    status: 'inconclusive',
+    summary: `O ${tool} terminou sem uma conclusão que o CoreShift reconheça. Isso não confirma que o Windows está íntegro; revise a saída detalhada abaixo.`,
+    recommendMaintenance: false
+  };
 }

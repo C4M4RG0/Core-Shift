@@ -1,6 +1,6 @@
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
-import { isElevationRequiredError } from '@core/security/elevation-error';
 import { runBinary, runLongBinary, spawnDetachedBinary, type AllowedBinary, type ExecOptions, type ExecResult } from '@core/security/exec';
+import { interpretDismHealthResult, interpretSfcVerifyResult } from '@core/security/windows-exit-codes';
 import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import type { AppLogger } from '@core/storage/logger';
 import type {
@@ -63,27 +63,21 @@ export class ToolsService {
           ? await runLongBinary(binary, args, { encoding: 'oem', expectedDurationMs: 120_000 })
           : await this.runner(binary, args, { timeoutMs: 120000, encoding: 'oem' });
       const durationMs = Date.now() - started;
-      const output = cleanText([res.stdout, res.stderr].filter(Boolean).join('\n'));
-      const requiresAdmin = isElevationRequiredError(res.exitCode, output);
-      const ok = res.exitCode === 0 && !requiresAdmin;
+      const rawOutput = [res.stdout, res.stderr].filter(Boolean).join('\n');
+      const { status, summary, recommendMaintenance } =
+        kind === 'sfc-verify'
+          ? interpretSfcVerifyResult(res.exitCode, rawOutput)
+          : interpretDismHealthResult(res.exitCode, rawOutput);
 
-      let summary: string;
-      if (requiresAdmin) {
-        summary = 'Esta verificação exige que o CoreShift seja executado como Administrador.';
-      } else if (ok) {
-        summary = 'Verificação concluída sem erros críticos reportados pelo utilitário do Windows.';
-      } else {
-        summary = `Verificação finalizada com código ${res.exitCode}. Revise a saída detalhada abaixo.`;
-      }
-
-      this.logger?.info('tools', `Integridade (${kind}): exit=${res.exitCode}, requiresAdmin=${requiresAdmin}, ${durationMs}ms`);
+      this.logger?.info('tools', `Integridade (${kind}): exit=${res.exitCode}, status=${status}, ${durationMs}ms`);
       return {
         kind,
-        ok,
-        requiresAdmin,
+        status,
+        recommendMaintenance,
         exitCode: res.exitCode,
         summary,
-        output: output.slice(0, 12000),
+        // A conclusão vem no fim da saída, depois das linhas de progresso
+        output: sanitizeConsoleOutput(rawOutput, Number.MAX_SAFE_INTEGER).slice(-12000),
         durationMs,
         checkedAt: Date.now()
       };

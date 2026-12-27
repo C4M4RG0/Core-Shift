@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle2,
   ExternalLink,
   HardDrive,
   Info,
@@ -25,9 +23,9 @@ import {
   Toast,
   type TabItem
 } from '@renderer/components/ui';
-import { formatDurationSec } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { UNAVAILABLE } from '@renderer/lib/format';
+import { IntegrityCheckResultCard } from '@renderer/components/IntegrityCheckResultCard';
 import { SystemMaintenanceTab } from '@renderer/components/SystemMaintenanceTab';
 
 const SHORTCUTS: Array<{ label: string; description: string; uri: AllowedToolUri }> = [
@@ -169,35 +167,7 @@ export function ToolsPage() {
             </div>
 
             {checkResult && (
-              <div className="space-y-2">
-                <div
-                  className={`p-3 rounded-[var(--radius-control)] border bg-[var(--bg-elevated)] text-[12.5px] flex items-start gap-2 ${
-                    checkResult.ok
-                      ? 'border-[var(--ok)]'
-                      : checkResult.requiresAdmin
-                        ? 'border-[var(--warn)]'
-                        : 'border-[var(--danger)]'
-                  }`}
-                >
-                  {checkResult.ok ? (
-                    <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0 mt-0.5" aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-[var(--warn)] shrink-0 mt-0.5" aria-hidden="true" />
-                  )}
-                  <div>
-                    <div className="font-semibold text-[var(--text-primary)]">{checkResult.summary}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
-                      Código: <span className="mono-num">{checkResult.exitCode}</span> • Duração:{' '}
-                      {formatDurationSec(checkResult.durationMs, 1)}
-                    </div>
-                  </div>
-                </div>
-                {checkResult.output && (
-                  <pre className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] overflow-x-auto max-h-56 mono-num whitespace-pre-wrap">
-                    {checkResult.output}
-                  </pre>
-                )}
-              </div>
+              <IntegrityCheckResultCard result={checkResult} onOpenMaintenance={() => setTab('maintenance')} />
             )}
           </Panel>
 

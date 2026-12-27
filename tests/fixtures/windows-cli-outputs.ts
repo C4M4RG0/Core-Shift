@@ -73,6 +73,12 @@ export const WINDOWS_CLI_OUTPUTS = {
       origin: 'Documentação oficial Microsoft SFC (pt-BR / en-US).',
       confirmed: true
     },
+    violationsFound: {
+      ptBR: 'A Proteção de Recursos do Windows encontrou violações de integridade. Para reparos online, os detalhes são incluídos no arquivo de log CBS localizado em %windir%\\Logs\\CBS\\CBS.log.',
+      enUS: 'Windows Resource Protection found integrity violations.',
+      origin: 'pt-BR lido de sfc.exe.mui (Windows 11); en-US citado em saída publicada no Microsoft Q&A (questions/2523009).',
+      confirmed: true
+    },
     pendingReboot: {
       ptBR: 'Há um reparo de sistema pendente; é preciso reinicializar o computador para concluir a operação.',
       enUS: 'There is a system repair pending which requires reboot to complete. Restart Windows and run sfc again.',
@@ -99,6 +105,24 @@ export const WINDOWS_CLI_OUTPUTS = {
     }
   },
   dism: {
+    noCorruption: {
+      ptBR: 'Nenhuma corrupção de repositório de componentes detectada.',
+      enUS: 'No component store corruption detected.',
+      origin: 'Texto pt-BR lido de %windir%\\System32\\Dism\\pt-BR\\CbsProvider.dll.mui (Windows 11). en-US citado em saídas publicadas no Microsoft Q&A.',
+      confirmed: true
+    },
+    repairable: {
+      ptBR: 'O repositório de componentes é reparável.',
+      enUS: 'The component store is repairable.',
+      origin: 'Texto pt-BR lido de %windir%\\System32\\Dism\\pt-BR\\CbsProvider.dll.mui (Windows 11). en-US citado em saídas publicadas no Microsoft Q&A (questions/3199727).',
+      confirmed: true
+    },
+    notRepairable: {
+      ptBR: 'O repositório de componentes não pode ser reparado.',
+      enUS: 'The component store cannot be repaired.',
+      origin: 'Texto pt-BR lido de %windir%\\System32\\Dism\\pt-BR\\CbsProvider.dll.mui (Windows 11). en-US PENDENTE: frase exata não encontrada em fonte da Microsoft.',
+      confirmed: false
+    },
     restoreHealthOk: {
       ptBR: 'A operação de restauração foi concluída com êxito.',
       enUS: 'The restore operation completed successfully.',

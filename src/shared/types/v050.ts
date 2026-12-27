@@ -72,10 +72,21 @@ export interface TrimStatusReport {
 
 export type IntegrityCheckKind = 'sfc-verify' | 'dism-check' | 'dism-scan';
 
+/** `healthy` exige código 0 e confirmação reconhecida no texto; na dúvida, `inconclusive`. */
+export type IntegrityCheckStatus =
+  | 'healthy'
+  | 'issues-found'
+  | 'unrepairable'
+  | 'reboot-required'
+  | 'requires-admin'
+  | 'failed'
+  | 'inconclusive';
+
 export interface IntegrityCheckResult {
   kind: IntegrityCheckKind;
-  ok: boolean;
-  requiresAdmin: boolean;
+  status: IntegrityCheckStatus;
+  /** Recomenda o reparo pela aba Manutenção (a verificação nunca o inicia). */
+  recommendMaintenance: boolean;
   exitCode: number;
   summary: string;
   output: string;

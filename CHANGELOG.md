@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [3.0.2] - Em desenvolvimento
 
 ### Corrigido
+- **Etapa 2 — Resultado verdadeiro nas verificações de Ferramentas** (`src/core/security/windows-exit-codes.ts`, `src/core/tools/tools-service.ts`, `src/shared/types/v050.ts`, `src/renderer/components/IntegrityCheckResultCard.tsx`, `src/renderer/pages/ToolsPage.tsx`, `tests/integrity-results-etapa2-v302.test.ts`):
+  - A tela mostrava "sem erros críticos" sempre que o DISM ou o SFC encerrava com código 0, mesmo quando o texto informava corrupção. Agora texto e código são interpretados juntos, em português e em inglês.
+  - Resultados separados, com rótulo, cor e ícone próprios: saudável, problema encontrado, problema grave, reinicialização pendente, exige Administrador, falhou e inconclusivo. Código 0 com texto vazio ou desconhecido é inconclusivo, nunca saudável.
+  - Quando há reparo possível, a tela recomenda e abre a aba *Manutenção do sistema*, sem iniciar nada. A saída detalhada preserva o final, onde está a conclusão.
 - **Etapa 1 — Exclusões com curinga no Winapp2 e aviso único ao fechar** (`src/core/deep-clean/winapp2-parser.ts`, `src/main/windows/{exit-flow,close-guard,main-window}.ts`, `src/main/main.ts`, `tests/winapp2-wildcards-and-exit-flow-etapa1-v302.test.ts`):
   - `ExcludeKey` com `*` ou `?` no caminho (ex.: `PATH|%LocalAppData%\App\Prof*|*.db`) era aceito sem efeito, e o arquivo protegido virava candidato à limpeza. A comparação agora é feita pasta a pasta, acima, igual e abaixo da raiz; o curinga vale para um único nível e `App\*` não alcança `App2`.
   - Curingas nas pastas do padrão (`Prof*\*.db`) também são respeitados. Exclusões relativas ou com `**` rejeitam a seção, com o motivo na tela.

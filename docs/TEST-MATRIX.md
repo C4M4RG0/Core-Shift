@@ -135,7 +135,7 @@ A integridade desta matriz é verificada automaticamente por `tests/final-proof-
 | `network:export` | Exporta configuração de rede com redação | Rede | Escrita local | `tests/network-expanded.test.ts` | Redação de IPs/MACs, cancelamento | Diálogo nativo |
 | `tools:open-uri` | Abre atalho oficial do Windows Settings | Ferramentas | Leitura | `tests/security.test.ts` | URI fora da allowlist | Windows Settings real |
 | `tools:check-trim` | Verifica status de TRIM (`fsutil`) | Ferramentas | Leitura | `tests/security.test.ts` | Erro traduzido por `translateAppError` | `fsutil` real |
-| `tools:integrity-check` | Executa verificação somente leitura SFC/DISM | Ferramentas | Leitura | `tests/long-exec-downloads-and-queues-etapa3-v300.test.ts` | `runLongBinary` > 2 min, timeout não sugere Admin | `sfc /verifyonly` / DISM real |
+| `tools:integrity-check` | Executa verificação somente leitura SFC/DISM | Ferramentas | Leitura | `tests/integrity-results-etapa2-v302.test.ts`, `tests/long-exec-downloads-and-queues-etapa3-v300.test.ts` | Estado por texto e código (PT/EN), `runLongBinary` > 2 min, timeout não sugere Admin | `sfc /verifyonly` / DISM real |
 | `tools:restart-explorer` | Reinicia `explorer.exe` sem shell | Histórico / Ferramentas | Alteração de sistema | `tests/confirm-revert-etapa3-v203.test.ts` | Execução sem `shell: true` | Explorer real |
 | `benchmarks:list` | Lista histórico de benchmarks | Benchmarks | Leitura | `tests/benchmarks-expanded.test.ts` | Lista vazia | — |
 | `benchmarks:run` | Executa benchmark local (CPU/RAM/disco) | Benchmarks | Escrita local | `tests/benchmarks-expanded.test.ts` | Falha parcial | Performance real |
