@@ -86,7 +86,12 @@ describe('v0.3.0 — Gerenciamento Seguro do Windows', () => {
       writeFileSync(f1, 'conteudo temporario 1', 'utf8');
       writeFileSync(f2, 'conteudo temporario 2222', 'utf8');
 
-      const cm = new CleanupManager(undefined, { 'user-temp': base });
+      // Disco simulado: a consulta real abre o PowerShell várias vezes e é coberta em temp-volume-protection-etapa1-v213
+      const cm = new CleanupManager(undefined, { 'user-temp': base }, undefined, async () => ({
+        driveType: 3,
+        busType: 'NVMe',
+        osSystemDrive: process.env.SystemDrive ?? 'C:'
+      }));
       const scan = await cm.scan();
       const tempCat = scan.categories.find((c) => c.id === 'user-temp')!;
       expect(tempCat.accessible).toBe(true);
