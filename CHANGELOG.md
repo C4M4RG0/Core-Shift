@@ -3,6 +3,16 @@
 Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [3.0.4] - 2026-12-27
+
+### Corrigido
+- **Etapa 1 — Drivers e instaladores** (`src/core/drivers-center/drivers-center-service.ts`, `src/core/gpu-drivers/gpu-drivers-service.ts`, `src/core/security/elevation-error.ts`, `src/shared/{types/drivers-center,schemas/ipc}.ts`, `src/renderer/{pages/DriversPage,components/drivers/DriversQueuePanel}.tsx`, `tests/drivers-restore-point-and-elevation-etapa1-v304.test.ts`):
+  - Se o ponto de restauração pedido não puder ser criado, nada é baixado nem instalado. A tela mostra o motivo e pergunta se você quer continuar sem ele. Antes, a instalação seguia mesmo assim.
+  - *Parar após o item atual* também vale antes do primeiro item. Antes, o primeiro driver era instalado.
+  - Um instalador que exige administrador mostra uma orientação clara em vez de um erro técnico com a pasta do usuário. A revisão avisa antes quando o CoreShift não está aberto como administrador.
+  - Um driver já instalado não aparece mais como falha quando o Windows não responde à consulta final ou decide manter o driver atual (código 259).
+  - A atualização de um driver de vídeo pendente de reinicialização só é confirmada quando o driver muda, e não porque o aplicativo do fabricante já estava instalado.
+
 ## [3.0.3] - 2026-12-27
 
 ### Segurança

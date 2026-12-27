@@ -58,3 +58,28 @@ export function isUacDeniedOrCanceledError(
     UAC_DENIED_PHRASE_RX.test(text)
   );
 }
+
+export const INSTALLER_NEEDS_ADMIN_MESSAGE =
+  'O instalador exige administrador e o Windows não permitiu abri-lo. Nada foi instalado. Abra o CoreShift como administrador e tente de novo.';
+
+/**
+ * Abre um instalador e traduz a recusa por falta de elevação. O `spawn` não mostra o UAC: o Windows
+ * recusa com 740, que o Node entrega como `EACCES`/`EPERM`. Envolve só a abertura, para que
+ * erros de permissão ao baixar ou gravar arquivos não sejam confundidos com falta de administrador.
+ */
+export async function runInstallerExplainingElevation(
+  run: () => Promise<{ exitCode: number }>
+): Promise<{ exitCode: number }> {
+  let res: { exitCode: number };
+  try {
+    res = await run();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EACCES' || code === 'EPERM') throw new Error(INSTALLER_NEEDS_ADMIN_MESSAGE);
+    // A mensagem do Node traz o caminho completo da pasta temporária do usuário
+    if (code) throw new Error(`Não foi possível abrir o instalador (${code}). Nada foi instalado.`);
+    throw err;
+  }
+  if (res.exitCode === 740) throw new Error(INSTALLER_NEEDS_ADMIN_MESSAGE);
+  return res;
+}

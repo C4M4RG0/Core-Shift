@@ -669,6 +669,7 @@ export const driversCenterStartArgsSchema = z
       .min(1)
       .max(30),
     createRestorePoint: z.boolean(),
+    continueIfRestorePointFails: z.boolean().optional(),
     confirmed: z.literal(true)
   })
   .strict();

@@ -17,6 +17,8 @@ import {
   FILE_TAMPERED_REASON,
   verifySha256BeforeExecution
 } from '@core/security/verified-staging';
+import { runInstallerExplainingElevation } from '@core/security/elevation-error';
+import { redactPersonalPathsFromError } from '@shared/lib/error-translator';
 import { sanitizeConsoleOutput } from '@core/security/console-encoding';
 import { runBinary, runLongBinary } from '@core/security/exec';
 import { downloadOfficialFileSafe } from '@core/security/safe-download';
@@ -264,6 +266,7 @@ export class DriversCenterService {
     startedAt: null,
     finishedAt: null,
     restorePointMessage: null,
+    awaitingRestorePointDecision: false,
     items: []
   };
   private activeRunPromise: Promise<void> | null = null;
@@ -597,6 +600,7 @@ export class DriversCenterService {
         startedAt: now,
         finishedAt: null,
         restorePointMessage: null,
+        awaitingRestorePointDecision: false,
         items: resolvedPairs.map(({ dev, offer }) => ({
           deviceId: dev.deviceId,
           instanceId: dev.instanceId,
@@ -623,7 +627,7 @@ export class DriversCenterService {
       this.emitChange();
 
       handoffToLoop = true;
-      this.activeRunPromise = this.runQueueLoop(resolvedPairs, req.createRestorePoint).finally(() => {
+      this.activeRunPromise = this.runQueueLoop(resolvedPairs, req).finally(() => {
         this.activeRunPromise = null;
         lockHandle.release();
       });
@@ -638,32 +642,35 @@ export class DriversCenterService {
 
   private async runQueueLoop(
     pairs: Array<{ dev: ResolvedDriverDevice; offer: DriverOffer }>,
-    createRestorePoint: boolean
+    req: Pick<DriverQueueStartRequest, 'createRestorePoint' | 'continueIfRestorePointFails'>
   ): Promise<void> {
     let stagingDir: string | null = null;
     const runId = this.queue.runId ?? `drv-${Date.now()}`;
 
     try {
-      if (createRestorePoint) {
-        try {
-          const rp = await this.adapters.createRestorePoint();
-          this.queue = { ...this.queue, restorePointMessage: rp.message };
-          this.emitChange();
-        } catch (rpErr) {
-          const msg = `Falha ao criar ponto de restauração antes de instalar drivers: ${
-            rpErr instanceof Error ? rpErr.message : String(rpErr)
-          }. Instalação pausada por segurança.`;
-          this.queue = { ...this.queue, restorePointMessage: msg };
+      if (req.createRestorePoint) {
+        // Recusa do Windows (`ok: false`) e exceção têm o mesmo efeito: sem ponto, quem decide é o usuário
+        const rp = await this.adapters.createRestorePoint().catch((err: unknown) => ({
+          ok: false,
+          message: `Não foi possível criar o ponto de restauração: ${err instanceof Error ? err.message : String(err)}`
+        }));
+        const continueWithout = !rp.ok && req.continueIfRestorePointFails === true;
+        this.queue = {
+          ...this.queue,
+          restorePointMessage: continueWithout
+            ? `${rp.message} Instalação continuada sem ponto de restauração, por decisão do usuário.`
+            : rp.message
+        };
+        if (!rp.ok && !continueWithout && !this.queue.stopAfterCurrent) {
+          this.queue = { ...this.queue, awaitingRestorePointDecision: true };
           for (const item of this.queue.items) {
-            if (item.status === 'queued') {
-              item.status = 'not-started';
-              item.message = msg;
-              item.finishedAt = Date.now();
-            }
+            item.status = 'not-started';
+            item.message = 'Não iniciado: o ponto de restauração não pôde ser criado.';
+            item.finishedAt = Date.now();
           }
-          this.emitChange();
           return;
         }
+        this.emitChange();
       }
 
       stagingDir = await createRestrictedStagingDir('coreshift-drv', { logger: this.logger });
@@ -671,7 +678,7 @@ export class DriversCenterService {
         const { dev, offer } = pairs[idx]!;
         const item = this.queue.items[idx]!;
 
-        if (this.queue.stopAfterCurrent && idx > 0) {
+        if (this.queue.stopAfterCurrent) {
           item.status = 'not-started';
           item.message = 'Não iniciado a pedido do usuário (Parar após o item atual).';
           this.emitChange();
@@ -853,7 +860,7 @@ export class DriversCenterService {
 
           if (offer.delivery === 'assisted-inf') {
             const res = await this.adapters.installInfDriver(resolvedInfPkg!.infPath);
-            if (res.exitCode !== 0 && res.exitCode !== 3010) {
+            if (res.exitCode !== 0 && res.exitCode !== 3010 && !res.keptByWindows) {
               item.status = 'failed';
               item.fallbackManualUrl = offer.sourceUrl;
               item.message = `PnPUtil encerrou com código ${res.exitCode}: ${(res.stderr || res.stdout).slice(0, 220)}`;
@@ -864,8 +871,9 @@ export class DriversCenterService {
               this.savePendingReboot(dev, offer);
             } else {
               // 6. Confirma qual driver está efetivamente associado ao dispositivo (Driver Store != driver ativo)
-              const postScan = await this.adapters.scanPnp();
-              const postDev = postScan.devices.find(
+              // A instalação já terminou: sem resposta aqui, o resultado é inconclusivo, e não falha
+              const postScan = await this.adapters.scanPnp().catch(() => null);
+              const postDev = postScan?.devices.find(
                 (d) => d.instanceId.toLowerCase() === dev.instanceId.toLowerCase()
               );
               item.confirmedVersionAfter = postDev?.driverVersion ?? null;
@@ -878,6 +886,10 @@ export class DriversCenterService {
               if (res.keptByWindows || (dev.driverVersion && postDev?.driverVersion === dev.driverVersion)) {
                 item.status = 'kept-by-windows';
                 item.message = `O Windows manteve o driver atual (${postDev?.driverVersion ?? dev.driverVersion ?? 'atual'}) por ter melhor classificação de compatibilidade. O pacote foi preservado sem forçar substituição.`;
+              } else if (!postScan) {
+                item.status = 'inconclusive';
+                item.message =
+                  'Pacote instalado, mas a versão ativa não pôde ser confirmada porque o Windows não respondeu à consulta. Atualize a lista para conferir.';
               } else if (cmpAfter !== null && cmpAfter >= 0) {
                 item.status = 'installed';
                 item.message = `Driver atualizado e confirmado no dispositivo: ${dev.driverVersion ?? 'anterior'} → ${postDev?.driverVersion}.`;
@@ -887,7 +899,9 @@ export class DriversCenterService {
               }
             }
           } else {
-            const res = await this.adapters.runOfficialInstaller(localFile, offer.installerArgs);
+            const res = await runInstallerExplainingElevation(() =>
+              this.adapters.runOfficialInstaller(localFile, offer.installerArgs)
+            );
             if (res.exitCode === 3010 || res.exitCode === 1641) {
               item.status = 'reboot-required';
               item.message = 'Instalador oficial concluído; reinicialização necessária.';
@@ -904,7 +918,7 @@ export class DriversCenterService {
         } catch (err) {
           item.status = 'failed';
           item.fallbackManualUrl = offer.sourceUrl;
-          item.message = err instanceof Error ? err.message : String(err);
+          item.message = redactPersonalPathsFromError(err instanceof Error ? err.message : String(err));
         }
 
         item.finishedAt = Date.now();

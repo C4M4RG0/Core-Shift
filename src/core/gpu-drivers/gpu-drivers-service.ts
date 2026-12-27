@@ -18,6 +18,8 @@ import {
   FILE_TAMPERED_REASON,
   verifySha256BeforeExecution
 } from '@core/security/verified-staging';
+import { runInstallerExplainingElevation } from '@core/security/elevation-error';
+import { redactPersonalPathsFromError } from '@shared/lib/error-translator';
 import { runScriptJson } from '@core/security/powershell';
 import type { CoreDatabase } from '@core/storage/database';
 import type { AppLogger } from '@core/storage/logger';
@@ -366,7 +368,9 @@ export class GpuDriversService {
       };
       this.emitJob();
 
-      const execRes = await this.adapters.runInteractiveInstaller(tempFile, pkg.installerArgs);
+      const execRes = await runInstallerExplainingElevation(() =>
+        this.adapters.runInteractiveInstaller(tempFile, pkg.installerArgs)
+      );
 
       // 4. Pós-verificação (ou registro de reinicialização necessária)
       const rebootCodes = new Set([3010, 1641]);
@@ -377,7 +381,8 @@ export class GpuDriversService {
           gpuName: gpuReport.name,
           vendor: gpuReport.vendor,
           expectedDriverVersion: pkg.packageType !== 'software-only' ? pkg.version : null,
-          expectedAppName: pkg.packageType !== 'driver-only' ? pkg.title : null,
+          // Em pacotes com driver, só a mudança do driver confirma: o aplicativo podia já estar instalado
+          expectedAppName: pkg.packageType === 'software-only' ? pkg.title : null,
           previousDriverVersion: gpuReport.installedDriverCommercial ?? gpuReport.installedDriverVersion,
           createdAt: Date.now(),
           status: 'pending-reboot',
@@ -397,8 +402,9 @@ export class GpuDriversService {
       }
 
       // Reconsulta estado real após fechamento do instalador
-      const after = await this.getStatus(true);
-      const updatedGpu = after.gpus.find((g) => g.gpuId === gpuReport.gpuId);
+      // O instalador já terminou: sem resposta aqui, o resultado é inconclusivo, e não falha
+      const after = await this.getStatus(true).catch(() => null);
+      const updatedGpu = after?.gpus.find((g) => g.gpuId === gpuReport.gpuId);
 
       const driverUpdated = Boolean(
         updatedGpu &&
@@ -422,8 +428,9 @@ export class GpuDriversService {
         this.job = {
           ...this.job,
           status: 'inconclusive',
-          message:
-            'O instalador encerrou com código 0, mas a nova versão ainda não foi detectada. Caso tenha optado por reiniciar depois, reabra o CoreShift após reiniciar.',
+          message: !after
+            ? 'O instalador encerrou com código 0, mas a versão instalada não pôde ser confirmada porque o Windows não respondeu à consulta. Atualize a lista para conferir.'
+            : 'O instalador encerrou com código 0, mas a nova versão ainda não foi detectada. Caso tenha optado por reiniciar depois, reabra o CoreShift após reiniciar.',
           finishedAt: Date.now()
         };
         this.recordHistory(gpuReport, pkg, 'inconclusive', this.job.message ?? '', sigAudit);
@@ -438,7 +445,7 @@ export class GpuDriversService {
       }
       this.emitJob();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = redactPersonalPathsFromError(err instanceof Error ? err.message : String(err));
       this.job = {
         ...this.job,
         status: 'failed',
@@ -472,7 +479,8 @@ export class GpuDriversService {
       const versionChanged =
         Boolean(currentVer && rec.previousDriverVersion && currentVer !== rec.previousDriverVersion) ||
         Boolean(rec.expectedDriverVersion && currentVer === rec.expectedDriverVersion);
-      const appConfirmed = Boolean(rec.expectedAppName && gpu.software.installed);
+      // Registros até a 3.0.3 traziam o aplicativo também em pacotes com driver
+      const appConfirmed = Boolean(rec.expectedAppName && !rec.expectedDriverVersion && gpu.software.installed);
 
       if (versionChanged || appConfirmed) {
         const resolved: PendingGpuUpdateRecord = {

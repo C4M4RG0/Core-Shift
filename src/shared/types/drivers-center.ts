@@ -328,12 +328,16 @@ export interface DriverQueueState {
   startedAt: number | null;
   finishedAt: number | null;
   restorePointMessage: string | null;
+  /** O ponto de restauração pedido falhou e nada foi baixado: falta decidir se continua sem ele. */
+  awaitingRestorePointDecision: boolean;
   items: DriverQueueItemState[];
 }
 
 export interface DriverQueueStartRequest {
   selections: Array<{ deviceId: string; offerId: string }>;
   createRestorePoint: boolean;
+  /** Decisão explícita do usuário depois de ver o motivo da falha. */
+  continueIfRestorePointFails?: boolean;
   confirmed: true;
 }
 

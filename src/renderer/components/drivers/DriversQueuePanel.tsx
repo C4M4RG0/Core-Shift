@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   ExternalLink,
   HelpCircle,
@@ -24,6 +25,7 @@ interface DriversReviewPanelProps {
   createRestorePoint: boolean;
   starting: boolean;
   isRunning: boolean;
+  userIsAdmin: boolean;
   onChangeRestorePoint: (checked: boolean) => void;
   onConfirmStart: () => void;
   onCancel: () => void;
@@ -34,6 +36,7 @@ export function DriversReviewPanel({
   createRestorePoint,
   starting,
   isRunning,
+  userIsAdmin,
   onChangeRestorePoint,
   onConfirmStart,
   onCancel
@@ -59,10 +62,20 @@ export function DriversReviewPanel({
       </List>
 
       <Checkbox
-        label="Criar ponto de restauração do Windows antes de iniciar (quando permitido)"
+        label="Criar ponto de restauração do Windows antes de iniciar (se falhar, você decide se quer continuar)"
         checked={createRestorePoint}
         onChange={(e) => onChangeRestorePoint(e.target.checked)}
       />
+
+      {!userIsAdmin && (
+        <div role="note" className="flex items-start gap-2 text-[var(--text-secondary)]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--warn)]" aria-hidden="true" />
+          <span>
+            O CoreShift não está aberto como administrador. Alguns instaladores podem não abrir; nesse caso, nada é
+            instalado, e basta abrir o CoreShift como administrador e tentar de novo.
+          </span>
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         <Button
@@ -76,6 +89,43 @@ export function DriversReviewPanel({
         </Button>
         <Button size="sm" variant="secondary" onClick={onCancel}>
           Voltar
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+interface DriversRestorePointDecisionPanelProps {
+  message: string | null;
+  busy: boolean;
+  onContinue: () => void;
+  onCancel: () => void;
+}
+
+/** Nada foi baixado nem instalado enquanto este painel está visível. */
+export function DriversRestorePointDecisionPanel({
+  message,
+  busy,
+  onContinue,
+  onCancel
+}: DriversRestorePointDecisionPanelProps) {
+  return (
+    <Panel className="border-[var(--warn)] space-y-2.5 text-[12.5px]">
+      <div role="alert" className="space-y-1.5">
+        <div className="flex items-center gap-2 font-semibold text-[var(--warn)]">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>O ponto de restauração não pôde ser criado</span>
+        </div>
+        <p className="text-[var(--text-secondary)]">
+          {message} Nada foi baixado nem instalado. Sem o ponto, pode ser mais difícil desfazer a instalação.
+        </p>
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <Button size="sm" variant="primary" loading={busy} onClick={onContinue}>
+          Continuar sem ponto de restauração
+        </Button>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={onCancel}>
+          Cancelar
         </Button>
       </div>
     </Panel>

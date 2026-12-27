@@ -30,7 +30,11 @@ import {
 import { useAppStore } from '@renderer/stores/useAppStore';
 import { PLATFORM_LABEL } from '@renderer/components/drivers/drivers-ui-constants';
 import { DriversBackupsPanel } from '@renderer/components/drivers/DriversBackupsPanel';
-import { DriversQueuePanel, DriversReviewPanel } from '@renderer/components/drivers/DriversQueuePanel';
+import {
+  DriversQueuePanel,
+  DriversRestorePointDecisionPanel,
+  DriversReviewPanel
+} from '@renderer/components/drivers/DriversQueuePanel';
 import { DriverDeviceCard } from '@renderer/components/drivers/DriverDeviceCard';
 
 export function DriversPage() {
@@ -45,6 +49,7 @@ export function DriversPage() {
   const [reviewing, setReviewing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [queue, setQueue] = useState<DriverQueueState | null>(null);
+  const [cancelledRunId, setCancelledRunId] = useState<string | null>(null);
   const [backups, setBackups] = useState<DriverBackupRecord[]>([]);
   const [showBackups, setShowBackups] = useState(false);
   const [confirmRemoveBackupId, setConfirmRemoveBackupId] = useState<string | null>(null);
@@ -185,6 +190,27 @@ export function DriversPage() {
       setQueue(state);
       wasRunningRef.current = state.running;
       setReviewing(false);
+      setSelectedKeys(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleContinueWithoutRestorePoint = async () => {
+    if (!queue || isRunning) return;
+    setStarting(true);
+    setError(null);
+    try {
+      const state = await window.coreshift.driversCenter.start({
+        selections: queue.items.map((i) => ({ deviceId: i.deviceId, offerId: i.offerId })),
+        createRestorePoint: true,
+        continueIfRestorePointFails: true,
+        confirmed: true
+      });
+      setQueue(state);
+      wasRunningRef.current = state.running;
       setSelectedKeys(new Set());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -472,9 +498,19 @@ export function DriversPage() {
           createRestorePoint={createRestorePoint}
           starting={starting}
           isRunning={isRunning}
+          userIsAdmin={report?.platform.userIsAdmin ?? false}
           onChangeRestorePoint={setCreateRestorePoint}
           onConfirmStart={() => void handleConfirmStart()}
           onCancel={() => setReviewing(false)}
+        />
+      )}
+
+      {queue?.awaitingRestorePointDecision && !isRunning && queue.runId !== cancelledRunId && (
+        <DriversRestorePointDecisionPanel
+          message={queue.restorePointMessage}
+          busy={starting || scanning}
+          onContinue={() => void handleContinueWithoutRestorePoint()}
+          onCancel={() => setCancelledRunId(queue.runId)}
         />
       )}
 
