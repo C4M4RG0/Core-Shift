@@ -188,7 +188,7 @@ describe('v3.0.0 Etapa 6 — Jogos, serviços, inicialização, duplicados e Deb
             dependencies: []
           }
         ],
-        antivirusProducts: [
+        servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: [
           { displayName: 'Kaspersky Endpoint Security', pathToSignedProductExe: 'C:\\Program Files\\Kaspersky Lab\\avp.exe' }
         ]
       }),

@@ -1,7 +1,7 @@
 # Status do Projeto — CoreShift
 
 > **Última atualização**: 2026-12-27  
-> **Versão em desenvolvimento**: `3.0.2` (Etapas 1 e 2 de 4 concluídas sobre `v3.0.1` commit `7170960`: curingas no `ExcludeKey` do Winapp2 e fluxo único de saída `ExitFlow`; resultado por texto e código em `sfc /verifyonly` e DISM `/CheckHealth`/`/ScanHealth`. Pendentes: Etapa 3 — trava nas remoções individuais e proteção do antivírus; Etapa 4 — consulta reserva do Registro e prova final)  
+> **Versão em desenvolvimento**: `3.0.2` (Etapas 1 a 3 de 4 concluídas sobre `v3.0.1` commit `7170960`: curingas no `ExcludeKey` do Winapp2 e fluxo único de saída `ExitFlow`; resultado por texto e código em `sfc /verifyonly` e DISM `/CheckHealth`/`/ScanHealth`; trava nas remoções individuais e proteção do antivírus com leitura confirmada. Pendente: Etapa 4 — consulta reserva do Registro e prova final)  
 > **Última versão publicada**: `3.0.1` (Etapas 1–5 concluídas sobre `v3.0.0` commit `f8bd87e`: `reg.exe` pt-BR + sonda independente de idioma; códigos oficiais WinGet e mensagens reais SFC; exclusões Winapp2 acima da raiz; trava global `globalWindowsOpLock` em todos os 9 módulos exclusivos e `CloseConfirmationCoordinator`; Serviços PT-BR/EN-US + proteção antivírus fail-closed no main + ações/restaurar modo original na UI + fixtures PT/EN + matriz `docs/TEST-MATRIX.md` com 173 canais IPC)  
 > **Schema SQLite**: versão `13` (`schema_migrations`, `snapshots`, `inventory_captures`, `battery_samples`, `alert_rules`, `alert_events`, `game_profiles`, `benchmark_runs`, `gpu_driver_pending`, `driver_ignored_versions`, `driver_pending_reboot`, `deep_clean_quarantine`, `debloat_snapshots`, `duplicate_removals`, `maintenance_runs`, `app_kv_state`)
 

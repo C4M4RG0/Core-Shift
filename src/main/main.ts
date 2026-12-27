@@ -62,7 +62,8 @@ import {
   resolveWindowBackgroundColor,
   syncNativeThemeSource
 } from '@main/windows/main-window';
-import { ActiveOperationsRegistry } from '@main/windows/active-operations';
+import { ActiveOperationsRegistry, describeStandaloneWindowsOp } from '@main/windows/active-operations';
+import { globalWindowsOpLock } from '@core/security/windows-op-lock';
 import { ExitFlow } from '@main/windows/exit-flow';
 import { ensureMainWindowVisible, shouldQuitOnAllWindowsClosed } from '@main/windows/window-lifecycle';
 import { AppTray } from '@main/tray';
@@ -505,6 +506,8 @@ app.whenReady().then(() => {
   activeOps.registerProvider('duplicates', () =>
     duplicatesRemoval.isRunning() ? 'Remoção de arquivos duplicados' : null
   );
+
+  activeOps.registerProvider('standalone-windows-op', () => describeStandaloneWindowsOp(globalWindowsOpLock));
 
   closeToTrayGetter = () => settings.get().closeToTray;
 

@@ -6,6 +6,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 ## [3.0.2] - Em desenvolvimento
 
 ### Corrigido
+- **Etapa 3 — Trava nas remoções individuais e proteção do antivírus** (`src/core/windows-mgmt/apps-manager.ts`, `src/core/services/service-manager.ts`, `scripts/powershell/services-list.ps1`, `src/main/{main,windows/active-operations}.ts`, `src/shared/lib/error-translator.ts`, `src/renderer/{pages/AppsPage,components/DebloatInventoryView}.tsx`, `tests/individual-lock-and-av-etapa3-v302.test.ts`):
+  - Remover um aplicativo ou recurso individualmente ignorava `globalWindowsOpLock` e podia rodar junto com a Manutenção. Agora a trava é reservada antes do snapshot; se estiver ocupada, nada é removido nem gravado e a tela diz qual operação está em andamento. O lote usa a mesma remoção interna e não bloqueia a si mesmo.
+  - Remoções individuais, verificações de Ferramentas e a limpeza de componentes (DISM) passam a gerar o aviso ao fechar o app.
+  - Parar, reiniciar ou mudar o modo de um serviço exige que ele esteja na lista atual e que a leitura do antivírus tenha funcionado. Antes, uma lista vazia liberava a ação, e o script escondia a falha como "nenhum antivírus". Em Windows sem `SecurityCenter2`, a recusa explica o motivo.
+  - Falha ao ler os serviços aparece como erro, e não como lista vazia.
 - **Etapa 2 — Resultado verdadeiro nas verificações de Ferramentas** (`src/core/security/windows-exit-codes.ts`, `src/core/tools/tools-service.ts`, `src/shared/types/v050.ts`, `src/renderer/components/IntegrityCheckResultCard.tsx`, `src/renderer/pages/ToolsPage.tsx`, `tests/integrity-results-etapa2-v302.test.ts`):
   - A tela mostrava "sem erros críticos" sempre que o DISM ou o SFC encerrava com código 0, mesmo quando o texto informava corrupção. Agora texto e código são interpretados juntos, em português e em inglês.
   - Resultados separados, com rótulo, cor e ícone próprios: saudável, problema encontrado, problema grave, reinicialização pendente, exige Administrador, falhou e inconclusivo. Código 0 com texto vazio ou desconhecido é inconclusivo, nunca saudável.

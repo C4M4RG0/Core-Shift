@@ -23,6 +23,15 @@ export function translateAppError(err: unknown, contextLabel?: string): Translat
   const upper = safeRaw.toUpperCase();
   const prefix = contextLabel ? `${contextLabel}: ` : '';
 
+  // Mensagens próprias já dizem a causa; vêm antes para o texto interno não casar com outra regra
+  const own = /\b(WINDOWS_OP_LOCKED|SERVICE_PROTECTION_UNVERIFIED):\s*([\s\S]+)/.exec(safeRaw);
+  if (own) {
+    const code = own[1]!;
+    const cause = own[2]!.trim();
+    const nextStep = 'Nada foi alterado.';
+    return { code, cause, nextStep, message: `${prefix}${cause} ${nextStep}` };
+  }
+
   if (
     upper.includes('TIMEOUT') ||
     upper.includes('TIMED OUT') ||

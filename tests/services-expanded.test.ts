@@ -97,7 +97,7 @@ describe('Etapa 4 — Services (parse PowerShell, erros/timeouts, ações sc.exe
           dependencies: []
         }
       ],
-      antivirusProducts: []
+      servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: []
     }));
 
     // Nome inválido com injeção

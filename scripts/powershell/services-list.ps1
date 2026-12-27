@@ -13,9 +13,12 @@ try {
   }
 } catch {}
 
-# Antivirus registrados no SecurityCenter2 (somente leitura)
+# Antivirus registrados no SecurityCenter2 (somente leitura).
+# O estado separa 'nenhum antivirus' (ok) de falha na leitura e de Windows sem SecurityCenter2.
+$avStatus = 'failed'
+$svcStatus = 'failed'
 try {
-  $avs = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec 5 -ErrorAction SilentlyContinue)
+  $avs = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec 5 -ErrorAction Stop)
   foreach ($av in $avs) {
     if ($av.displayName) {
       $avList.Add([PSCustomObject]@{
@@ -24,7 +27,10 @@ try {
       })
     }
   }
-} catch {}
+  $avStatus = 'ok'
+} catch {
+  if ([string]$_.Exception.NativeErrorCode -in @('InvalidNamespace', 'InvalidClass')) { $avStatus = 'unavailable' }
+}
 
 try {
   $svcs = @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec 15 -ErrorAction Stop | Sort-Object -Property DisplayName)
@@ -47,10 +53,13 @@ try {
       dependencies = @($deps)
     })
   }
+  $svcStatus = 'ok'
 } catch {}
 
 $out = [PSCustomObject]@{
   services          = @($list.ToArray())
+  servicesStatus    = $svcStatus
   antivirusProducts = @($avList.ToArray())
+  antivirusStatus   = $avStatus
 }
 [Console]::Out.Write(($out | ConvertTo-Json -Depth 5 -Compress))

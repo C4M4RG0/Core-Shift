@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Package, RefreshCw, Trash2 } from 'lucide-react';
+import { translateAppError } from '@shared/lib/error-translator';
 import type { AppCategory, InstalledAppEntry } from '@shared/types/management';
 import {
   Button,
@@ -95,8 +96,13 @@ function AppsInventoryPage() {
       );
       setConfirmApp(null);
       await load();
-    } catch {
-      setError('Não foi possível remover o pacote selecionado. Verifique se o aplicativo está fechado.');
+    } catch (err) {
+      const known = translateAppError(err);
+      setError(
+        known.code === 'WINDOWS_OP_LOCKED'
+          ? known.message
+          : 'Não foi possível remover o pacote selecionado. Verifique se o aplicativo está fechado.'
+      );
     }
   };
 

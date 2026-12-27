@@ -22,6 +22,7 @@ import type {
   DebloatRestorationClass,
   DebloatScope
 } from '@shared/types/management';
+import { translateAppError } from '@shared/lib/error-translator';
 import { pluralPt } from '@shared/lib/plural-pt';
 import {
   Button,
@@ -255,8 +256,13 @@ export function DebloatInventoryView() {
       );
       setConfirmItem(null);
       await load();
-    } catch {
-      setError('Não foi possível remover o pacote selecionado. Feche o aplicativo e tente novamente.');
+    } catch (err) {
+      const known = translateAppError(err);
+      setError(
+        known.code === 'WINDOWS_OP_LOCKED'
+          ? known.message
+          : 'Não foi possível remover o pacote selecionado. Feche o aplicativo e tente novamente.'
+      );
     }
   };
 
@@ -287,8 +293,13 @@ export function DebloatInventoryView() {
       );
       setConfirmElevated(null);
       await load();
-    } catch {
-      setError('Não foi possível concluir a remoção elevada. Verifique as permissões de administrador.');
+    } catch (err) {
+      const known = translateAppError(err);
+      setError(
+        known.code === 'WINDOWS_OP_LOCKED'
+          ? known.message
+          : 'Não foi possível concluir a remoção elevada. Verifique as permissões de administrador.'
+      );
     } finally {
       setRemovingElevated(false);
     }

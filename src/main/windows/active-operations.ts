@@ -4,6 +4,8 @@
  * para avisar o usuário sobre qualquer operação em andamento antes de encerrar.
  */
 
+import type { WindowsOperationLock } from '@core/security/windows-op-lock';
+
 export type ActiveOperationProvider = () => string | null;
 
 export class ActiveOperationsRegistry {
@@ -34,4 +36,12 @@ export class ActiveOperationsRegistry {
   hasActiveOperations(): boolean {
     return this.getActiveOperations().length > 0;
   }
+}
+
+/** Donos da trava que não têm fila própria registrada; as filas já informam o próprio estado. */
+const STANDALONE_LOCK_OWNERS = ['tools:', 'debloat-single:', 'deep-clean-dism'];
+
+export function describeStandaloneWindowsOp(lock: WindowsOperationLock): string | null {
+  const active = lock.getActive();
+  return active && STANDALONE_LOCK_OWNERS.some((owner) => active.ownerId.startsWith(owner)) ? active.label : null;
 }

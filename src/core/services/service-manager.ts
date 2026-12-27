@@ -88,7 +88,11 @@ export interface RawServiceEntry {
 
 export interface RawServicesPayload {
   services: RawServiceEntry[];
+  /** Ausente = leitura não confirmada: lista vazia não prova que não há serviços. */
+  servicesStatus?: 'ok' | 'failed';
   antivirusProducts?: RegisteredAntivirusProduct[];
+  /** `unavailable` = Windows sem `SecurityCenter2` (ex.: edições de servidor). */
+  antivirusStatus?: 'ok' | 'unavailable' | 'failed';
 }
 
 export interface ServiceManagerOptions {
@@ -197,7 +201,6 @@ export function parseScStartMode(stdout: string): { scArg: 'auto' | 'delayed-aut
 }
 
 export class ServiceManager {
-  private lastAntivirusProducts: RegisteredAntivirusProduct[] = [];
   private readonly pollIntervalMs: number;
   private readonly stateTimeoutMs: number;
 
@@ -216,8 +219,10 @@ export class ServiceManager {
 
   async list(): Promise<ServiceEntry[]> {
     const raw = await this.fetcher();
+    if (raw.servicesStatus === 'failed') {
+      throw new Error('O Windows não respondeu à consulta da lista de serviços.');
+    }
     const avProducts = raw.antivirusProducts ?? [];
-    this.lastAntivirusProducts = avProducts;
     return (raw.services ?? []).map((s) => {
       const prot = evaluateServiceProtection(s.name, s, avProducts);
       const prev = this.db?.getKvState<{ scArg: string; label: ServiceStartMode }>(kvPrevServiceModeKey(s.name));
@@ -251,6 +256,34 @@ export class ServiceManager {
     }
   }
 
+  /**
+   * Lê o serviço e os antivírus registrados, exigindo que as duas leituras tenham funcionado.
+   * Dúvida nunca libera a ação: lista vazia, serviço ausente ou antivírus ilegível são recusados.
+   */
+  private async readVerifiedService(
+    serviceName: string
+  ): Promise<{ service: RawServiceEntry; antivirusProducts: RegisteredAntivirusProduct[] }> {
+    const refuse = (reason: string): never => {
+      throw new Error(
+        `SERVICE_PROTECTION_UNVERIFIED: Ação recusada por segurança: não foi possível confirmar se "${serviceName}" pertence ao antivírus. ${reason}`
+      );
+    };
+    let raw: RawServicesPayload;
+    try {
+      raw = await this.fetcher();
+    } catch (err) {
+      return refuse(`A consulta falhou (${err instanceof Error ? err.message : String(err)}).`);
+    }
+    if (raw.servicesStatus !== 'ok') return refuse('O Windows não informou a lista de serviços.');
+    const service = raw.services.find((s) => s.name.toLowerCase() === serviceName.toLowerCase());
+    if (!service) return refuse('O serviço não está na lista atual do Windows.');
+    if (raw.antivirusStatus === 'unavailable') {
+      return refuse('Esta edição do Windows não tem a Central de Segurança, que informa o antivírus instalado.');
+    }
+    if (raw.antivirusStatus !== 'ok') return refuse('O Windows não informou o antivírus registrado.');
+    return { service, antivirusProducts: raw.antivirusProducts ?? [] };
+  }
+
   async control(serviceName: string, action: ServiceAction): Promise<{ ok: boolean; message: string }> {
     if (!VALID_SERVICE_NAME.test(serviceName)) {
       throw new Error('Nome de serviço inválido.');
@@ -264,23 +297,8 @@ export class ServiceManager {
 
     // 2. Para qualquer ação além de 'start', revalida metadados atuais + antivírus registrados no processo principal (fail-closed)
     if (action !== 'start') {
-      let raw: RawServicesPayload;
-      try {
-        raw = await this.fetcher();
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        throw new Error(
-          `SERVICE_PROTECTION_UNVERIFIED: Não foi possível confirmar se "${serviceName}" é um serviço de antivírus protegido (${detail}). Ação recusada por segurança.`
-        );
-      }
-      const avProducts = raw.antivirusProducts ?? [];
-      this.lastAntivirusProducts = avProducts;
-      const liveSvc = (raw.services ?? []).find((s) => s.name.toLowerCase() === serviceName.toLowerCase());
-      const liveProt = evaluateServiceProtection(
-        serviceName,
-        liveSvc ?? { name: serviceName, displayName: serviceName, pathName: null },
-        avProducts
-      );
+      const { service, antivirusProducts } = await this.readVerifiedService(serviceName);
+      const liveProt = evaluateServiceProtection(serviceName, service, antivirusProducts);
       if (liveProt.protected) {
         throw new Error(`SERVICE_PROTECTED: ${liveProt.reason}`);
       }

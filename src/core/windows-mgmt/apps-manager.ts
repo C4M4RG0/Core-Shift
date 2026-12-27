@@ -223,9 +223,17 @@ export class AppsManager {
    */
   async removeAppx(
     name: string,
-    packageFullName: string,
-    options?: { skipSnapshot?: boolean }
+    packageFullName: string
   ): Promise<{ removed: boolean; reinstallGuide: string | null }> {
+    this.assertAppxRemovable(name, packageFullName);
+    return globalWindowsOpLock.withLock('debloat-single:appx', 'Remoção de aplicativo', async () => {
+      const snapItem = buildSnapshotItemForAppxUser(this.lastInventoryByKey, name, packageFullName);
+      recordPreRemovalSnapshot(this.debloatSnapshots, this.logger, `Debloat: ${snapItem.displayName}`, 'single', [snapItem]);
+      return this.removeAppxUnderLock(name, packageFullName);
+    });
+  }
+
+  private assertAppxRemovable(name: string, packageFullName: string): void {
     const prot = evaluateAppProtection(name, 'store-appx');
     if (prot.protected) {
       throw new Error(`APP_PROTECTED: ${prot.reason}`);
@@ -233,12 +241,14 @@ export class AppsManager {
     if (!/^[A-Za-z0-9._\-+~]{5,200}$/.test(packageFullName)) {
       throw new Error('Identificador PackageFullName inválido.');
     }
+  }
 
-    if (!options?.skipSnapshot) {
-      const snapItem = buildSnapshotItemForAppxUser(this.lastInventoryByKey, name, packageFullName);
-      recordPreRemovalSnapshot(this.debloatSnapshots, this.logger, `Debloat: ${snapItem.displayName}`, 'single', [snapItem]);
-    }
-
+  /** Remove um pacote sem reservar a trava: quem chama já deve segurá-la (remoção individual ou lote). */
+  private async removeAppxUnderLock(
+    name: string,
+    packageFullName: string
+  ): Promise<{ removed: boolean; reinstallGuide: string | null }> {
+    this.assertAppxRemovable(name, packageFullName);
     const res = await this.appxRemover(packageFullName);
     if (res.exitCode !== 0) {
       throw new Error(sanitizeConsoleOutput(res.stderr) || `Falha ao remover pacote (código ${res.exitCode}).`);
@@ -359,7 +369,7 @@ export class AppsManager {
         this.emitQueueState();
 
         try {
-          const res = await this.removeAppx(item.name, item.packageFullName, { skipSnapshot: true });
+          const res = await this.removeAppxUnderLock(item.name, item.packageFullName);
           item.status = 'removed';
           item.reinstallGuide = res.reinstallGuide ?? item.reinstallGuide;
           item.message = 'Removido do usuário atual com sucesso.';
@@ -399,44 +409,46 @@ export class AppsManager {
       throw new Error(`APP_PROTECTED: ${check.reason ?? 'Operação não permitida para este componente.'}`);
     }
 
-    const snapItem = buildSnapshotItemForElevated(this.lastInventoryByKey, scope, name, targetId);
-    recordPreRemovalSnapshot(this.debloatSnapshots, this.logger, `Debloat (Admin): ${snapItem.displayName}`, 'elevated', [snapItem]);
+    return globalWindowsOpLock.withLock('debloat-single:elevated', 'Remoção de recurso do Windows (DISM)', async () => {
+      const snapItem = buildSnapshotItemForElevated(this.lastInventoryByKey, scope, name, targetId);
+      recordPreRemovalSnapshot(this.debloatSnapshots, this.logger, `Debloat (Admin): ${snapItem.displayName}`, 'elevated', [snapItem]);
 
-    let args: string[];
-    let reinstallGuide: string | null = null;
-    if (scope === 'appx-provisioned') {
-      args = ['/Online', '/Remove-ProvisionedAppxPackage', `/PackageName:${targetId}`];
-      const cat = matchDebloatCatalogByAppx(name);
-      reinstallGuide = cat?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null);
-    } else if (scope === 'optional-feature') {
-      args = ['/Online', '/Disable-Feature', `/FeatureName:${targetId}`, '/NoRestart'];
-      const cat = matchDebloatCatalogByOptionalFeature(targetId);
-      reinstallGuide = cat?.reinstallHint ?? `Reativável via DISM /Online /Enable-Feature /FeatureName:${targetId}`;
-    } else {
-      args = ['/Online', '/Remove-Capability', `/CapabilityName:${targetId}`];
-      const cat = matchDebloatCatalogByCapability(targetId);
-      reinstallGuide = cat?.reinstallHint ?? `Reinstalável via Recursos Opcionais (${targetId}).`;
-    }
-
-    const res = await this.dismExecutor(args);
-    // 0 = sucesso; 3010 = sucesso com reinicialização pendente (ERROR_SUCCESS_REBOOT_REQUIRED)
-    if (res.exitCode !== 0 && res.exitCode !== 3010) {
-      const errText = sanitizeConsoleOutput([res.stderr, res.stdout].filter(Boolean).join(' '));
-      if (isElevationRequiredError(res.exitCode, errText)) {
-        throw new Error('Esta operação exige que o CoreShift seja executado como Administrador.');
+      let args: string[];
+      let reinstallGuide: string | null = null;
+      if (scope === 'appx-provisioned') {
+        args = ['/Online', '/Remove-ProvisionedAppxPackage', `/PackageName:${targetId}`];
+        const cat = matchDebloatCatalogByAppx(name);
+        reinstallGuide = cat?.reinstallHint ?? buildReinstallGuide('store-appx', null, null, null);
+      } else if (scope === 'optional-feature') {
+        args = ['/Online', '/Disable-Feature', `/FeatureName:${targetId}`, '/NoRestart'];
+        const cat = matchDebloatCatalogByOptionalFeature(targetId);
+        reinstallGuide = cat?.reinstallHint ?? `Reativável via DISM /Online /Enable-Feature /FeatureName:${targetId}`;
+      } else {
+        args = ['/Online', '/Remove-Capability', `/CapabilityName:${targetId}`];
+        const cat = matchDebloatCatalogByCapability(targetId);
+        reinstallGuide = cat?.reinstallHint ?? `Reinstalável via Recursos Opcionais (${targetId}).`;
       }
-      throw new Error(errText || `DISM retornou código ${res.exitCode}.`);
-    }
 
-    const rebootRequired = res.exitCode === 3010;
-    this.logger?.info('debloat', `Remoção elevada concluída (${scope}): ${targetId}`, { rebootRequired });
-    return {
-      removed: true,
-      rebootRequired,
-      reinstallGuide,
-      message: rebootRequired
-        ? 'Operação concluída com sucesso. Reinicie o computador para finalizar a alteração.'
-        : 'Operação elevada concluída com sucesso.'
-    };
+      const res = await this.dismExecutor(args);
+      // 0 = sucesso; 3010 = sucesso com reinicialização pendente (ERROR_SUCCESS_REBOOT_REQUIRED)
+      if (res.exitCode !== 0 && res.exitCode !== 3010) {
+        const errText = sanitizeConsoleOutput([res.stderr, res.stdout].filter(Boolean).join(' '));
+        if (isElevationRequiredError(res.exitCode, errText)) {
+          throw new Error('Esta operação exige que o CoreShift seja executado como Administrador.');
+        }
+        throw new Error(errText || `DISM retornou código ${res.exitCode}.`);
+      }
+
+      const rebootRequired = res.exitCode === 3010;
+      this.logger?.info('debloat', `Remoção elevada concluída (${scope}): ${targetId}`, { rebootRequired });
+      return {
+        removed: true,
+        rebootRequired,
+        reinstallGuide,
+        message: rebootRequired
+          ? 'Operação concluída com sucesso. Reinicie o computador para finalizar a alteração.'
+          : 'Operação elevada concluída com sucesso.'
+      };
+    });
   }
 }

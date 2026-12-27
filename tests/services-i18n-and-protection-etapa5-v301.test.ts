@@ -55,7 +55,7 @@ describe('v3.0.1 Etapa 5 — Serviços em PT-BR/EN-US, proteção de antivírus 
               dependencies: []
             }
           ],
-          antivirusProducts: []
+          servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: []
         }),
         async (_bin, args) => {
           scCalls.push([...args]);
@@ -95,7 +95,7 @@ describe('v3.0.1 Etapa 5 — Serviços em PT-BR/EN-US, proteção de antivírus 
             dependencies: []
           }
         ],
-        antivirusProducts: []
+        servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: []
       }),
       async (_bin, args) => {
         scCalls.push([...args]);
@@ -137,7 +137,7 @@ describe('v3.0.1 Etapa 5 — Serviços em PT-BR/EN-US, proteção de antivírus 
             dependencies: []
           }
         ],
-        antivirusProducts: [
+        servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: [
           {
             displayName: 'Kaspersky Endpoint Security',
             pathToSignedProductExe: 'C:\\Program Files\\Kaspersky Lab\\avp.exe'
@@ -191,7 +191,7 @@ describe('v3.0.1 Etapa 5 — Serviços em PT-BR/EN-US, proteção de antivírus 
             dependencies: []
           }
         ],
-        antivirusProducts: []
+        servicesStatus: 'ok' as const, antivirusStatus: 'ok' as const, antivirusProducts: []
       }),
       async (_bin, args) => {
         scCalls.push([...args]);
